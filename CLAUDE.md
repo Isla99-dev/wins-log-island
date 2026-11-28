@@ -80,6 +80,7 @@ Wins Log 小岛
   - 电量：`js/ui/energy.js` 每天第一次打开问一次（存在当天的 `energy` / `energyAsked`），提示词第 20 条。
   - 第一次打开：`js/ui/onboarding.js`，全新用户先被问「今天做了什么」，回答马上变成第一个 Win，再介绍功能（`meta.onboarded`；网址加 `#onboard` 可再看）。
   - 手机竖屏助手页：高度跟着抽屉露出来的部分走，输入框贴底；iOS 键盘按 visualViewport 把抽屉抬高（`js/ui/sheet.js` 的 `fitHelper` / `onViewport`）。
+- **第 2 期 · 陪伴模式**（`js/ui/companion.js`、`css/companion.css`）：现在只做了「书桌」场景的「专注陪伴」。入口：任务页「🪑 一起做」、手机收起栏点「下一件」（`companion:start`）。选任务 / 时长（15、25、45、不计时、自定义）/ 场景（田园、办公室显示「快来了」）→ 开始：镜头飞进小木屋，`Island.desk()` 藏起屋顶、正面墙、左侧墙和吊灯（剖面），小人坐到书桌前打字；开始的奖励是书桌上的小花盆落种子冒芽 + 小人欢呼（不是 Win，不加金币）。底部三个按钮：做完了（记进 Wins）/ 太难了拆小一点（暂停，打开小助手拆）/ 先歇 5 分钟。计时到了不硬停。状态存在 `winslog-companion`，刷新后接着计时。网址加 `#companion` 直接打开选择卡片。
 - **存档版本和升级**（`js/data/store.js`）：存档里有 `version`（现在是 2），`Store.SCHEMA` 是代码认识的最新版。打开网页时如果存档比它旧，先把整份原样另存到 `winslog-island-v1.before-migrate-v<旧版本>`，再按 `MIGRATIONS` 一版一版升级（只整理补全，不删记录）；存档比代码还新则原样保留、不降级。导入旧备份时也会升到最新格式。以后改存档格式：`SCHEMA` 加 1，在 `MIGRATIONS` 里加一个升级函数。
 - **Wins 永久保存**：按日期存在 `winslog-island-v1` 里，任何时候都不自动删除。导入备份前会自动把现在的整份另存到 `winslog-island-v1.before-import`；读不出来的旧数据会原样留在 `winslog-island-v1.unreadable-<时间>`，不会被新的空记录盖掉。「今日任务」「今天的 Wins」只显示当天，要看以前的去「历史」页（`js/ui/history.js`，只读）。
 - AI 功能先用模拟回复占位，以后再接入真正的 AI 接口。

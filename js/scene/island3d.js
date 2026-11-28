@@ -478,6 +478,23 @@ var Island = (function () {
     mesh(new THREE.ConeGeometry(.16, .14, 24, 1, true), own(TM({ color: col(SEASON.cream), roughness: .5, side: THREE.DoubleSide })), .15, WALLTOP - .45, .1, house, false);
     Sp(.045, glowMat(0xffd391, 1.1, { color: 0xffe9c8 }), .15, WALLTOP - .5, .1, house);
     pointLight(house, .15, WALLTOP - .55, .1, .6, 2.6);
+    // 陪伴模式「书桌」的剖面：屋顶、山墙、烟囱、正面墙和左侧墙（含门窗）可以藏起来，从左前方看进屋里（右边的书架不会挡住书桌）
+    const cutaway = house.children.filter(o => {
+      const p = o.position;
+      if (o === chim || p.y >= eaveY - .15) return true;                       // 屋顶、封檐板、屋脊、山墙、烟囱
+      if (p.z >= D / 2 - .05 && p.z <= D / 2 + .12) return true;              // 正面墙、门、正面窗
+      if (p.x <= -W / 2 + .05 && p.x >= -W / 2 - .12) return true;            // 左侧墙和左侧窗
+      if (p.y >= WALLTOP - .6 && Math.abs(p.x - .15) < .05 && Math.abs(p.z - .1) < .05) return true; // 吊灯（挡住书桌；灯光照样亮）
+      return false;
+    });
+    // 书桌上的小花盆：开始专注时种子落进来，专注越久长得越高
+    const deskPot = new THREE.Group(); deskPot.position.set(.22, .77, -.98); deskPot.visible = false; house.add(deskPot);
+    Cy(.055, .042, .08, mat(0xc0704f, { rough: .7 }), 0, .04, 0, deskPot, 14);
+    Cy(.05, .05, .012, mat(0x6b4f3a, { rough: .95 }), 0, .082, 0, deskPot, 14);
+    const sprout = new THREE.Group(); sprout.position.y = .085; deskPot.add(sprout);
+    Cy(.006, .006, .12, mat(0x5f9a4c), 0, .06, 0, sprout, 6);
+    for (const s of [1, -1]) { const lf = Sp(.035, mat(0x82c06c), s * .03, .12, 0, sprout); lf.scale.set(1, .45, .7); lf.rotation.z = s * .5; }
+    const seedBall = Sp(.025, mat(0x8b6a4e), 0, .6, 0, deskPot); seedBall.visible = false;
     // 门口的壁灯（第 2 个点光源）
     R(.12, .16, .1, mat(0x2f2a28, { rough: .4, metal: .5 }), -.3, FY + 1.18, D / 2 + .08, house, .02);
     Sp(.04, glowMat(0xffd391, 1.0, { color: 0xffe9c8 }), -.3, FY + 1.14, D / 2 + .1, house);
@@ -1043,6 +1060,7 @@ var Island = (function () {
     const top = (o, up) => o.getWorldPosition(new THREE.Vector3()).add(V(0, up, 0));
     function click(e) {
       aim(e);
+      if (deskApi && deskApi.on) return; // 在书桌前专注时：点地面不让小人走开（镜头照样能转）
       if (placing) {
         const c = groundCell(); if (!c) return;
         if (!canPlace(c)) { say(V(c.x, c.h + .4, c.z), T("i3.cantPlace")); return; }
@@ -1085,14 +1103,16 @@ var Island = (function () {
     // 完成一件事：从那棵树上冲出「+1」和金币数（每件都冲一次，几件一起完成时一个接一个）
     const pops = [], POP_MS = 1500;
     let popQueue = 0;
-    function plusOne(v) {
+    function plusOne(v) { plusText(v, "+1", T("i3.plusCoins", { n: 10 })); }
+    function plusText(v, big, small) {
       const delay = Math.max(0, popQueue - performance.now());
       popQueue = performance.now() + delay + 260;
       setTimeout(() => {
         const el = document.createElement("div");
         el.className = "i3-plus"; el.setAttribute("aria-hidden", "true");
-        el.innerHTML = '<b>+1</b><small></small>';
-        el.querySelector("small").textContent = T("i3.plusCoins", { n: 10 });
+        el.innerHTML = '<b></b><small></small>';
+        el.querySelector("b").textContent = big;
+        el.querySelector("small").textContent = small || "";
         bubble.parentNode.appendChild(el);
         pops.push({ v, el, t0: performance.now() });
       }, delay);
@@ -1144,7 +1164,11 @@ var Island = (function () {
       if (d.type === "complete") {
         const t = Store.winsOf().find(w => w.id === d.id); if (!t) return;
         const g = plantTree(t, true); Store.save();
-        if (g) {
+        if (g && deskApi && deskApi.on) {
+          // 在书桌前专注时完成的：树照样种在外面，但小人不离开书桌，+1 从小人头上冒出来
+          plusOne(top(me.g, .8));
+          setTimeout(() => say(top(me.g, 1.25), T("i3.planted", { text: t.text })), 350);
+        } else if (g) {
           const c = g.userData.obj.cell;
           plusOne(V(c.x, c.h + 1.6, c.z)); goTo(c.x, c.z, true);
           me.onArrive = () => { me.g.rotation.y = Math.atan2(c.x - me.x, c.z - me.z); act(me, "work", 2400, () => act(me, "happy", 1500)); }; // 走过去浇浇水，然后开心一下
@@ -1434,9 +1458,70 @@ var Island = (function () {
     resize();
     new MutationObserver(() => { if (!view.hidden) resize(); }).observe(view, { attributes: true, attributeFilter: ["hidden"] });
     requestAnimationFrame(loop);
+
+    /* ================= 陪伴模式 · 书桌（js/ui/companion.js 调用） ================= */
+    let deskSaved = null, deskAnim = null;
+    const deskSeat = () => house.localToWorld(V(.62, .4, -.42));
+    deskApi = {
+      on: false,
+      // 进屋：藏起屋顶和两面墙，小人坐到书桌前打字，镜头飞到斜前方
+      enter() {
+        if (this.on) return; this.on = true;
+        deskSaved = { t: tgt.toArray(), d: dist, phi, theta };
+        cutaway.forEach(o => { o.visible = false; });
+        me.path = []; me.onArrive = null;
+        const s = deskSeat(); me.sitAt = V(s.x, s.y, s.z); me.sitRot = Math.PI; act(me, "type");
+        // 竖屏：上面有计时卡片，镜头看得高一点、近一点，让屋子落在卡片和按钮之间
+        const c = house.localToWorld(PORTRAIT ? V(.2, 1.15, -.3) : V(.45, .6, -.55));
+        flyTo([c.x, c.y, c.z], PORTRAIT ? 6.2 : 5.2, PORTRAIT ? .58 : .52, -.45);
+        say(top(me.g, 1.25), T("comp.deskHello"));
+      },
+      // 出屋：墙和屋顶放回去，小人走到门口，镜头回到原来的位置
+      leave() {
+        if (!this.on) return; this.on = false;
+        cutaway.forEach(o => { o.visible = true; });
+        deskPot.visible = false;
+        me.sitAt = null; me.sitRot = null; act(me, "stand");
+        const door = house.localToWorld(V(-.8, 0, 2.2)); me.x = Math.round(door.x); me.z = Math.round(door.z);
+        if (deskSaved) { flyTo(deskSaved.t, deskSaved.d, deskSaved.phi, deskSaved.theta); deskSaved = null; }
+      },
+      // 开始的奖励：种子从上面落进书桌上的小花盆，冒出小芽；小人站起来欢呼一下再坐回去
+      startReward() {
+        deskPot.visible = true; sprout.scale.setScalar(.01); seedBall.visible = true; seedBall.position.y = .7;
+        deskAnim = { t0: performance.now() };
+        const st = house.localToWorld(V(.62, FY + .03, -.05)); me.sitAt = V(st.x, st.y, st.z); me.sitRot = theta; // 从椅子上站起来，转身对着镜头欢呼
+        act(me, "happy", 1500, () => { const p = deskSeat(); me.sitAt = V(p.x, p.y, p.z); me.sitRot = Math.PI; act(me, "type"); });
+        feel("happy", 1500);
+        setTimeout(() => { const p = deskPot.getWorldPosition(V(0, 0, 0)); plusText(V(p.x, p.y + .18, p.z), "🌱", T("comp.startPop")); }, 520);
+      },
+      showPot() { deskPot.visible = true; seedBall.visible = false; deskAnim = { done: true }; },
+      // 专注的进度（0～1）：小芽跟着长高
+      progress(k) { if (!deskAnim || deskAnim.done) sprout.scale.setScalar(.6 + .9 * clamp(k, 0, 1)); },
+      pose(state) { if (!this.on) return; const p = deskSeat(); me.sitAt = V(p.x, p.y, p.z); me.sitRot = Math.PI; act(me, state); },
+      // 做完了：站起来对着镜头欢呼，然后站在书桌旁
+      cheer() {
+        const st = house.localToWorld(V(.62, FY + .03, -.05)); me.sitAt = V(st.x, st.y, st.z); me.sitRot = theta;
+        act(me, "happy", 2200, () => act(me, "stand")); feel("happy", 2600);
+      }
+    };
+    // 种子落下 → 小芽冒出来（每帧推进）
+    (function deskLoop() {
+      if (deskAnim && !deskAnim.done) {
+        const k = (performance.now() - deskAnim.t0) / 500;
+        if (k < 1) seedBall.position.y = .7 - .62 * k * k;
+        else {
+          seedBall.visible = false;
+          const g = Math.min(1, (k - 1) / .8), s = g < 1 ? .6 * (1 - Math.pow(1 - g, 3)) * (1 + .25 * Math.sin(g * Math.PI)) : .6;
+          sprout.scale.setScalar(Math.max(.01, s));
+          if (g >= 1) deskAnim.done = true;
+        }
+      }
+      requestAnimationFrame(deskLoop);
+    })();
     camInfo = () => ({ x: +tgt.x.toFixed(2), y: +tgt.y.toFixed(2), z: +tgt.z.toFixed(2), dist: +dist.toFixed(2), theta: +theta.toFixed(2), phi: +phi.toFixed(2), quality: Q, lights: lights.length, me: me.state + (me.sitAt ? "@bench" : ""), meFace: me.face, cat: cat.state });
   }
 
   let camInfo = () => null;
-  return { init: init, camInfo: () => camInfo() };
+  let deskApi = null;
+  return { init: init, camInfo: () => camInfo(), desk: () => deskApi };
 })();

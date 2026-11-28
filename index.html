@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="css/style.css">
 <link rel="stylesheet" href="css/island3d.css">
 <link rel="stylesheet" href="css/history.css">
+<link rel="stylesheet" href="css/companion.css">
 </head>
 <body class="on-island">
 
@@ -80,6 +81,7 @@
         <input type="text" id="task-input" maxlength="200" data-i18n-placeholder="tasks.placeholder" data-i18n-aria="tasks.inputAria">
         <button class="pixel-btn" type="submit" data-i18n="tasks.add">种下</button>
       </form>
+      <button type="button" class="comp-open" id="comp-open"><span aria-hidden="true">🪑</span> <span data-i18n="comp.open">一起做：选一件事，我陪你</span></button>
       <ul class="todo" id="todo"></ul>
       <p class="empty" id="todo-empty" data-i18n="tasks.empty"></p>
       <div class="divider" aria-hidden="true"></div>
@@ -142,6 +144,66 @@
   <div class="i3-placing plank" id="i3-placing" hidden><span id="i3-ptext"></span>
     <button class="i3-btn" id="i3-pcancel" type="button" data-i18n="i3.cancel">取消</button></div>
   <div class="i3-bubble" id="i3-bubble" aria-live="polite"></div>
+  <!-- 陪伴模式：选做哪件事、多久、在哪儿（js/ui/companion.js） -->
+  <div class="comp-setup" id="comp-setup" hidden role="dialog" aria-labelledby="comp-title"><div class="panel">
+    <p class="comp-h"><b id="comp-title" data-i18n="comp.title">一起做</b></p>
+    <p class="comp-q" data-i18n="comp.qTask">做哪件事？</p>
+    <div class="comp-chips" id="comp-tasks"></div>
+    <p class="comp-empty" id="comp-tasks-empty" data-i18n="comp.noTasks" hidden></p>
+    <input type="text" class="comp-input" id="comp-new" maxlength="200" data-i18n-placeholder="comp.newTask">
+    <p class="comp-q" data-i18n="comp.qTime">多久？</p>
+    <div class="comp-chips" id="comp-mins">
+      <button type="button" class="chip" data-min="15">15 <span data-i18n="comp.min">分钟</span></button>
+      <button type="button" class="chip" data-min="25">25 <span data-i18n="comp.min">分钟</span></button>
+      <button type="button" class="chip" data-min="45">45 <span data-i18n="comp.min">分钟</span></button>
+      <button type="button" class="chip" data-min="0" data-i18n="comp.noTimer">不计时</button>
+      <button type="button" class="chip" data-min="custom" data-i18n="comp.custom">自定义</button>
+    </div>
+    <label class="comp-custom" id="comp-custom" hidden><input type="number" id="comp-custom-n" min="1" max="180" step="1" value="30"> <span data-i18n="comp.min">分钟</span></label>
+    <p class="comp-q" data-i18n="comp.qScene">在哪儿陪你？</p>
+    <div class="comp-chips" id="comp-scenes">
+      <button type="button" class="chip" data-scene="desk"><span aria-hidden="true">🪑</span> <span data-i18n="comp.sceneDesk">书桌</span></button>
+      <button type="button" class="chip" data-scene="farm" disabled><span aria-hidden="true">🌱</span> <span data-i18n="comp.sceneFarm">田园</span> <small data-i18n="comp.soon">快来了</small></button>
+      <button type="button" class="chip" data-scene="office" disabled><span aria-hidden="true">🏢</span> <span data-i18n="comp.sceneOffice">办公室</span> <small data-i18n="comp.soon">快来了</small></button>
+    </div>
+    <p class="comp-phone" data-i18n="comp.phoneHint"></p>
+    <div class="comp-actions">
+      <button type="button" class="pixel-btn" id="comp-go" data-i18n="comp.start">🌱 开始</button>
+      <button type="button" class="comp-link" id="comp-cancel" data-i18n="comp.cancel">先不了</button>
+    </div>
+  </div></div>
+  <!-- 陪伴中的计时（书桌）：上面是任务和时间，下面是三个按钮 -->
+  <div class="comp-hud" id="comp-hud" hidden>
+    <div class="comp-card panel" role="timer" aria-live="off">
+      <button type="button" class="comp-quit" id="comp-quit" data-i18n-aria="comp.quit" data-i18n-title="comp.quit">×</button>
+      <p class="comp-state" id="comp-state"></p>
+      <p class="comp-task" id="comp-task"></p>
+      <p class="comp-time" id="comp-time">25:00</p>
+      <div class="comp-track"><i id="comp-bar"></i></div>
+    </div>
+    <div class="comp-bottom">
+      <div class="comp-btns" id="comp-btns-run">
+        <button type="button" class="pixel-btn" id="comp-done" data-i18n="comp.done">✓ 做完了</button>
+        <button type="button" class="pixel-btn pixel-btn--icon" id="comp-hard" data-i18n="comp.hard">✂ 太难了，拆小一点</button>
+        <button type="button" class="pixel-btn pixel-btn--sun" id="comp-break" data-i18n="comp.break">☕ 先歇 5 分钟</button>
+      </div>
+      <div class="comp-btns" id="comp-btns-pause" hidden>
+        <p class="comp-hint" id="comp-pause-hint"></p>
+        <button type="button" class="pixel-btn" id="comp-resume" data-i18n="comp.resume">▶ 继续</button>
+        <button type="button" class="pixel-btn pixel-btn--icon" id="comp-p-done" data-i18n="comp.done">✓ 做完了</button>
+      </div>
+      <div class="comp-btns" id="comp-btns-timeup" hidden>
+        <p class="comp-hint" data-i18n="comp.timeupHint"></p>
+        <button type="button" class="pixel-btn" id="comp-t-done" data-i18n="comp.done">✓ 做完了</button>
+        <button type="button" class="pixel-btn pixel-btn--icon" id="comp-t-more" data-i18n="comp.more">再来 5 分钟</button>
+        <button type="button" class="pixel-btn pixel-btn--sun" id="comp-t-break" data-i18n="comp.break">☕ 先歇 5 分钟</button>
+      </div>
+      <div class="comp-btns" id="comp-btns-done" hidden>
+        <p class="comp-hint" id="comp-done-text"></p>
+        <button type="button" class="pixel-btn" id="comp-home" data-i18n="comp.home">回到小岛</button>
+      </div>
+    </div>
+  </div>
   <div class="energy-card" id="energy-card" hidden role="dialog" aria-labelledby="energy-title"><div class="panel">
     <p><b id="energy-title" data-i18n="energy.title">今天有多少电？</b></p>
     <p class="energy-hint" data-i18n="energy.hint"></p>
@@ -360,6 +422,7 @@
 <script src="js/ui/settings.js"></script>
 <script src="js/ui/energy.js"></script>
 <script src="js/ui/onboarding.js"></script>
+<script src="js/ui/companion.js"></script>
 <script src="js/scene/island3d.js"></script>
 <script src="js/app.js"></script>
 </body>

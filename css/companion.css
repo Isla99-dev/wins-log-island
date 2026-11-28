@@ -1,0 +1,66 @@
+/* ================= 陪伴模式（js/ui/companion.js）：选任务和时长的卡片 + 计时界面 ================= */
+.comp-open {
+  display: flex; align-items: center; gap: 6px; width: 100%; margin: 2px 0 8px; padding: 6px 10px;
+  font: inherit; font-size: 14px; color: var(--ink); text-align: left; cursor: pointer;
+  background: var(--paper); border: 2px dashed var(--wood-dark);
+}
+.comp-open:hover { border-style: solid; }
+
+.comp-setup { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; padding: 16px; background: rgba(27, 33, 51, .35); }
+.comp-setup .panel { width: min(440px, 100%); max-height: calc(100dvh - 32px); overflow-y: auto; animation: comp-pop 260ms cubic-bezier(.2, 1.4, .4, 1) both; }
+.comp-h b { font-family: var(--font-cute); font-weight: 400; font-size: 22px; }
+.comp-q { margin: 12px 0 6px; font-size: 14px; color: var(--ink-soft); }
+.comp-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.comp-chips .chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.comp-chips .chip.is-on { background: var(--moss); color: #fff; box-shadow: 0 2px 0 0 var(--moss-dark); }
+.comp-chips .chip:disabled { opacity: .55; cursor: default; }
+.comp-chips .chip small { font-size: 11px; opacity: .8; }
+.comp-empty { margin: 0 0 6px; font-size: 13px; color: var(--ink-soft); }
+.comp-input { width: 100%; margin-top: 8px; padding: 7px 9px; font: inherit; font-size: 15px; color: var(--ink); background: var(--paper); border: 2px solid var(--wood-dark); }
+.comp-custom { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 14px; }
+.comp-custom[hidden] { display: none; }
+.comp-custom input { width: 72px; padding: 5px 7px; font: inherit; font-size: 15px; background: var(--paper); border: 2px solid var(--wood-dark); color: var(--ink); }
+.comp-phone { display: none; margin: 12px 0 0; font-size: 13px; color: var(--ink-soft); }
+body.layout-portrait .comp-phone { display: block; }
+.comp-actions { display: flex; align-items: center; gap: 14px; margin-top: 16px; }
+.comp-link { border: 0; background: none; font: inherit; font-size: 14px; color: var(--ink-soft); text-decoration: underline; cursor: pointer; }
+
+/* 陪伴中：右边面板、底部控制条先让开（「太难了」时面板露出来和小助手聊） */
+body.is-companion:not(.comp-asking) .i3-panel,
+body.is-companion .i3-ctrl,
+body.is-companion .i3-clock { opacity: 0; pointer-events: none; transition: opacity .3s; }
+
+.comp-hud { position: fixed; inset: 0; z-index: 20; pointer-events: none; }
+.comp-hud[hidden] { display: none; }
+.comp-card {
+  position: absolute; left: 50%; top: calc(72px + env(safe-area-inset-top, 0px)); transform: translateX(-50%);
+  width: min(320px, calc(100% - 32px)); padding: 10px 16px 12px; text-align: center; pointer-events: auto;
+}
+.comp-quit { position: absolute; right: 6px; top: 4px; width: 28px; height: 28px; border: 0; background: none; font-size: 20px; color: var(--ink-soft); cursor: pointer; }
+.comp-state { margin: 0; font-size: 12px; color: var(--ink-soft); }
+.comp-task { margin: 2px 24px 0; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.comp-time { margin: 2px 0 6px; font-family: "Pixelify Sans", var(--font-cute), sans-serif; font-size: 44px; line-height: 1.05; letter-spacing: 1px; font-variant-numeric: tabular-nums; }
+.comp-track { height: 6px; background: var(--parchment-deep); box-shadow: inset 0 0 0 1px var(--wood-dark); }
+.comp-track i { display: block; height: 100%; width: 0; background: var(--moss); transition: width .25s linear; }
+.comp-hud[data-state="break"] .comp-track i { background: var(--butter); }
+.comp-hud[data-state="pause"] .comp-time, .comp-hud[data-state="break"] .comp-time { color: var(--ink-soft); }
+
+.comp-bottom { position: absolute; left: 0; right: 0; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); display: flex; justify-content: center; padding: 0 12px; pointer-events: none; }
+.comp-btns { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; max-width: 640px; padding: 10px 12px; pointer-events: auto;
+  background: var(--parchment); box-shadow: 0 -2px 0 0 var(--wood-dark), 0 2px 0 0 var(--wood-dark), -2px 0 0 0 var(--wood-dark), 2px 0 0 0 var(--wood-dark), 0 5px 0 0 rgba(20, 14, 10, .25); }
+.comp-btns[hidden] { display: none; }
+.comp-hint { flex-basis: 100%; margin: 0 0 2px; text-align: center; font-size: 14px; }
+body.layout-portrait .comp-btns .pixel-btn { flex: 1 1 auto; font-size: 14px; }
+/* 手机竖屏：底部收起栏让开，按钮放在最底下 */
+body.layout-portrait.is-companion:not(.comp-asking) .i3-panel { transform: translateY(100%); }
+body.layout-portrait .comp-card { top: calc(98px + env(safe-area-inset-top, 0px)); }
+/* 「太难了」：面板露出来时，计时卡片缩到角落，底部按钮让开 */
+body.comp-asking .comp-card { top: auto; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); left: 12px; transform: none; width: 220px; }
+body.comp-asking .comp-time { font-size: 28px; }
+body.comp-asking .comp-bottom { bottom: auto; top: calc(72px + env(safe-area-inset-top, 0px)); justify-content: flex-start; }
+body.layout-landscape.comp-asking .comp-bottom { right: auto; }
+body.layout-portrait.comp-asking .comp-card { display: none; }
+body.layout-portrait.comp-asking .comp-bottom { top: auto; bottom: auto; top: calc(6px + env(safe-area-inset-top, 0px)); }
+
+@keyframes comp-pop { from { transform: scale(.88); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .comp-setup .panel { animation: none; } }
