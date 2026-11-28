@@ -23,7 +23,9 @@
   --px: 4px; /* 一个“像素”的大小 */
 
   --font-pixel: "Pixelify Sans", "ZCOOL KuaiLe", "PingFang SC", system-ui, sans-serif;
-  --font-cute: "ZCOOL KuaiLe", "Pixelify Sans", "PingFang SC", system-ui, sans-serif;
+  /* v3：像素字体只用在 Logo 和状态栏的数字上，其余都用系统的圆润无衬线字体（不加载网络字体） */
+  --font-cute: "PingFang SC", "HarmonyOS Sans SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Noto Sans SC", system-ui, sans-serif;
+  --font-logo: "ZCOOL KuaiLe", "PingFang SC", system-ui, sans-serif;
   --font-body: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
 }
 

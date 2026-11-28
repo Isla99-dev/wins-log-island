@@ -24,7 +24,10 @@ var Companion = (function () {
   // s = { text, minutes(0=不计时), scene, state: "run"|"pause"|"break"|"timeup"|"done", acc(已专注毫秒), runAt, breakEnd, startedAt }
   var s = null, tick = 0, pick = { text: "", minutes: 25, custom: false, scene: "desk" };
 
-  function save() { try { if (s) localStorage.setItem(KEY, JSON.stringify(s)); else localStorage.removeItem(KEY); } catch (e) {} }
+  function save() {
+    try { if (s) localStorage.setItem(KEY, JSON.stringify(s)); else localStorage.removeItem(KEY); } catch (e) {}
+    document.dispatchEvent(new CustomEvent("companion:change", { detail: { state: s && s.state } })); // 主界面的小岛标签跟着变
+  }
   function load() { try { return JSON.parse(localStorage.getItem(KEY)); } catch (e) { return null; } }
   function desk() { return window.Island && Island.desk && Island.desk(); }
   function focusedMs() { return s ? s.acc + (s.state === "run" ? Date.now() - s.runAt : 0) : 0; }

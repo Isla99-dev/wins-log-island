@@ -1,0 +1,357 @@
+/* ================= 主界面改版（js/ui/home.js） =================
+ * 只改布局和信息层次：小岛 3D、画风、颜色都不变（颜色都用 style.css 里的变量）
+ */
+
+/* ---------- 先收起不再放在主界面上的东西 ---------- */
+body.on-island .date-sign { display: none; }
+body.on-island .tabs .tab[data-view] { display: none; }            /* 「我的小岛 / 世界地图」改到「更多」里 */
+.i3-tabs { display: none !important; }                             /* 面板顶上的五个标签：改由左边导航和「更多」切换 */
+.comp-open { display: none; }                                      /* 任务页里的「一起做」入口：有了大按钮 */
+#chat-mic, #i3-peek-mic { display: none !important; }              /* 不放浏览器语音按钮：用输入法的 🎤 */
+.i3-next, #i3-peek-more { display: none !important; }              /* 原来竖屏收起栏的「下一件」「更多」 */
+.i3-clock { background: none; box-shadow: none; padding: 0; width: auto; top: 0; left: auto; right: 0; }
+.i3-clock > :not(.i3-row), .i3-row > :not(.i3-timebtn) { display: none; }
+.i3-timebtn {
+  position: fixed; z-index: 21; top: calc(10px + env(safe-area-inset-top, 0px)); right: calc(150px + env(safe-area-inset-right, 0px));
+  min-width: 44px; min-height: 44px; font-size: 20px;
+}
+.i3-ctrl { display: none; }
+body.ctrl-open .i3-ctrl { display: flex; left: 104px; }             /* 「更多 → 镜头和天气」才出来 */
+
+/* ---------- 左边竖排导航 ---------- */
+.i3-nav {
+  position: absolute; z-index: 6; left: calc(14px + env(safe-area-inset-left, 0px)); top: 96px;
+  display: flex; flex-direction: column; gap: 4px; width: 78px; padding: 8px 6px;
+}
+.nav-btn {
+  display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 2px 7px; border: 0; cursor: pointer;
+  font-family: var(--font-cute); font-size: 13px; color: var(--ink-soft); background: none;
+}
+.nav-btn svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.nav-btn svg circle[r="1.6"] { fill: currentColor; stroke: none; }
+.nav-btn:hover { color: var(--ink); }
+.nav-btn.is-on { color: var(--ink); background: var(--paper); box-shadow: 0 0 0 2px var(--wood-dark); }
+.nav-btn:focus-visible { outline: 2px dashed var(--clay); outline-offset: 2px; }
+
+.i3-more { position: fixed; z-index: 25; display: flex; flex-direction: column; gap: 6px; padding: 8px; min-width: 170px; }
+.i3-more[hidden] { display: none; }
+.i3-more .i3-btn { text-align: left; font-size: 15px; min-height: 38px; }
+
+/* ---------- 上面中间的状态条 ---------- */
+.i3-status {
+  position: fixed; z-index: 21; top: calc(10px + env(safe-area-inset-top, 0px)); left: 50%; transform: translateX(-50%);
+  display: flex; gap: 26px; padding: 6px 22px 8px;
+}
+.i3-status span { display: flex; flex-direction: column; align-items: center; line-height: 1.15; }
+.i3-status small { font-size: 12px; color: var(--ink-soft); }
+.i3-status b { font-family: var(--font-pixel); font-size: 24px; color: var(--clay); font-weight: 400; }
+
+/* ---------- 右边一栏：小助手、今天的 Wins、一起做 ---------- */
+.i3-home {
+  position: absolute; z-index: 6; top: 86px; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); right: calc(14px + env(safe-area-inset-right, 0px));
+  width: 370px; display: flex; flex-direction: column; gap: 12px; pointer-events: none;
+}
+.i3-home > * { pointer-events: auto; }
+.hcard, .wcard { padding: 14px 16px; }
+.hcard-head { display: flex; align-items: center; gap: 10px; }
+.hcard-face { width: 40px; height: 40px; flex: none; }
+.hcard-head b { font-family: var(--font-cute); font-weight: 400; font-size: 19px; }
+.hcard-say { margin: 10px 0 10px; font-size: 16px; line-height: 1.6; }
+.hcard-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.hcard-chips .chip { font-size: 14px; }
+.hcard-form { display: flex; gap: 6px; }
+.hcard-form input {
+  flex: 1; min-width: 0; padding: 9px 12px; font: inherit; font-size: 15px; color: var(--ink);
+  background: var(--paper); border: 2px solid var(--wood-dark); border-radius: 999px;
+}
+.hcard-form input::placeholder { color: var(--ink-soft); font-size: 13px; }
+.hcard-send { flex: none; width: 42px; border: 0; cursor: pointer; border-radius: 50%; color: #fff; background: var(--slate); box-shadow: 0 2px 0 0 var(--slate-dark); font-size: 16px; }
+.wcard-h { margin: 0 0 8px; display: flex; align-items: center; gap: 8px; }
+.wcard-h b { font-family: var(--font-cute); font-weight: 400; font-size: 17px; }
+.wcard-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.wpill { padding: 3px 11px 4px; font-size: 14px; color: var(--moss-dark); background: rgba(122, 154, 102, .18); border-radius: 999px; white-space: nowrap; }
+.wpill--more { color: var(--ink-soft); background: var(--parchment-deep); }
+.wcard-empty { margin: 0; font-size: 13px; color: var(--ink-soft); }
+.togo {
+  margin-top: auto; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 14px 16px 16px;
+  border: 0; cursor: pointer; color: #fff; background: var(--clay);
+  box-shadow: 0 -3px 0 0 var(--clay-dark), 0 3px 0 0 var(--clay-dark), -3px 0 0 0 var(--clay-dark), 3px 0 0 0 var(--clay-dark), 0 7px 0 0 rgba(74, 47, 34, .3);
+}
+.togo b { font-family: var(--font-cute); font-weight: 400; font-size: 26px; letter-spacing: 2px; }
+.togo small { font-size: 13px; opacity: .92; }
+.togo:hover { filter: brightness(1.05); }
+.togo:active { transform: translateY(2px); }
+
+/* ---------- 视图：home 显示右边一栏；talk / page 显示原来的面板（更宽一点） ---------- */
+body.layout-landscape[data-hv="home"] .i3-panel { opacity: 0; pointer-events: none; } /* 竖屏的面板是底部抽屉，不能藏 */
+body:not([data-hv="home"]) .i3-home { display: none; }
+body.layout-landscape:not([data-hv="home"]) .i3-panel { top: 86px; width: 440px; max-height: calc(100vh - 100px); }
+body.layout-landscape[data-hv="talk"] .i3-panel { height: calc(100vh - 100px); }
+.i3-back {
+  position: absolute; z-index: 7; top: 92px; left: calc(104px + env(safe-area-inset-left, 0px));
+  padding: 6px 14px 8px; border: 0; cursor: pointer; font-family: var(--font-cute); font-size: 15px; color: var(--ink); background: var(--paper);
+  box-shadow: 0 -2px 0 0 var(--wood-dark), 0 2px 0 0 var(--wood-dark), -2px 0 0 0 var(--wood-dark), 2px 0 0 0 var(--wood-dark), 0 4px 0 0 rgba(74, 47, 34, .3);
+}
+.i3-back[hidden] { display: none; }
+.i3-side-toggle { display: none; }
+
+/* ---------- 小岛上的气泡标签 ---------- */
+.i3-labels { position: fixed; inset: 0; z-index: 4; pointer-events: none; }
+.i3-label {
+  position: fixed; left: 0; top: 0; transform: translate(-50%, -100%); white-space: nowrap;
+  padding: 4px 12px 5px; font-family: var(--font-cute); font-size: 14px; color: var(--ink);
+  background: var(--paper); border-radius: 999px; box-shadow: 0 0 0 2px var(--wood-dark), 0 4px 0 0 rgba(20, 14, 10, .25);
+}
+.i3-label b { font-weight: 400; color: var(--clay-dark); }
+.i3-label--win { box-shadow: 0 0 0 2px var(--moss), 0 4px 0 0 rgba(20, 14, 10, .25); }
+.i3-label--win b { color: var(--moss-dark); }
+.view-island.is-bare .i3-labels, body.is-companion .i3-labels { display: none; }
+
+/* 陪伴中：主界面的东西都让开 */
+body.is-companion .i3-nav, body.is-companion .i3-status, body.is-companion .i3-home,
+body.is-companion .i3-side-toggle, body.is-companion .i3-back, body.is-companion .i3-timebtn { opacity: 0; pointer-events: none; }
+
+/* ================= 竖屏 / 手机 ================= */
+body.layout-portrait .i3-status { top: calc(52px + env(safe-area-inset-top, 0px)); left: 8px; transform: none; gap: 14px; padding: 4px 12px 5px; }
+body.layout-portrait .i3-status b { font-size: 19px; }
+body.layout-portrait .i3-timebtn { top: calc(52px + env(safe-area-inset-top, 0px)); right: 8px; }
+/* 收起栏：小助手的一句话 + 输入框 + 底部的几个小图标 */
+body.layout-portrait .i3-peek { flex-direction: column; align-items: stretch; height: auto; gap: 6px; padding-bottom: 4px; }
+body.layout-portrait .i3-peek .hcard { padding: 0; background: none; box-shadow: none; }
+body.layout-portrait .hcard-head b, body.layout-portrait .hcard-chips { display: none; }
+body.layout-portrait .hcard-head { float: left; margin: 0 8px 0 0; }
+body.layout-portrait .hcard-face { width: 34px; height: 34px; }
+body.layout-portrait .hcard-say { margin: 0 0 6px; font-size: 14px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 40px; }
+body.layout-portrait .hcard-form { clear: both; }
+body.layout-portrait .hcard-form input { font-size: 16px; } /* iOS：小于 16px 会自动放大页面 */
+body.layout-portrait .i3-peek .i3-nav {
+  position: static; flex-direction: row; justify-content: space-around; width: auto; padding: 2px 0 0; background: none; box-shadow: none;
+  border-top: 2px dashed rgba(74, 58, 46, .2);
+}
+body.layout-portrait .i3-peek .nav-btn { flex: 1; padding: 4px 2px; font-size: 11px; }
+body.layout-portrait .i3-peek .nav-btn svg { width: 22px; height: 22px; }
+body.layout-portrait .i3-home { top: auto; bottom: calc(var(--sheet-vis, 180px) + 12px); right: 12px; width: auto; transition: opacity .2s; }
+body.layout-portrait .wcard { display: none; }
+body.layout-portrait .togo { padding: 10px 18px 12px; border-radius: 999px; }
+body.layout-portrait .togo b { font-size: 20px; }
+body.layout-portrait .togo small { display: none; }
+body.layout-portrait .view-island.sheet-open .i3-home { opacity: 0; pointer-events: none; }
+body.layout-portrait .i3-sheet-head .i3-back { position: static; display: block; margin: 0 0 6px; padding: 3px 12px 5px; font-size: 14px; }
+body.layout-portrait[data-hv="home"] .i3-sheet-head .i3-back { display: none; }
+body.layout-portrait .i3-more { min-width: 200px; }
+
+/* ================= 手机横屏（横着放、屏幕矮）：小岛占大部分，导航变图标条，小助手收进右边侧栏 ================= */
+@media (orientation: landscape) and (max-height: 500px) {
+  body.on-island .brand { display: none; }
+  .i3-status { top: calc(4px + env(safe-area-inset-top, 0px)); flex-direction: row; gap: 14px; padding: 2px 12px 4px; }
+  .i3-status span { flex-direction: row; gap: 4px; align-items: baseline; }
+  .i3-status small { font-size: 11px; }
+  .i3-status b { font-size: 15px; }
+  body.on-island .topbar { top: calc(4px + env(safe-area-inset-top, 0px)); right: calc(8px + env(safe-area-inset-right, 0px)); }
+  body.on-island .topbar .tab { padding: 2px 8px 4px; font-size: 13px; min-height: 32px; }
+  .i3-timebtn { top: calc(4px + env(safe-area-inset-top, 0px)); right: calc(96px + env(safe-area-inset-right, 0px)); min-width: 36px; min-height: 34px; font-size: 16px; }
+  .i3-nav { top: 50%; transform: translateY(-50%); left: calc(6px + env(safe-area-inset-left, 0px)); width: 50px; padding: 4px; gap: 2px; }
+  .nav-btn { padding: 6px 2px; }
+  .nav-btn span { display: none; }
+  .nav-btn svg { width: 22px; height: 22px; }
+  .i3-back { top: calc(6px + env(safe-area-inset-top, 0px)); left: calc(64px + env(safe-area-inset-left, 0px)); padding: 3px 10px 5px; font-size: 13px; }
+  /* 右边侧栏：默认收起，只露一个小按钮 */
+  .i3-home {
+    top: calc(44px + env(safe-area-inset-top, 0px)); bottom: calc(6px + env(safe-area-inset-bottom, 0px)); right: calc(6px + env(safe-area-inset-right, 0px));
+    width: min(320px, 46vw); gap: 8px; overflow-y: auto; transform: translateX(calc(100% + 30px)); transition: transform .25s;
+  }
+  body.side-open .i3-home { transform: none; }
+  .hcard, .wcard { padding: 10px 12px; }
+  .hcard-say { font-size: 14px; margin: 6px 0; }
+  .togo { padding: 8px 12px 10px; margin-top: 0; }
+  .togo b { font-size: 18px; }
+  .togo small { display: none; }
+  body[data-hv="home"]:not(.is-companion) .i3-side-toggle {
+    display: block; position: fixed; z-index: 7; top: 50%; right: calc(6px + env(safe-area-inset-right, 0px)); transform: translateY(-50%);
+    width: 44px; height: 44px; border: 0; border-radius: 50%; cursor: pointer; font-size: 20px; background: var(--paper);
+    box-shadow: 0 0 0 2px var(--wood-dark), 0 4px 0 0 rgba(20, 14, 10, .25);
+  }
+  body.side-open .i3-side-toggle { right: calc(min(320px, 46vw) + 14px + env(safe-area-inset-right, 0px)); }
+  /* 「说出来」/「更多」：面板在右边，占一半多一点 */
+  body.layout-landscape:not([data-hv="home"]) .i3-panel {
+    top: calc(44px + env(safe-area-inset-top, 0px)); bottom: calc(6px + env(safe-area-inset-bottom, 0px)); right: calc(6px + env(safe-area-inset-right, 0px));
+    width: min(440px, 58vw); height: auto; max-height: none; padding: 8px 10px;
+  }
+  .i3-page.helper .chat-log { min-height: 60px; }
+  #chat-hint { display: none; }
+  /* 打字时（键盘弹出，屏幕很矮）：侧栏 / 面板铺满整屏，输入框和最新回复都看得见 */
+  body.kb-land .i3-home, body.kb-land:not([data-hv="home"]) .i3-panel {
+    position: fixed; z-index: 40; inset: 0; width: auto; transform: none; padding: 8px calc(12px + env(safe-area-inset-right, 0px)) 8px calc(12px + env(safe-area-inset-left, 0px)); background: var(--parchment);
+  }
+  body.kb-land .wcard, body.kb-land .togo, body.kb-land .hcard-chips { display: none; }
+  body.kb-land .i3-side-toggle, body.kb-land .i3-nav, body.kb-land .i3-status { opacity: 0; pointer-events: none; }
+}
+
+/* ================= v3 视觉：玻璃质感面板（布局不变，只改样子） =================
+ * 半透明奶油色 + 背景模糊；晚上更不透明；不支持 backdrop-filter 或低画质（手机）时换成不透明的奶油色
+ */
+:root {
+  --glass: rgba(255, 249, 240, .58);
+  --glass-line: rgba(255, 255, 255, .6);
+  --glass-shadow: 0 10px 30px rgba(44, 36, 64, .14), 0 2px 6px rgba(44, 36, 64, .08);
+  --glass-blur: blur(18px) saturate(1.4);
+  --clay-text: #a8644e;      /* 重点文字用的陶土色 */
+}
+body.is-night { --glass: rgba(255, 249, 240, .70); }
+body.q-low { --glass: #f7efe2; --glass-blur: none; }
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { :root { --glass: #f7efe2; } }
+
+body.on-island .brand, .i3-status, .i3-nav, .hcard, .wcard, .togo, .i3-more, .i3-back, .i3-side-toggle,
+body.on-island .topbar .tab, .i3-timebtn, body.layout-landscape .i3-panel, .i3-label {
+  background: var(--glass); background-image: none;
+  -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-line); box-shadow: var(--glass-shadow);
+  margin: 0;
+}
+body.on-island .brand::before, body.on-island .brand::after, .i3-status::before, .i3-status::after, .i3-nav::before, .i3-nav::after,
+.hcard::before, .hcard::after, .wcard::before, .wcard::after, .i3-more::before, .i3-more::after,
+.i3-clock::before, .i3-clock::after, body.layout-landscape .i3-panel::before, body.layout-landscape .i3-panel::after { display: none; }
+.i3-clock { -webkit-backdrop-filter: none; backdrop-filter: none; border: 0; box-shadow: none; } /* 只剩太阳 / 月亮按钮：外框不要了（原来右上角多出的白色方块） */
+
+/* 圆角：卡片 20、按钮 14、胶囊 999 */
+body.on-island .brand, .i3-status, .i3-nav, .hcard, .wcard, .i3-more, body.layout-landscape .i3-panel { border-radius: 20px; }
+body.on-island .topbar .tab, .i3-timebtn, .i3-back, .togo { border-radius: 14px; }
+.i3-label, .i3-side-toggle { border-radius: 999px; }
+
+/* ---------- Logo ---------- */
+body.on-island .brand { padding: 10px 18px 10px 14px; display: grid; grid-template-columns: auto 1fr; column-gap: 10px; align-items: center; }
+body.on-island .brand .brand-star { grid-row: span 2; width: 26px; height: 26px; }
+body.on-island .brand h1 { line-height: 1.1; }
+body.on-island .brand .latin { font-family: var(--font-pixel); color: var(--ink); }
+body.on-island .brand .cn { font-family: var(--font-logo); color: var(--clay-text); }
+.brand-sub { margin: 2px 0 0; font-size: 12px; color: var(--ink-soft); letter-spacing: .04em; }
+body:not(.on-island) .brand-sub { display: none; }
+
+/* ---------- 右上角按钮 ---------- */
+body.on-island .topbar .tab { min-height: 44px; padding: 4px 14px; color: var(--ink); }
+body.on-island .topbar .tab:hover { background: rgba(255, 255, 255, .75); }
+.i3-timebtn { color: var(--ink); }
+
+/* ---------- 状态栏：细竖线分隔，数字用像素字体 ---------- */
+.i3-status { gap: 0; padding: 8px 6px 9px; }
+.i3-status span { padding: 0 22px; }
+.i3-status span + span { border-left: 1px solid rgba(74, 58, 46, .16); }
+.i3-status small { font-family: var(--font-body); font-size: 12px; }
+.i3-status b { font-family: var(--font-pixel); font-size: 24px; color: var(--ink); }
+#st-today { color: var(--moss); }
+#st-coins { color: #c49a4e; } /* 奶油黄偏深一点，数字才看得清 */
+
+/* ---------- 左侧导航：选中项是白色小圆角卡片 ---------- */
+.i3-nav { padding: 8px; gap: 2px; width: 84px; }
+.nav-btn { font-family: var(--font-body); font-size: 13px; border-radius: 14px; padding: 9px 2px 8px; }
+.nav-btn.is-on { background: rgba(255, 255, 255, .9); box-shadow: 0 2px 8px rgba(44, 36, 64, .1); color: var(--ink); }
+.nav-btn svg { stroke-width: 1.6; }
+.i3-more { padding: 8px; }
+.i3-more .i3-btn { background: transparent; box-shadow: none; border-radius: 12px; font-family: var(--font-body); }
+.i3-more .i3-btn:hover { background: rgba(255, 255, 255, .7); color: var(--ink); }
+
+/* ---------- 右侧栏：窄一点（268），小岛露得更多 ---------- */
+body.layout-landscape .i3-home { width: 268px; gap: 12px; top: 92px; }
+.hcard { padding: 14px 14px 12px; }
+.hcard-head { gap: 10px; }
+.hcard-face { width: 42px; height: 42px; }
+.hcard-who { display: flex; flex-direction: column; line-height: 1.25; }
+.hcard-who b { font-family: var(--font-body); font-weight: 600; font-size: 16px; color: var(--ink); }
+.hcard-who small { font-size: 12px; color: var(--ink-soft); }
+.hcard-say { font-size: 15px; line-height: 1.65; margin: 10px 0; }
+.hcard-chips .chip {
+  font-family: var(--font-body); font-size: 13px; padding: 5px 12px 6px; color: var(--ink);
+  background: rgba(255, 255, 255, .55); border: 1px solid rgba(74, 58, 46, .16); border-radius: 999px; box-shadow: none;
+}
+.hcard-chips .chip:hover { background: rgba(255, 255, 255, .85); }
+.hcard-form input { border: 1px solid rgba(74, 58, 46, .16); background: rgba(255, 255, 255, .6); font-size: 14px; padding: 10px 14px; }
+.hcard-form input::placeholder { font-size: 13px; }
+.hcard-send { width: 44px; height: 44px; box-shadow: none; background: var(--slate); }
+.wcard { padding: 12px 14px; }
+.wcard-h { justify-content: space-between; }
+.wcard-h b { font-family: var(--font-body); font-weight: 600; font-size: 15px; }
+.wcard-n { font-size: 12px; color: var(--ink-soft); }
+.wpill { font-size: 13px; color: #5f7a4f; background: rgba(122, 154, 102, .17); padding: 4px 12px 5px; }
+
+/* ---------- 「一起做」：高 48 的玻璃按钮，淡陶土色调 ---------- */
+.togo {
+  flex-direction: row; justify-content: center; align-items: center; gap: 8px; height: 48px; padding: 0 14px;
+  color: var(--clay-text); background: linear-gradient(rgba(184, 115, 92, .12), rgba(184, 115, 92, .12)), var(--glass);
+}
+.togo svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
+.togo b { font-family: var(--font-body); font-weight: 700; font-size: 18px; letter-spacing: 1px; color: var(--clay-text); }
+.togo small { font-size: 12px; color: var(--ink-soft); opacity: 1; }
+.togo:hover { filter: none; background: linear-gradient(rgba(184, 115, 92, .2), rgba(184, 115, 92, .2)), var(--glass); }
+
+/* ---------- 小岛上的气泡标签：玻璃胶囊 + 小彩色圆点 ---------- */
+.i3-label { font-family: var(--font-body); font-size: 14px; padding: 5px 14px 6px 12px; color: var(--ink); }
+.i3-label::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; background: var(--clay); vertical-align: 1px; }
+.i3-label b { font-weight: 400; color: var(--ink); }
+.i3-label--win::before { background: var(--moss); }
+.i3-label--coin::before { background: var(--slate); }
+.i3-label--win { box-shadow: var(--glass-shadow); }
+.i3-label--win b { color: var(--ink); }
+
+/* ---------- 说出来 / 更多 打开的面板也是玻璃的 ---------- */
+body.layout-landscape .i3-panel { padding: 14px 16px; }
+.i3-back { font-family: var(--font-body); }
+
+/* ---------- 竖屏：抽屉也去掉木纹，用不透明奶油色（抽屉里字多，玻璃不好读） ---------- */
+body.layout-portrait .i3-panel { background: #f7efe2; background-image: none; border-radius: 20px 20px 0 0; box-shadow: 0 -6px 24px rgba(44, 36, 64, .16); }
+body.layout-portrait .i3-panel::before, body.layout-portrait .i3-panel::after { display: none; }
+body.layout-portrait .togo { height: 48px; border-radius: 999px; }
+body.layout-portrait .togo small { display: inline; }
+body.layout-portrait .togo b { font-size: 17px; }
+body.layout-portrait .i3-status span { padding: 0 12px; }
+
+/* 其他卡片（电量、设置、一起做、陪伴计时……）：去掉密集木纹，换成平的奶油色圆角卡片 */
+.panel, .plank { background-color: #f7efe2; background-image: none; }
+.panel { border-radius: 20px; box-shadow: var(--glass-shadow), 0 0 0 1px rgba(74, 58, 46, .08); }
+.panel::before { display: none; }
+.plank { border-radius: 14px; box-shadow: 0 4px 14px rgba(44, 36, 64, .12), 0 0 0 1px rgba(74, 58, 46, .08); }
+
+/* 主界面的面板保持玻璃质感（压过上面「平的奶油色」那条） */
+body.on-island .i3-status, body.on-island .i3-nav, body.on-island .hcard, body.on-island .wcard, body.on-island .i3-more,
+body.on-island .togo, body.on-island .i3-back, body.on-island .i3-side-toggle, body.on-island .i3-timebtn,
+body.on-island.layout-landscape .i3-panel, body.on-island .i3-label {
+  background-color: var(--glass); background-image: none;
+}
+body.on-island .togo { background-image: linear-gradient(rgba(184, 115, 92, .12), rgba(184, 115, 92, .12)); }
+body.on-island .togo:hover { background-image: linear-gradient(rgba(184, 115, 92, .2), rgba(184, 115, 92, .2)); }
+body.on-island .hcard, body.on-island .wcard, body.on-island .i3-nav, body.on-island .i3-status, body.on-island.layout-landscape .i3-panel {
+  box-shadow: var(--glass-shadow); border: 1px solid var(--glass-line);
+}
+body.on-island.layout-portrait .i3-peek .hcard, body.on-island.layout-portrait .i3-peek .i3-nav { background: none; border: 0; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+
+/* 竖屏补丁：Logo 只留一行、状态条放在 Logo 下面、原来时钟卡片的空框不要了、标签小一点 */
+body.layout-portrait .brand-sub { display: none; }
+body.layout-portrait.on-island .brand { padding: 6px 12px; }
+body.layout-portrait .i3-status { top: calc(62px + env(safe-area-inset-top, 0px)); }
+body.layout-portrait .i3-clock { padding: 0; left: auto; top: 0; width: 0; height: 0; background: none; box-shadow: none; border: 0; }
+body.layout-portrait .i3-timebtn { top: calc(62px + env(safe-area-inset-top, 0px)); }
+body.layout-portrait .i3-label { font-size: 12px; padding: 3px 10px 4px 9px; }
+body.layout-portrait .view-island.sheet-open ~ .i3-labels, body.layout-portrait .view-island.sheet-open .i3-labels { display: none; }
+body.layout-portrait .hcard-who { display: none; }
+
+/* 原来的时钟卡片只剩一个太阳 / 月亮按钮（按钮是 fixed 定位，不受影响）：外框彻底不要（右上角多出来的白色长条） */
+body.on-island .i3-clock { background: none !important; box-shadow: none !important; border: 0 !important; padding: 0 !important; width: 0 !important; height: 0 !important; overflow: visible; }
+
+/* 手机横屏：Logo 收起，右上角按钮排一行 */
+@media (orientation: landscape) and (max-height: 500px) {
+  body.on-island .topbar .brand { display: none; }
+  body.on-island .topbar { left: auto; flex-wrap: nowrap; }
+  body.on-island .topbar .tab { min-height: 34px; padding: 2px 10px; }
+  .i3-timebtn { top: calc(4px + env(safe-area-inset-top, 0px)); right: calc(118px + env(safe-area-inset-right, 0px)); min-height: 34px; min-width: 36px; }
+  .i3-status { padding: 3px 4px 4px; }
+  .i3-status span { padding: 0 12px; }
+}
+@media (orientation: landscape) and (max-height: 500px) { .i3-label { font-size: 12px; padding: 3px 10px 4px 9px; } }
+@media (orientation: landscape) and (max-height: 500px) {
+  body.side-open[data-hv="home"]:not(.is-companion) .i3-side-toggle { right: calc(min(320px, 46vw) + 14px + env(safe-area-inset-right, 0px)); }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  /* 打字时铺满整屏（压过上面右侧栏的宽度） */
+  body.on-island.kb-land .i3-home, body.on-island.kb-land:not([data-hv="home"]) .i3-panel { width: auto; max-width: none; left: 0; right: 0; top: 0; bottom: 0; border-radius: 0; }
+  body.on-island.kb-land .i3-home .hcard { max-width: 640px; width: 100%; margin: 0 auto; }
+  body.kb-land .topbar, body.kb-land .i3-timebtn, body.kb-land .i3-labels { opacity: 0; pointer-events: none; }
+}

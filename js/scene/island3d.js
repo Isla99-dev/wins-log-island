@@ -87,6 +87,7 @@ var Island = (function () {
     const cv = $("island3d");
     const isl = Store.island();
     const Q = quality();
+    document.body.classList.toggle("q-low", Q === "low"); // 低画质（手机）：玻璃面板换成不透明的，省电
     const HIGH = Q === "high";
 
     /* ================= 材质工具 ================= */
@@ -977,7 +978,13 @@ var Island = (function () {
       //           抽屉展开时只是盖住下半部分，小岛不缩放。
       if (document.body.classList.contains("layout-portrait")) {
         if (bare) cam.clearViewOffset(); else cam.setViewOffset(VW, VH, 0, Math.round(VH * (.5 - .39)), VW, VH);
-      } else if (VW > 700 && !bare) cam.setViewOffset(VW, VH, (panel.offsetWidth + 14) / 2 - 135, -20, VW, VH); else cam.clearViewOffset();
+      } else if (VW > 700 && !bare) {
+        // 横屏：小岛放在左边导航和右边那一栏（小助手卡片 / 打开的面板）之间的空地中间
+        const vis = el => el && !el.hidden && el.offsetParent !== null && getComputedStyle(el).opacity !== "0" ? el.getBoundingClientRect() : null;
+        const nav = vis($("i3-nav")), right = vis($("i3-home")) || vis(panel);
+        const L = nav ? nav.right : 0, Rr = right ? right.left : VW;
+        cam.setViewOffset(VW, VH, Math.round(VW / 2 - (L + Rr) / 2), -20, VW, VH);
+      } else cam.clearViewOffset();
       cam.updateProjectionMatrix();
     }
 
@@ -1130,6 +1137,46 @@ var Island = (function () {
     // 完成一件事：从那棵树上冲出「+1」和金币数（每件都冲一次，几件一起完成时一个接一个）
     const pops = [], POP_MS = 1500;
     let popQueue = 0;
+    // 小岛上的气泡标签（js/ui/home.js 给内容）：把现实和小岛连起来，最多 3 个，跟着镜头走
+    const labelBox = $("i3-labels"); let labels = [];
+    function anchorPos(a) {
+      if (a === "house") return house.localToWorld(V(0, 2.95, 0));
+      if (a && a.indexOf("tree:") === 0) { const g = treeOf.get(a.slice(5)); return g ? g.position.clone().add(V(0, 2.1, 0)) : null; }
+      if (a && a.indexOf("area:") === 0) { const ar = AREAS[a.slice(5)]; return ar ? V(ar.t[0], ar.t[1] + 1.4, ar.t[2]) : null; }
+      return null;
+    }
+    function setLabels(list) {
+      labels.forEach(l => l.el.remove());
+      labels = (list || []).slice(0, 3).map(l => {
+        const el = document.createElement("div"); el.className = "i3-label" + (l.kind ? " i3-label--" + l.kind : "");
+        const b = document.createElement("b"); b.textContent = l.place; el.appendChild(b);
+        el.appendChild(document.createTextNode(" · " + l.text));
+        labelBox.appendChild(el);
+        return { el, at: l.anchor };
+      });
+    }
+    let blockAt = 0, blocks = [];
+    function stepLabels() {
+      // 标签不要跑到左边导航、右边一栏底下去（被挡住的就先不显示）
+      const nowB = performance.now();
+      if (nowB - blockAt > 400) { blockAt = nowB; blocks = ["i3-nav", "i3-home", "i3-panel", "i3-status"].map(id => $(id)).filter(e => e && e.offsetParent !== null && getComputedStyle(e).opacity !== "0").map(e => e.getBoundingClientRect()); }
+      for (const l of labels) {
+        const p = anchorPos(l.at);
+        if (!p || (deskApi && deskApi.on)) { l.el.style.display = "none"; continue; }
+        const v = p.project(cam);
+        const off = v.z > 1 || v.x < -1.05 || v.x > 1.05 || v.y < -1 || v.y > 1;
+        l.el.style.display = off ? "none" : "";
+        if (!off) {
+          const w = l.el.offsetWidth || 160, y = (1 - v.y) / 2 * VH;
+          const x = clamp((v.x + 1) / 2 * VW, w / 2 + 8, VW - w / 2 - 8); // 不要跑出屏幕边
+          const hit = blocks.some(r => x + w / 2 > r.left && x - w / 2 < r.right && y > r.top && y - 30 < r.bottom);
+          l.el.style.display = hit ? "none" : "";
+          l.el.style.left = x + "px"; l.el.style.top = y + "px";
+        }
+      }
+    }
+    document.addEventListener("home:view", () => updateCam()); // 主界面换了视图（右边那一栏变宽 / 收起）：重新摆小岛
+    labelApi = { set: setLabels, relayout: () => updateCam() };
     function plusOne(v) { plusText(v, "+1", T("i3.plusCoins", { n: 10 })); }
     function plusText(v, big, small) {
       const delay = Math.max(0, popQueue - performance.now());
@@ -1297,6 +1344,11 @@ var Island = (function () {
       let [tp, md, bt] = skyAt(t);
       if (rainK > .01) { tp = lerpHex(tp, "#232b3d", rainK * .45); md = lerpHex(md, "#38425a", rainK * .45); bt = lerpHex(bt, "#4a5268", rainK * .4); }
       paintSky(tp, md, bt);
+      // 主界面的玻璃面板：晚上更不透明一点，字才清楚；网页底色跟着天空走，转屏 / 拉伸时不会露出色差接缝
+      const isNight = day < .35;
+      if (isNight !== document.body.classList.contains("is-night")) document.body.classList.toggle("is-night", isNight);
+      const bgKey = tp + md + bt;
+      if (bgKey !== document.body.dataset.sky) { document.body.dataset.sky = bgKey; document.documentElement.style.background = document.body.style.background = "linear-gradient(" + tp + "," + md + " 55%," + bt + ")"; }
       scene.fog.color.copy(col(bt));
       scene.fog.density = .0035 + rainK * .002; // 远处淡淡地柔化，近处保持清楚
       starMat.opacity = clamp(1 - day * 2, 0, 1) * (1 - rainK) * .8;
@@ -1459,6 +1511,7 @@ var Island = (function () {
       cat.card.rotation.y = Math.atan2(cam.position.x - cat.g.position.x, cam.position.z - cat.g.position.z); cat.m.color.setScalar(tint);
       for (let i = grows.length - 1; i >= 0; i--) { const g = grows[i], k = Math.min(1, (now - g.t0) / 900), e = 1 + 2.7 * Math.pow(k - 1, 3) + 1.7 * Math.pow(k - 1, 2); g.g.scale.setScalar(Math.max(.01, e)); if (k >= 1) { g.g.scale.setScalar(1); grows.splice(i, 1); } }
       for (let i = bounces.length - 1; i >= 0; i--) { const b = bounces[i], k = (now - b.t0) / 350; if (k >= 1) { b.o.scale.copy(b.s); bounces.splice(i, 1); } else { const q = 1 + Math.sin(k * Math.PI) * .07; b.o.scale.set(b.s.x / q, b.s.y * q, b.s.z / q); } }
+      stepLabels();
       for (let i = pops.length - 1; i >= 0; i--) {
         const p = pops[i], k = (now - p.t0) / POP_MS;
         if (k >= 1) { p.el.remove(); pops.splice(i, 1); continue; }
@@ -1575,6 +1628,7 @@ var Island = (function () {
   }
 
   let camInfo = () => null;
-  let deskApi = null;
-  return { init: init, camInfo: () => camInfo(), desk: () => deskApi };
+  let deskApi = null, labelApi = null;
+  return { init: init, camInfo: () => camInfo(), desk: () => deskApi,
+           setLabels: l => labelApi && labelApi.set(l), relayout: () => labelApi && labelApi.relayout() };
 })();

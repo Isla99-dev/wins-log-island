@@ -64,6 +64,7 @@
 
   // ---- 3D 小岛 ----
   Island.init();
+  Home.init(); // 主界面（改版）：导航、状态条、小助手卡片、今天的 Wins、一起做、小岛标签
 
   // 网址后面加 #view=map、#modal=settings、#modal=printer，截图检查用
   var hv = /view=(\w+)/.exec(location.hash), hm = /modal=(\w+)/.exec(location.hash);

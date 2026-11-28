@@ -29,7 +29,9 @@ var Sheet = (function () {
   }
   function measure() {
     H = view.clientHeight;
-    peekH = 60 + safeBottom(); // 把手 16 + 一行 44
+    // 收起时露出：把手 16 + 收起栏（小助手的一句话、输入框、底部图标，js/ui/home.js 放进来的）的高度
+    var pk = $("i3-peek");
+    peekH = 16 + Math.max(44, pk ? pk.scrollHeight : 44) + safeBottom();
     halfH = Math.round(H * 0.5);
     var tb = document.querySelector(".topbar");
     fullH = Math.max(halfH + 60, Math.round(H - (tb ? tb.getBoundingClientRect().bottom : 52) - 6));
@@ -83,6 +85,7 @@ var Sheet = (function () {
     else view.classList.remove("is-snapping");
     setVis(visFor(s));
     panel.setAttribute("data-sheet", s);
+    document.dispatchEvent(new CustomEvent("sheet:state", { detail: { state: s } }));
   }
   function ensure(min) { // 至少展开到这一档
     var order = { peek: 0, half: 1, full: 2 };
@@ -194,5 +197,5 @@ var Sheet = (function () {
     go(q ? q[1] : "peek", false);
   }
 
-  return { init: init, last: function () { return lastRelease; }, go: function (s) { go(s, true); }, state: function () { return state; }, renderPeek: renderPeek, fit: function () { fitHelper(); }, keyboard: function (px) { kb = px || 0; view.classList.toggle("kb-open", kb > 0); setVis(vis); } };
+  return { init: init, last: function () { return lastRelease; }, go: function (s) { go(s, true); }, state: function () { return state; }, renderPeek: renderPeek, remeasure: function () { if (portrait()) { measure(); go(state, false); } }, fit: function () { fitHelper(); }, keyboard: function (px) { kb = px || 0; view.classList.toggle("kb-open", kb > 0); setVis(vis); } };
 })();
