@@ -478,17 +478,32 @@ var Island = (function () {
     mesh(new THREE.ConeGeometry(.16, .14, 24, 1, true), own(TM({ color: col(SEASON.cream), roughness: .5, side: THREE.DoubleSide })), .15, WALLTOP - .45, .1, house, false);
     Sp(.045, glowMat(0xffd391, 1.1, { color: 0xffe9c8 }), .15, WALLTOP - .5, .1, house);
     pointLight(house, .15, WALLTOP - .55, .1, .6, 2.6);
-    // 陪伴模式「书桌」的剖面：屋顶、山墙、烟囱、正面墙和左侧墙（含门窗）可以藏起来，从左前方看进屋里（右边的书架不会挡住书桌）
-    const cutaway = house.children.filter(o => {
+    // ---------- 陪伴模式「书桌」：她在屋里一张朝向你的工作桌前，你坐在她对面（镜头在屋里） ----------
+    // 原来靠墙的书桌、椅子、笔记本和吊灯在陪伴时先收起来（吊灯的灯光照样亮），换上这张朝向镜头的桌子
+    const deskHide = house.children.filter(o => {
       const p = o.position;
-      if (o === chim || p.y >= eaveY - .15) return true;                       // 屋顶、封檐板、屋脊、山墙、烟囱
-      if (p.z >= D / 2 - .05 && p.z <= D / 2 + .12) return true;              // 正面墙、门、正面窗
-      if (p.x <= -W / 2 + .05 && p.x >= -W / 2 - .12) return true;            // 左侧墙和左侧窗
-      if (p.y >= WALLTOP - .6 && Math.abs(p.x - .15) < .05 && Math.abs(p.z - .1) < .05) return true; // 吊灯（挡住书桌；灯光照样亮）
+      if (p.x > .1 && p.x < 1.2 && p.z > -1.2 && p.z < -.15 && p.y > .2 && p.y < 1.05) return true; // 靠墙的书桌一套
+      if (p.y >= WALLTOP - .6 && Math.abs(p.x - .15) < .05 && Math.abs(p.z - .1) < .05) return true; // 吊灯
       return false;
     });
+    const work = new THREE.Group(); work.visible = false; house.add(work);
+    const workM = mat(0xc08a5c, { rough: .45 });
+    R(1.1, .05, .52, workM, .35, .72, -.3, work, .02);                                   // 桌面
+    for (const [dx, dz] of [[-.5, -.2], [.5, -.2], [-.5, .2], [.5, .2]]) Cy(.022, .022, .7, workM, .35 + dx, .36, -.3 + dz, work, 8);
+    const wAlu = mat(0xc9ccd2, { rough: .3, metal: .7 });
+    const lap = new THREE.Group(); lap.position.set(.66, .745, -.36); lap.rotation.y = .45; work.add(lap); // 笔记本电脑：放在她左手边，斜着
+    R(.34, .016, .23, wAlu, 0, .008, 0, lap, .008);
+    const wLid = R(.34, .22, .012, wAlu, 0, .11, .12, lap, .008); wLid.rotation.x = .22;
+    const wScr = mesh(new THREE.PlaneGeometry(.3, .18), glowMat(0x9fd4ff, .7, { day: .5, breathe: .02 }), 0, .11, .11, lap, false); wScr.rotation.set(.22, Math.PI, 0);
+    R(.3, .01, .2, mat(0xf4efe6, { rough: .9 }), .22, .75, -.42, work, .005);            // 摊开的本子
+    R(.12, .008, .012, mat(0x3a5a7a), .2, .757, -.38, work, .002);                          // 笔
+    const mug = new THREE.Group(); mug.position.set(.06, .745, -.44); work.add(mug);       // 她的杯子（喝水时会拿起来）
+    Cy(.04, .035, .09, mat(SEASON.accent, { rough: .5 }), 0, .045, 0, mug, 14);
+    const chairW = mat(0x6f7f8f, { rough: .6 });
+    R(.42, .05, .4, chairW, .35, .44, -.86, work, .03); R(.42, .44, .05, chairW, .35, .68, -1.06, work, .03);
+    Cy(.025, .025, .28, mat(0x55585e, { rough: .4, metal: .6 }), .35, .28, -.86, work, 8);
     // 书桌上的小花盆：开始专注时种子落进来，专注越久长得越高
-    const deskPot = new THREE.Group(); deskPot.position.set(.22, .77, -.98); deskPot.visible = false; house.add(deskPot);
+    const deskPot = new THREE.Group(); deskPot.position.set(.06, .745, -.16); deskPot.visible = false; work.add(deskPot);
     Cy(.055, .042, .08, mat(0xc0704f, { rough: .7 }), 0, .04, 0, deskPot, 14);
     Cy(.05, .05, .012, mat(0x6b4f3a, { rough: .95 }), 0, .082, 0, deskPot, 14);
     const sprout = new THREE.Group(); sprout.position.y = .085; deskPot.add(sprout);
@@ -930,6 +945,7 @@ var Island = (function () {
     }
     function stopFly() { fly = null; $("i3-areas").querySelectorAll(".is-on").forEach(b => b.classList.remove("is-on")); }
     function pan(dx, dy) {
+      if (deskCam) return; // 在屋里不平移
       const k = dist * .0016 * Math.max(1, 1.05 / (VW / VH));
       const rx = Math.cos(theta), rz = -Math.sin(theta), fx = -Math.sin(theta), fz = -Math.cos(theta);
       tgt.x = clamp(tgt.x - (dx * rx - dy * fx) * k, -15, 15);
@@ -939,11 +955,22 @@ var Island = (function () {
     $("i3-areas").innerHTML = ["all", "yard", "orchard", "stream", "forest", "hill", "beach"].map(id => '<button class="i3-btn" type="button" data-area="' + id + '">' + esc(T("i3.area." + id)) + "</button>").join("");
     $("i3-areas").addEventListener("click", e => { const b = e.target.closest("[data-area]"); if (b) flyArea(b.dataset.area); });
     const panel = $("i3-panel");
+    // 陪伴「书桌」时的镜头：固定看着她，只能在小范围里转动和远近（都在屋里）
+    let deskCam = null;
+    const dLo = () => deskCam ? deskCam.dmin : DMIN, dHi = () => deskCam ? deskCam.dmax : DMAX;
     function updateCam() {
-      const a = VW / VH, d = dist * Math.max(1, 1.05 / a);
+      if (deskCam) {
+        tgt.copy(deskCam.t);
+        theta = clamp(theta, deskCam.th - deskCam.thr, deskCam.th + deskCam.thr);
+        phi = clamp(phi, .04, .34); dist = clamp(dist, deskCam.dmin, deskCam.dmax);
+      }
+      const a = VW / VH, d = deskCam ? dist : dist * Math.max(1, 1.05 / a);
       cam.aspect = a;
+      const fov = deskCam ? (a < .8 ? 66 : 48) : 28; // 屋里地方小：镜头不能往后退，就把视野放宽
+      if (cam.fov !== fov) cam.fov = fov;
       cam.position.set(tgt.x + Math.sin(theta) * Math.cos(phi) * d, tgt.y + Math.sin(phi) * d, tgt.z + Math.cos(theta) * Math.cos(phi) * d);
       cam.lookAt(tgt);
+      if (deskCam) { cam.clearViewOffset(); cam.updateProjectionMatrix(); return; }
       const bare = view.classList.contains("is-bare");
       // 横屏版面：小岛往左让出右边的侧边栏。
       // 竖屏版面：小岛占满整个屏幕，把小岛放在上面约 78% 的中间，这样抽屉收起时整座岛都露着、不被底部的一行和控制条挡住；
@@ -997,11 +1024,11 @@ var Island = (function () {
     cv.addEventListener("pointermove", e => {
       if (!ptrs.has(e.pointerId)) { if (placing) hover(e); return; }
       const prev = ptrs.get(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      if (ptrs.size === 2) { const m = mid(); dist = clamp(dist0 * pinch0 / Math.max(1, m.d), DMIN, DMAX); pan(m.x - mid0.x, m.y - mid0.y); mid0 = m; return; }
+      if (ptrs.size === 2) { const m = mid(); dist = clamp(dist0 * pinch0 / Math.max(1, m.d), dLo(), dHi()); pan(m.x - mid0.x, m.y - mid0.y); mid0 = m; return; }
       if (downAt && Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 6) { if (!dragging) stopFly(); dragging = true; cv.classList.add("is-drag"); }
       if (dragging) {
         if (panning) pan(e.clientX - prev.x, e.clientY - prev.y);
-        else { theta -= (e.clientX - prev.x) * .007; phi = clamp(phi + (e.clientY - prev.y) * .005, .18, 1.3); updateCam(); }
+        else { theta -= (e.clientX - prev.x) * .007; phi = clamp(phi + (e.clientY - prev.y) * .005, deskCam ? .04 : .18, 1.3); updateCam(); }
       }
       if (placing) hover(e);
     });
@@ -1014,15 +1041,15 @@ var Island = (function () {
     cv.addEventListener("pointercancel", e => { ptrs.delete(e.pointerId); if (!ptrs.size) { downAt = null; dragging = false; panning = false; } });
     cv.addEventListener("wheel", e => {
       e.preventDefault(); stopFly();
-      const nd = clamp(dist * (1 + clamp(e.deltaY, -80, 80) * .0015), DMIN, DMAX);
-      if (nd < dist) { aim(e); const hs = ray.intersectObjects(terrain, false); if (hs.length) { const p = hs[0].point, k = 1 - nd / dist; tgt.x += (p.x - tgt.x) * k; tgt.z += (p.z - tgt.z) * k; tgt.y += (p.y - tgt.y) * k; } }
+      const nd = clamp(dist * (1 + clamp(e.deltaY, -80, 80) * .0015), dLo(), dHi());
+      if (nd < dist && !deskCam) { aim(e); const hs = ray.intersectObjects(terrain, false); if (hs.length) { const p = hs[0].point, k = 1 - nd / dist; tgt.x += (p.x - tgt.x) * k; tgt.z += (p.z - tgt.z) * k; tgt.y += (p.y - tgt.y) * k; } }
       dist = nd; updateCam();
     }, { passive: false });
     function dblClick(e) { aim(e); const c = groundCell(); if (!c) return; flyTo([c.x, c.h, c.z], Math.min(dist, 14), clamp(phi, .4, .7)); }
     $("i3-rotl").onclick = () => { theta += Math.PI / 4; updateCam(); };
     $("i3-rotr").onclick = () => { theta -= Math.PI / 4; updateCam(); };
-    $("i3-zin").onclick = () => { stopFly(); dist = clamp(dist / 1.3, DMIN, DMAX); updateCam(); };
-    $("i3-zout").onclick = () => { stopFly(); dist = clamp(dist * 1.3, DMIN, DMAX); updateCam(); };
+    $("i3-zin").onclick = () => { stopFly(); dist = clamp(dist / 1.3, dLo(), dHi()); updateCam(); };
+    $("i3-zout").onclick = () => { stopFly(); dist = clamp(dist * 1.3, dLo(), dHi()); updateCam(); };
     function setRain(v) { isl.rain = v; $("i3-rain").textContent = T(v ? "i3.rainOff" : "i3.rainOn"); $("i3-rain").setAttribute("aria-pressed", v); Store.save(); }
     $("i3-rain").onclick = () => setRain(!isl.rain); setRain(isl.rain);
     // 画质开关：换了以后刷新页面
@@ -1166,7 +1193,7 @@ var Island = (function () {
         const g = plantTree(t, true); Store.save();
         if (g && deskApi && deskApi.on) {
           // 在书桌前专注时完成的：树照样种在外面，但小人不离开书桌，+1 从小人头上冒出来
-          plusOne(top(me.g, .8));
+          const hp = deskSeat(); plusOne(V(hp.x, hp.y + .6, hp.z));
           setTimeout(() => say(top(me.g, 1.25), T("i3.planted", { text: t.text })), 350);
         } else if (g) {
           const c = g.userData.obj.cell;
@@ -1459,51 +1486,76 @@ var Island = (function () {
     new MutationObserver(() => { if (!view.hidden) resize(); }).observe(view, { attributes: true, attributeFilter: ["hidden"] });
     requestAnimationFrame(loop);
 
+    if (/[#&]debug3d\b/.test(location.hash)) window.__i3 = { scene, cam, house, THREE }; // 排查模型位置用（网址加 #debug3d）
     /* ================= 陪伴模式 · 书桌（js/ui/companion.js 调用） ================= */
-    let deskSaved = null, deskAnim = null;
-    const deskSeat = () => house.localToWorld(V(.62, .4, -.42));
+    // 你坐在她对面：镜头在屋里，正对着这张工作桌。可以轻轻左右转、拉近拉远，但被限制在屋里（不穿墙、不穿进家具）
+    let deskSaved = null, deskAnim = null, idleT = 0, sipT = 0;
+    const deskSeat = () => house.localToWorld(V(.35, .56, -.86)); // 坐在椅子上，上半身露出桌面
+    const seatHere = state => { const p = deskSeat(); me.sitAt = V(p.x, p.y, p.z); me.sitRot = 0; act(me, state); }; // 0 = 面朝镜头
     deskApi = {
       on: false,
-      // 进屋：藏起屋顶和两面墙，小人坐到书桌前打字，镜头飞到斜前方
       enter() {
         if (this.on) return; this.on = true;
         deskSaved = { t: tgt.toArray(), d: dist, phi, theta };
-        cutaway.forEach(o => { o.visible = false; });
-        me.path = []; me.onArrive = null;
-        const s = deskSeat(); me.sitAt = V(s.x, s.y, s.z); me.sitRot = Math.PI; act(me, "type");
-        // 竖屏：上面有计时卡片，镜头看得高一点、近一点，让屋子落在卡片和按钮之间
-        const c = house.localToWorld(PORTRAIT ? V(.2, 1.15, -.3) : V(.45, .6, -.55));
-        flyTo([c.x, c.y, c.z], PORTRAIT ? 6.2 : 5.2, PORTRAIT ? .58 : .52, -.45);
-        say(top(me.g, 1.25), T("comp.deskHello"));
+        deskHide.forEach(o => { o.visible = false; }); work.visible = true;
+        me.path = []; me.onArrive = null; me.g.scale.setScalar(.8); seatHere("type"); // 屋里近看：小人缩到和家具差不多的比例
+        const t = house.localToWorld(V(.35, .86, -.7));
+        deskCam = { t, d: 1.75, dmin: 1.3, dmax: 1.8, th: 0, thr: .34 };
+        fly = null; tgt.copy(t); theta = 0; phi = .14; dist = 1.75;
+        cat.g.visible = false; // 猫先不进屋（之前她面前那个「黑方块」是门口的壁灯穿帮，现在镜头在屋里看不到了）
+        updateCam(); idleT = performance.now() + 60000 + Math.random() * 60000;
+        const hd = deskSeat(); say(V(hd.x, hd.y + .75, hd.z), T("comp.deskHello")); // 这一帧她还没坐过去，按座位算气泡位置
       },
-      // 出屋：墙和屋顶放回去，小人走到门口，镜头回到原来的位置
       leave() {
         if (!this.on) return; this.on = false;
-        cutaway.forEach(o => { o.visible = true; });
-        deskPot.visible = false;
-        me.sitAt = null; me.sitRot = null; act(me, "stand");
+        deskHide.forEach(o => { o.visible = true; }); work.visible = false; deskPot.visible = false;
+        mug.position.set(.06, .745, -.44);
+        deskCam = null; cat.g.visible = true;
+        me.sitAt = null; me.sitRot = null; act(me, "stand"); me.g.scale.setScalar(1.15);
         const door = house.localToWorld(V(-.8, 0, 2.2)); me.x = Math.round(door.x); me.z = Math.round(door.z);
-        if (deskSaved) { flyTo(deskSaved.t, deskSaved.d, deskSaved.phi, deskSaved.theta); deskSaved = null; }
+        if (deskSaved) { tgt.fromArray(deskSaved.t); dist = deskSaved.d; phi = deskSaved.phi; theta = deskSaved.theta; deskSaved = null; updateCam(); }
       },
-      // 开始的奖励：种子从上面落进书桌上的小花盆，冒出小芽；小人站起来欢呼一下再坐回去
+      // 开始的奖励：种子从上面落进桌上的小花盆，冒出小芽；她抬头对你开心一下，再低头开始
       startReward() {
         deskPot.visible = true; sprout.scale.setScalar(.01); seedBall.visible = true; seedBall.position.y = .7;
         deskAnim = { t0: performance.now() };
-        const st = house.localToWorld(V(.62, FY + .03, -.05)); me.sitAt = V(st.x, st.y, st.z); me.sitRot = theta; // 从椅子上站起来，转身对着镜头欢呼
-        act(me, "happy", 1500, () => { const p = deskSeat(); me.sitAt = V(p.x, p.y, p.z); me.sitRot = Math.PI; act(me, "type"); });
-        feel("happy", 1500);
-        setTimeout(() => { const p = deskPot.getWorldPosition(V(0, 0, 0)); plusText(V(p.x, p.y + .18, p.z), "🌱", T("comp.startPop")); }, 520);
+        seatHere("wave"); feel("happy", 1800);
+        setTimeout(() => { if (this.on && me.state === "wave") seatHere("type"); }, 1800);
+        setTimeout(() => { const p = deskPot.getWorldPosition(V(0, 0, 0)); plusText(V(p.x, p.y + .12, p.z), "🌱", T("comp.startPop")); }, 520);
       },
       showPot() { deskPot.visible = true; seedBall.visible = false; deskAnim = { done: true }; },
-      // 专注的进度（0～1）：小芽跟着长高
-      progress(k) { if (!deskAnim || deskAnim.done) sprout.scale.setScalar(.6 + .9 * clamp(k, 0, 1)); },
-      pose(state) { if (!this.on) return; const p = deskSeat(); me.sitAt = V(p.x, p.y, p.z); me.sitRot = Math.PI; act(me, state); },
-      // 做完了：站起来对着镜头欢呼，然后站在书桌旁
+      progress(k) { if (!deskAnim || deskAnim.done) sprout.scale.setScalar(.6 + .45 * clamp(k, 0, 1)); },
+      // 计时状态变化：type 专注打字 / sit 停一下 / game 一起休息
+      pose(state) { if (!this.on) return; this.mode = state; seatHere(state); if (state === "game") feel("happy", 2000); },
+      // 做完了：抬起头对着你比耶（坐在椅子上开心地举手挥），然后笑着看你
       cheer() {
-        const st = house.localToWorld(V(.62, FY + .03, -.05)); me.sitAt = V(st.x, st.y, st.z); me.sitRot = theta;
-        act(me, "happy", 2200, () => act(me, "stand")); feel("happy", 2600);
+        this.mode = "done"; seatHere("happy"); feel("happy", 4200);
+        setTimeout(() => { if (this.on && me.state === "happy") { seatHere("wave"); setTimeout(() => { if (this.on && me.state === "wave") { seatHere("sit"); feel("happy", 3000); } }, 1500); } }, 2600);
+        const hd = deskSeat(); say(V(hd.x, hd.y + .75, hd.z), T("comp.yay"));
+      },
+      // 专注时每隔一两分钟的小动作：抬头看你一眼、伸个懒腰、喝口水
+      idle(now) {
+        if (!this.on || me.state !== "type" || this.mode === "game" || this.mode === "sit") return;
+        if (now < idleT) return;
+        idleT = now + 90000 + Math.random() * 90000;
+        const r = Math.random();
+        this.little(r < .45 ? "look" : r < .75 ? "stretch" : "sip");
+      },
+      little(kind) {
+        const back = ms => setTimeout(() => { if (this.on && (me.state === "sit" || me.state === "wave") && this.mode !== "sit" && this.mode !== "game") seatHere("type"); }, ms);
+        if (kind === "look") { seatHere("sit"); feel("happy", 2600); back(2600); }                  // 抬头看你一眼
+        else if (kind === "stretch") { seatHere("wave"); feel("sleepy", 1800); back(1800); }        // 伸个懒腰
+        else { seatHere("sit"); sipT = performance.now(); back(2600); }                              // 喝口水
       }
     };
+    // 喝水：杯子从桌上拿到嘴边再放回去
+    function stepMug(now) {
+      if (!sipT) return;
+      const k = (now - sipT) / 2400;
+      if (k >= 1) { sipT = 0; mug.position.set(.06, .745, -.44); return; }
+      const up = k < .25 ? k / .25 : k > .75 ? (1 - k) / .25 : 1, e = up * up * (3 - 2 * up);
+      mug.position.set(.06 + (.27 - .06) * e, .745 + (.88 - .745) * e, -.42 + (-.64 + .42) * e); // 拿到嘴边（眼镜下面）
+    }
     // 种子落下 → 小芽冒出来（每帧推进）
     (function deskLoop() {
       if (deskAnim && !deskAnim.done) {
@@ -1516,6 +1568,7 @@ var Island = (function () {
           if (g >= 1) deskAnim.done = true;
         }
       }
+      if (deskApi && deskApi.on) { const now = performance.now(); deskApi.idle(now); stepMug(now); }
       requestAnimationFrame(deskLoop);
     })();
     camInfo = () => ({ x: +tgt.x.toFixed(2), y: +tgt.y.toFixed(2), z: +tgt.z.toFixed(2), dist: +dist.toFixed(2), theta: +theta.toFixed(2), phi: +phi.toFixed(2), quality: Q, lights: lights.length, me: me.state + (me.sitAt ? "@bench" : ""), meFace: me.face, cat: cat.state });

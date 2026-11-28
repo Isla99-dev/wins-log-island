@@ -64,3 +64,26 @@ body.layout-portrait.comp-asking .comp-bottom { top: auto; bottom: auto; top: ca
 
 @keyframes comp-pop { from { transform: scale(.88); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .comp-setup .panel { animation: none; } }
+
+/* 前景：你这边的桌面（虚化）。只在书桌陪伴时出现，盖在小岛画面上、按钮下面 */
+.comp-fg { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 26vh; max-height: 220px; pointer-events: none; filter: blur(3px); opacity: .96; }
+body.layout-portrait .comp-fg { bottom: calc(118px + env(safe-area-inset-bottom, 0px)); height: 20vh; } /* 竖屏：放在按钮上面，不被挡住 */
+.comp-hud[data-state="done"] .comp-fg { opacity: .9; }
+.comp-steam { opacity: 0; animation: comp-steam 3.2s ease-in-out infinite; }
+.comp-steam--2 { animation-delay: 1.6s; }
+@keyframes comp-steam { 0% { opacity: 0; transform: translateY(6px); } 30% { opacity: .75; } 100% { opacity: 0; transform: translateY(-14px); } }
+@media (prefers-reduced-motion: reduce) { .comp-steam { animation: none; opacity: .5; } }
+
+/* 手机横着放（矮屏）：计时卡片缩到左上角，按钮变小，顶栏先收起来，把画面让给她 */
+@media (max-height: 520px) {
+  body.is-companion .topbar { opacity: 0; pointer-events: none; }
+  .comp-card { left: 10px; top: calc(8px + env(safe-area-inset-top, 0px)); transform: none; width: 190px; padding: 6px 10px 8px; }
+  .comp-task { margin: 0 22px 0 0; font-size: 13px; text-align: left; }
+  .comp-state { text-align: left; font-size: 11px; }
+  .comp-time { font-size: 28px; margin: 0 0 4px; text-align: left; }
+  .comp-bottom { bottom: calc(6px + env(safe-area-inset-bottom, 0px)); }
+  .comp-btns { padding: 6px 8px; gap: 6px; }
+  .comp-btns .pixel-btn { font-size: 13px; padding: 5px 10px 7px; }
+  .comp-hint { font-size: 13px; }
+  .comp-fg { height: 30vh; }
+}
