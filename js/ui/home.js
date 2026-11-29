@@ -34,7 +34,7 @@ var Home = (function () {
     if (page) document.dispatchEvent(new CustomEvent("island:page", { detail: { page: page } }));
     if (portrait() && window.Sheet && !fromSheet) Sheet.go(v === "home" ? "peek" : "full");
     if (v === "talk" && !portrait() && !phoneLand()) setTimeout(function () { var i = $("chat-input"); if (i) i.focus(); }, 60);
-    if (v === "home") { document.body.classList.remove("side-open"); $("i3-side-toggle").setAttribute("aria-expanded", "false"); $("i3-side-toggle").textContent = "💬"; }
+    if (v === "home") { document.body.classList.remove("side-open"); $("i3-side-toggle").setAttribute("aria-expanded", "false"); $("i3-side-toggle").innerHTML = Icons.svg("chat", 18); }
     document.dispatchEvent(new CustomEvent("home:view", { detail: { view: v, page: page } }));
     refreshLabels();
   }
@@ -134,6 +134,9 @@ var Home = (function () {
       $("view-island").insertBefore(back, home);
     }
     if (window.Sheet && Sheet.remeasure) setTimeout(Sheet.remeasure, 0);
+    // 太阳 / 月亮按钮（选岛上的时间）放进右上角那一排：和「中 / EN」、设置按钮一样的玻璃按钮
+    var tb = $("i3-timebtn"), lt = $("lang-toggle");
+    if (tb && lt && tb.parentNode !== lt.parentNode) { lt.parentNode.insertBefore(tb, lt); tb.className = "tab tab--icon glass i3-timebtn"; }
   }
 
   /* ---------------- 手机横屏：打字时侧栏铺满整屏，键盘收起后恢复 ---------------- */
@@ -163,7 +166,7 @@ var Home = (function () {
     $("i3-side-toggle").addEventListener("click", function () {
       var on = !document.body.classList.contains("side-open");
       document.body.classList.toggle("side-open", on); this.setAttribute("aria-expanded", on ? "true" : "false");
-      this.textContent = on ? "›" : "💬"; // 展开时变成「收起」
+      this.innerHTML = Icons.svg(on ? "close" : "chat", 18); // 展开时变成「收起」
       document.dispatchEvent(new CustomEvent("home:view", { detail: { view: view } }));
     });
     document.addEventListener("focusin", onFocus);

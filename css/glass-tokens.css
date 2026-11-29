@@ -1,0 +1,21 @@
+/* Wins Log 小岛 · v3 玻璃质感设计规范（请原样使用这些数值） */
+:root{
+  --glass-bg: rgba(255,249,240,.58);
+  --glass-bg-night: rgba(255,249,240,.70);
+  --glass-bg-fallback: #f7efe2;          /* 不支持 backdrop-filter 或低性能设备 */
+  --glass-blur: blur(18px) saturate(1.4);
+  --glass-border: 1px solid rgba(255,255,255,.7);
+  --glass-shadow: 0 8px 24px rgba(74,58,46,.14), inset 0 1px 0 rgba(255,255,255,.8);
+  --r-card: 20px; --r-btn: 14px; --r-pill: 999px;
+  --gap: 12px; --edge: 24px;              /* 面板之间 12px，离屏幕边缘 24px */
+  --text: #4a3a2e; --text-2: #8a7563;
+  --clay: #b8735c; --clay-text: #a8644e; --sage: #7a9a66; --slate: #5e6882; --cream: #e3c27e;
+  --pill-bg: rgba(255,255,255,.6); --pill-border: 1px solid rgba(201,173,140,.55);
+  --win-bg: rgba(122,154,102,.16); --win-text: #56704a;
+}
+/* 所有面板、弹窗、抽屉、电量卡片、一起做面板、设置面板都用这个类，不再用木纹 */
+.glass{background:var(--glass-bg);-webkit-backdrop-filter:var(--glass-blur);backdrop-filter:var(--glass-blur);
+  border:var(--glass-border);border-radius:var(--r-card);box-shadow:var(--glass-shadow);color:var(--text)}
+.night .glass{background:var(--glass-bg-night)}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){ .glass{background:var(--glass-bg-fallback)} }
+.low-perf .glass{background:var(--glass-bg-fallback);-webkit-backdrop-filter:none;backdrop-filter:none}

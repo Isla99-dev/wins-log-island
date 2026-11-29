@@ -94,7 +94,7 @@ var History = (function () {
     else {
       h += '<ol class="hist-list">' + info.wins.map(function (w) { return '<li class="is-done"><span class="star">★</span><span class="txt">' + esc(w.text) + "</span><time>" + hhmm(w.doneAt) + "</time></li>"; }).join("") +
         info.open.map(function (w) { return '<li class="is-open"><span class="star">·</span><span class="txt">' + esc(w.text) + "</span><time>" + esc(T("hist.notDone")) + "</time></li>"; }).join("") + "</ol>";
-      if (info.endedAt) h += '<p class="i3-note">🖨 ' + esc(T("hist.ended", { t: hhmm(info.endedAt) })) + "</p>";
+      if (info.endedAt) h += '<p class="i3-note">' + Icons.svg("printer", 14) + " " + esc(T("hist.ended", { t: hhmm(info.endedAt) })) + "</p>";
     }
     return h + "</section>";
   }

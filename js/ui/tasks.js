@@ -34,7 +34,7 @@ var Tasks = (function () {
     li.innerHTML =
       '<button class="check" type="button"></button>' +
       '<span class="text"></span>' +
-      '<button class="mini-btn split" type="button">✂</button>' +
+      '<button class="mini-btn split" type="button">' + Icons.svg("scissors", 15) + '</button>' +
       '<button class="mini-btn del" type="button">×</button>';
     li.querySelector(".text").textContent = t.text;
     li.querySelector(".check").setAttribute("aria-label", I18n.t("tasks.completeAria", { text: t.text }));

@@ -7,6 +7,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-1 -1 9 9' shape-rendering='crispEdges'%3E%3Cpath fill='%23ffcf4a' stroke='%236e4029' stroke-width='.6' d='M3 0h1v2h1v1h2v1h-2v1h-1v2h-1v-2h-1v-1h-2v-1h2v-1h1z'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="css/fonts.css">
 <link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/glass-tokens.css">
 <link rel="stylesheet" href="css/island3d.css">
 <link rel="stylesheet" href="css/history.css">
 <link rel="stylesheet" href="css/companion.css">
@@ -15,24 +16,26 @@
 <body class="on-island">
 
 <header class="topbar">
-  <div class="brand plank">
-    <svg class="brand-star" viewBox="0 0 7 7" aria-hidden="true"><use href="#px-star"/></svg>
-    <h1><span class="latin">Wins Log</span><span class="cn" data-i18n="brand.island">小岛</span></h1>
-    <p class="brand-sub" data-i18n="brand.sub">陪你做小事的小岛</p>
+  <div class="brand plank glass">
+    <svg class="brand-star" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l2.6 6.6L21 9.5l-5 4.3L17.5 21 12 17.3 6.5 21 8 13.8 3 9.5l6.4-.9z" fill="#e3c27e" stroke="#b9997a" stroke-width="1.5"/></svg>
+    <div class="brand-text">
+      <h1><span class="latin">Wins Log</span><span class="cn" data-i18n="brand.island">小岛</span></h1>
+      <p class="brand-sub" data-i18n="brand.sub">陪你做小事的小岛</p>
+    </div>
   </div>
 
-  <div class="date-sign plank" data-i18n-aria="date.aria">
+  <div class="date-sign plank glass" data-i18n-aria="date.aria">
     <span class="date-main" id="date-main"></span>
     <span class="date-week" id="date-week"></span>
   </div>
 
   <nav class="tabs" data-i18n-aria="tabs.aria">
-    <button class="tab is-active" data-view="island" type="button" data-i18n-aria="tab.island"><span class="tab-ico" aria-hidden="true">🏝</span><span class="tab-label" data-i18n="tab.island">我的小岛</span></button>
-    <button class="tab" data-view="map" type="button" data-i18n-aria="tab.map"><span class="tab-ico" aria-hidden="true">🗺</span><span class="tab-label" data-i18n="tab.map">世界地图</span></button>
-    <button class="tab lang-toggle" id="lang-toggle" type="button" data-i18n-aria="lang.aria">
+    <button class="tab is-active" data-view="island" type="button" data-i18n-aria="tab.island"><span class="tab-ico" aria-hidden="true" data-ico="island"></span><span class="tab-label" data-i18n="tab.island">我的小岛</span></button>
+    <button class="tab" data-view="map" type="button" data-i18n-aria="tab.map"><span class="tab-ico" aria-hidden="true" data-ico="map"></span><span class="tab-label" data-i18n="tab.map">世界地图</span></button>
+    <button class="tab lang-toggle glass" id="lang-toggle" type="button" data-i18n-aria="lang.aria">
       <span data-lang="zh">中</span><span class="lang-sep">/</span><span data-lang="en">EN</span>
     </button>
-    <button class="tab tab--icon" id="open-settings" type="button" data-i18n-aria="settings.open" data-i18n-title="settings.open">⚙</button>
+    <button class="tab tab--icon glass" id="open-settings" type="button" data-i18n-aria="settings.open" data-i18n-title="settings.open"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#6b5848" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg></button>
   </nav>
 </header>
 
@@ -41,56 +44,56 @@
   <canvas id="island3d" data-i18n-aria="i3.aria"></canvas>
 
   <!-- ===== 主界面（js/ui/home.js）：左边导航、上面状态条、右边小助手 / 今天的 Wins / 一起做 ===== -->
-  <nav class="i3-nav plank" id="i3-nav" data-i18n-aria="nav.aria">
-    <button type="button" class="nav-btn is-on" data-go="home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11 12 4l8 7M6 10v9h12v-9"/></svg><span data-i18n="nav.island">小岛</span></button>
-    <button type="button" class="nav-btn" data-go="talk"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v10H10l-4 4v-4H5z"/></svg><span data-i18n="nav.talk">说出来</span></button>
-    <button type="button" class="nav-btn" data-go="together"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8.5" cy="8" r="3"/><circle cx="16" cy="8" r="3"/><path d="M3 19c0-3 2.5-5 5.5-5s5.5 2 5.5 5M13 14.6c.9-.4 1.9-.6 3-.6 3 0 5 2 5 5"/></svg><span data-i18n="nav.together">一起做</span></button>
-    <button type="button" class="nav-btn" data-go="more" aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18" cy="12" r="1.6"/></svg><span data-i18n="nav.more">更多</span></button>
+  <nav class="i3-nav plank glass" id="i3-nav" data-i18n-aria="nav.aria">
+    <button type="button" class="nav-btn is-on" data-go="home"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7v9H3z"/></svg><span data-i18n="nav.island">小岛</span></button>
+    <button type="button" class="nav-btn" data-go="talk"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg><span data-i18n="nav.talk">说出来</span></button>
+    <button type="button" class="nav-btn" data-go="together"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="8" cy="8" r="3"/><circle cx="16" cy="8" r="3"/><path d="M2 20c0-3 3-5 6-5s6 2 6 5M14 15c3 0 8 1 8 5"/></svg><span data-i18n="nav.together">一起做</span></button>
+    <button type="button" class="nav-btn" data-go="more" aria-haspopup="true" aria-expanded="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg><span data-i18n="nav.more">更多</span></button>
   </nav>
-  <div class="i3-more plank" id="i3-more" hidden role="menu">
-    <button type="button" class="i3-btn" data-more="tasks" role="menuitem" data-i18n="more.tasks">📝 今日清单</button>
-    <button type="button" class="i3-btn" data-more="shop" role="menuitem" data-i18n="more.shop">🛒 商店</button>
-    <button type="button" class="i3-btn" data-more="month" role="menuitem" data-i18n="more.month">📅 本月</button>
-    <button type="button" class="i3-btn" data-more="history" role="menuitem" data-i18n="more.history">📖 历史</button>
-    <button type="button" class="i3-btn" data-more="map" role="menuitem" data-i18n="more.map">🗺 世界地图</button>
-    <button type="button" class="i3-btn" data-more="camera" role="menuitem" data-i18n="more.camera">🧭 镜头和天气</button>
-    <button type="button" class="i3-btn" data-more="endday" role="menuitem" data-i18n="more.endDay">🖨 结束今天</button>
+  <div class="i3-more plank glass" id="i3-more" hidden role="menu">
+    <button type="button" class="i3-btn" data-more="tasks" role="menuitem" data-ico="list"><span data-i18n="more.tasks">今日清单</span></button>
+    <button type="button" class="i3-btn" data-more="shop" role="menuitem" data-ico="cart"><span data-i18n="more.shop">商店</span></button>
+    <button type="button" class="i3-btn" data-more="month" role="menuitem" data-ico="calendar"><span data-i18n="more.month">本月</span></button>
+    <button type="button" class="i3-btn" data-more="history" role="menuitem" data-ico="book"><span data-i18n="more.history">历史</span></button>
+    <button type="button" class="i3-btn" data-more="map" role="menuitem" data-ico="map"><span data-i18n="more.map">世界地图</span></button>
+    <button type="button" class="i3-btn" data-more="camera" role="menuitem" data-ico="compass"><span data-i18n="more.camera">镜头和天气</span></button>
+    <button type="button" class="i3-btn" data-more="endday" role="menuitem" data-ico="printer"><span data-i18n="more.endDay">结束今天</span></button>
   </div>
 
-  <div class="i3-status plank" id="i3-status">
+  <div class="i3-status plank glass" id="i3-status">
     <span><small data-i18n="status.today">今日 Wins</small><b id="st-today">0</b></span>
     <span><small data-i18n="status.total">累计 Wins</small><b id="st-total">0</b></span>
     <span><small data-i18n="status.coins">金币</small><b id="st-coins">0</b></span>
   </div>
 
   <aside class="i3-home" id="i3-home">
-    <section class="hcard panel" id="hcard" data-i18n-aria="hcard.aria">
+    <section class="hcard panel glass" id="hcard" data-i18n-aria="hcard.aria">
       <div class="hcard-head">
-        <svg class="hcard-face" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="23" r="13" fill="#f6dcc6"/><path d="M6 24c0-13 6-19 14-19s14 6 14 19c-2-6-5-9-8-10-3 3-9 4-14 3-3 1-5 4-6 7z" fill="#3a3340"/><path d="M6 24v10h5V22zM34 24v10h-5V22z" fill="#3a3340"/><rect x="12" y="20" width="7" height="5.5" rx="1.5" fill="none" stroke="#9aa0a8" stroke-width="1.6"/><rect x="21" y="20" width="7" height="5.5" rx="1.5" fill="none" stroke="#9aa0a8" stroke-width="1.6"/><path d="M15.5 23.5q0-1.6 1 0M24.5 23.5q0-1.6 1 0" stroke="#3a2a22" stroke-width="1" fill="none"/><circle cx="13" cy="28.5" r="1.6" fill="#f0a39a"/><circle cx="27" cy="28.5" r="1.6" fill="#f0a39a"/><path d="M18 30q2 1.6 4 0" stroke="#7a3a2a" stroke-width="1" fill="none"/></svg>
+        <span class="hcard-face" aria-hidden="true"><svg width="34" height="38" viewBox="-18 -58 36 54"><path d="M-15 -42 Q-17 -16 -12 -13 L12 -13 Q17 -16 15 -42 Z" fill="#2b2b33"/><path d="M-12 -22 Q0 -26 12 -22 L16 -4 L-16 -4 Z" fill="#dcae8a"/><ellipse cx="0" cy="-37" rx="15" ry="14" fill="#f7e3d6"/><path d="M-16 -35 Q-17 -55 0 -55 Q17 -55 16 -35 Q12 -44 6 -42 L0 -50 L-6 -42 Q-12 -44 -16 -35 Z" fill="#2b2b33"/><path d="M-8 -35 Q-5.5 -38 -3 -35M3 -35 Q5.5 -38 8 -35" stroke="#3a3440" stroke-width="1.4" fill="none" stroke-linecap="round"/><ellipse cx="-9" cy="-30" rx="2.6" ry="1.4" fill="#f2b8a8"/><ellipse cx="9" cy="-30" rx="2.6" ry="1.4" fill="#f2b8a8"/><path d="M-2 -28 Q0 -26.5 2 -28" stroke="#3a3440" stroke-width="1.2" fill="none" stroke-linecap="round"/></svg></span>
         <span class="hcard-who"><b data-i18n="hcard.name">小岛助手</b><small id="hcard-sub" data-i18n="hcard.sub">在小屋里陪着你</small></span>
       </div>
       <p class="hcard-say" id="hcard-say"></p>
       <div class="hcard-chips" id="hcard-chips"></div>
       <form class="hcard-form" id="hcard-form" autocomplete="off">
         <input type="text" id="hcard-input" maxlength="300" enterkeyhint="send" data-i18n-placeholder="hcard.placeholder" data-i18n-aria="hcard.inputAria">
-        <button type="submit" class="hcard-send" data-i18n-aria="chat.send">➤</button>
+        <button type="submit" class="hcard-send" data-i18n-aria="chat.send"><svg width="16" height="16" viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M3 11l18-8-8 18-2-8z"/></svg></button>
       </form>
     </section>
-    <section class="wcard panel" id="wcard">
+    <section class="wcard panel glass" id="wcard">
       <p class="wcard-h"><b data-i18n="wins.title">今天的 Wins</b><small class="wcard-n"><span id="wcard-n">0</span> <span data-i18n="wins.unit">件</span></small></p>
       <div class="wcard-pills" id="wcard-pills"></div>
       <p class="wcard-empty" id="wcard-empty" data-i18n="wcard.empty"></p>
     </section>
-    <button type="button" class="togo" id="togo"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8.5" cy="8" r="3"/><circle cx="16" cy="8" r="3"/><path d="M3 19c0-3 2.5-5 5.5-5s5.5 2 5.5 5M13 14.6c.9-.4 1.9-.6 3-.6 3 0 5 2 5 5"/></svg><b data-i18n="togo.title">一起做</b><small data-i18n="togo.sub">书桌 · 田园 · 办公室</small></button>
+    <button type="button" class="togo glass" id="togo"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#a8644e" stroke-width="2" aria-hidden="true"><circle cx="8" cy="8" r="3"/><circle cx="16" cy="8" r="3"/><path d="M2 20c0-3 3-5 6-5s6 2 6 5M14 15c3 0 8 1 8 5"/></svg><b data-i18n="togo.title">一起做</b><small data-i18n="togo.sub">书桌 · 田园 · 办公室</small></button>
   </aside>
-  <button type="button" class="i3-side-toggle" id="i3-side-toggle" aria-expanded="false" data-i18n-aria="side.toggle">💬</button>
-  <button type="button" class="i3-back" id="i3-back" hidden data-i18n="nav.back">‹ 回小岛</button>
+  <button type="button" class="i3-side-toggle glass" id="i3-side-toggle" aria-expanded="false" data-i18n-aria="side.toggle" data-ico="chat"></button>
+  <button type="button" class="i3-back glass" id="i3-back" hidden data-i18n="nav.back">‹ 回小岛</button>
   <div class="i3-labels" id="i3-labels" aria-hidden="true"></div>
 
   <!-- 时间、金币 -->
-  <div class="i3-hud i3-clock plank" id="i3-clock">
+  <div class="i3-hud i3-clock plank glass" id="i3-clock">
     <div class="i3-row"><span class="i3-now" id="i3-now">12:00</span><span id="i3-period"></span>
-      <button class="i3-btn i3-timebtn" id="i3-timebtn" type="button" aria-haspopup="true" aria-expanded="false" data-i18n-aria="i3.timePick" data-i18n-title="i3.timePick"><span id="i3-timeico" aria-hidden="true">☀️</span></button></div>
+      <button class="i3-btn i3-timebtn" id="i3-timebtn" type="button" aria-haspopup="true" aria-expanded="false" data-i18n-aria="i3.timePick" data-i18n-title="i3.timePick"><span id="i3-timeico" aria-hidden="true"></span></button></div>
     <input type="range" id="i3-time" min="0" max="1439" step="1" data-i18n-aria="i3.timeAria">
     <div class="i3-marks" id="i3-marks"></div>
     <div class="i3-purse">
@@ -100,7 +103,7 @@
   </div>
 
   <!-- 右侧面板：任务 / 商店 / 本月 / 助手 -->
-  <section class="panel i3-hud i3-panel" id="i3-panel" data-i18n-aria="i3.panelAria">
+  <section class="panel i3-hud i3-panel glass" id="i3-panel" data-i18n-aria="i3.panelAria">
     <!-- 竖屏版面里，这块面板是底部抽屉：收起时只露出这一行（js/ui/sheet.js）；横屏和电脑上不显示 -->
     <div class="i3-sheet-head" id="i3-sheet-head">
       <button class="i3-handle" id="i3-handle" type="button" data-i18n-aria="sheet.handle"><i></i></button>
@@ -122,7 +125,7 @@
       <div class="notice" id="nodata-notice" role="status" hidden>
         <p data-i18n="notice.noData"></p>
         <div class="notice-actions">
-          <button class="i3-btn" id="nodata-import" type="button" data-i18n="notice.import">📂 导入备份</button>
+          <button class="i3-btn" id="nodata-import" type="button" data-ico="folder"><span data-i18n="notice.import">导入备份</span></button>
           <button class="i3-btn" id="nodata-dismiss" type="button" data-i18n="notice.dismiss">知道了</button>
         </div>
       </div>
@@ -130,7 +133,7 @@
         <input type="text" id="task-input" maxlength="200" data-i18n-placeholder="tasks.placeholder" data-i18n-aria="tasks.inputAria">
         <button class="pixel-btn" type="submit" data-i18n="tasks.add">种下</button>
       </form>
-      <button type="button" class="comp-open" id="comp-open"><span aria-hidden="true">🪑</span> <span data-i18n="comp.open">一起做：选一件事，我陪你</span></button>
+      <button type="button" class="comp-open" id="comp-open" data-ico="chair"> <span data-i18n="comp.open">一起做：选一件事，我陪你</span></button>
       <ul class="todo" id="todo"></ul>
       <p class="empty" id="todo-empty" data-i18n="tasks.empty"></p>
       <div class="divider" aria-hidden="true"></div>
@@ -141,7 +144,7 @@
       <ol class="wins" id="wins"></ol>
       <p class="empty" id="wins-empty" data-i18n="wins.empty"></p>
       <div class="panel-foot">
-        <button class="pixel-btn pixel-btn--warm" id="end-day" type="button" data-i18n="endDay">🖨 结束今天</button>
+        <button class="pixel-btn pixel-btn--warm" id="end-day" type="button" data-ico="printer"><span data-i18n="endDay">结束今天</span></button>
       </div>
     </div>
 
@@ -175,7 +178,7 @@
   </section>
 
   <!-- 镜头和天气 -->
-  <div class="i3-hud i3-ctrl plank" id="i3-ctrl">
+  <div class="i3-hud i3-ctrl plank glass" id="i3-ctrl">
     <div class="i3-areas" id="i3-areas" role="group" data-i18n-aria="i3.areasAria"></div>
     <button class="i3-btn" id="i3-rotl" type="button" data-i18n="i3.rotL">左转</button>
     <button class="i3-btn" id="i3-rotr" type="button" data-i18n="i3.rotR">右转</button>
@@ -188,13 +191,13 @@
   <button class="i3-btn i3-show" id="i3-show" type="button" data-i18n="i3.showUi">显示界面</button>
 
   <!-- 时间选项（太阳 / 月亮按钮点开）：跟随现实时间、清晨、白天、黄昏、夜晚 -->
-  <div class="i3-timepop plank" id="i3-time-pop" role="group" data-i18n-aria="i3.timePick" hidden></div>
+  <div class="i3-timepop plank glass" id="i3-time-pop" role="group" data-i18n-aria="i3.timePick" hidden></div>
 
-  <div class="i3-placing plank" id="i3-placing" hidden><span id="i3-ptext"></span>
+  <div class="i3-placing plank glass" id="i3-placing" hidden><span id="i3-ptext"></span>
     <button class="i3-btn" id="i3-pcancel" type="button" data-i18n="i3.cancel">取消</button></div>
   <div class="i3-bubble" id="i3-bubble" aria-live="polite"></div>
   <!-- 陪伴模式：选做哪件事、多久、在哪儿（js/ui/companion.js） -->
-  <div class="comp-setup" id="comp-setup" hidden role="dialog" aria-labelledby="comp-title"><div class="panel">
+  <div class="comp-setup" id="comp-setup" hidden role="dialog" aria-labelledby="comp-title"><div class="panel glass">
     <p class="comp-h"><b id="comp-title" data-i18n="comp.title">一起做</b></p>
     <p class="comp-q" data-i18n="comp.qTask">做哪件事？</p>
     <div class="comp-chips" id="comp-tasks"></div>
@@ -211,19 +214,19 @@
     <label class="comp-custom" id="comp-custom" hidden><input type="number" id="comp-custom-n" min="1" max="180" step="1" value="30"> <span data-i18n="comp.min">分钟</span></label>
     <p class="comp-q" data-i18n="comp.qScene">在哪儿陪你？</p>
     <div class="comp-chips" id="comp-scenes">
-      <button type="button" class="chip" data-scene="desk"><span aria-hidden="true">🪑</span> <span data-i18n="comp.sceneDesk">书桌</span></button>
-      <button type="button" class="chip" data-scene="farm" disabled><span aria-hidden="true">🌱</span> <span data-i18n="comp.sceneFarm">田园</span> <small data-i18n="comp.soon">快来了</small></button>
-      <button type="button" class="chip" data-scene="office" disabled><span aria-hidden="true">🏢</span> <span data-i18n="comp.sceneOffice">办公室</span> <small data-i18n="comp.soon">快来了</small></button>
+      <button type="button" class="chip" data-scene="desk" data-ico="chair"> <span data-i18n="comp.sceneDesk">书桌</span></button>
+      <button type="button" class="chip" data-scene="farm" disabled data-ico="sprout"> <span data-i18n="comp.sceneFarm">田园</span> <small data-i18n="comp.soon">快来了</small></button>
+      <button type="button" class="chip" data-scene="office" disabled data-ico="building"> <span data-i18n="comp.sceneOffice">办公室</span> <small data-i18n="comp.soon">快来了</small></button>
     </div>
-    <p class="comp-phone" data-i18n="comp.phoneHint"></p>
+    <p class="comp-phone" data-ico="phone"><span data-i18n="comp.phoneHint"></span></p>
     <div class="comp-actions">
-      <button type="button" class="pixel-btn" id="comp-go" data-i18n="comp.start">🌱 开始</button>
+      <button type="button" class="pixel-btn" id="comp-go" data-ico="sprout"><span data-i18n="comp.start">开始</span></button>
       <button type="button" class="comp-link" id="comp-cancel" data-i18n="comp.cancel">先不了</button>
     </div>
   </div></div>
   <!-- 陪伴中的计时（书桌）：上面是任务和时间，下面是三个按钮 -->
   <div class="comp-hud" id="comp-hud" hidden>
-    <div class="comp-card panel" role="timer" aria-live="off">
+    <div class="comp-card panel glass" role="timer" aria-live="off">
       <button type="button" class="comp-quit" id="comp-quit" data-i18n-aria="comp.quit" data-i18n-title="comp.quit">×</button>
       <p class="comp-state" id="comp-state"></p>
       <p class="comp-task" id="comp-task"></p>
@@ -247,39 +250,39 @@
       </g>
     </svg>
     <div class="comp-bottom">
-      <div class="comp-btns" id="comp-btns-run">
-        <button type="button" class="pixel-btn" id="comp-done" data-i18n="comp.done">✓ 做完了</button>
-        <button type="button" class="pixel-btn pixel-btn--icon" id="comp-hard" data-i18n="comp.hard">✂ 太难了，拆小一点</button>
-        <button type="button" class="pixel-btn pixel-btn--sun" id="comp-break" data-i18n="comp.break">☕ 先歇 5 分钟</button>
+      <div class="comp-btns glass" id="comp-btns-run">
+        <button type="button" class="pixel-btn" id="comp-done" data-ico="check"><span data-i18n="comp.done">做完了</span></button>
+        <button type="button" class="pixel-btn pixel-btn--icon" id="comp-hard" data-ico="scissors"><span data-i18n="comp.hard">太难了，拆小一点</span></button>
+        <button type="button" class="pixel-btn pixel-btn--sun" id="comp-break" data-ico="cup"><span data-i18n="comp.break">先歇 5 分钟</span></button>
       </div>
-      <div class="comp-btns" id="comp-btns-pause" hidden>
+      <div class="comp-btns glass" id="comp-btns-pause" hidden>
         <p class="comp-hint" id="comp-pause-hint"></p>
         <button type="button" class="pixel-btn" id="comp-resume" data-i18n="comp.resume">▶ 继续</button>
-        <button type="button" class="pixel-btn pixel-btn--icon" id="comp-p-done" data-i18n="comp.done">✓ 做完了</button>
+        <button type="button" class="pixel-btn pixel-btn--icon" id="comp-p-done" data-ico="check"><span data-i18n="comp.done">做完了</span></button>
       </div>
-      <div class="comp-btns" id="comp-btns-timeup" hidden>
+      <div class="comp-btns glass" id="comp-btns-timeup" hidden>
         <p class="comp-hint" data-i18n="comp.timeupHint"></p>
-        <button type="button" class="pixel-btn" id="comp-t-done" data-i18n="comp.done">✓ 做完了</button>
+        <button type="button" class="pixel-btn" id="comp-t-done" data-ico="check"><span data-i18n="comp.done">做完了</span></button>
         <button type="button" class="pixel-btn pixel-btn--icon" id="comp-t-more" data-i18n="comp.more">再来 5 分钟</button>
-        <button type="button" class="pixel-btn pixel-btn--sun" id="comp-t-break" data-i18n="comp.break">☕ 先歇 5 分钟</button>
+        <button type="button" class="pixel-btn pixel-btn--sun" id="comp-t-break" data-ico="cup"><span data-i18n="comp.break">先歇 5 分钟</span></button>
       </div>
-      <div class="comp-btns" id="comp-btns-done" hidden>
+      <div class="comp-btns glass" id="comp-btns-done" hidden>
         <p class="comp-hint" id="comp-done-text"></p>
         <button type="button" class="pixel-btn" id="comp-home" data-i18n="comp.home">回到小岛</button>
       </div>
     </div>
   </div>
-  <div class="energy-card" id="energy-card" hidden role="dialog" aria-labelledby="energy-title"><div class="panel">
+  <div class="energy-card" id="energy-card" hidden role="dialog" aria-labelledby="energy-title"><div class="panel glass">
     <p><b id="energy-title" data-i18n="energy.title">今天有多少电？</b></p>
     <p class="energy-hint" data-i18n="energy.hint"></p>
     <div class="energy-btns">
-      <button class="pixel-btn pixel-btn--sun" type="button" data-energy="low"><span aria-hidden="true">🔋</span> <span data-i18n="energy.low">低</span></button>
-      <button class="pixel-btn pixel-btn--sun" type="button" data-energy="mid"><span aria-hidden="true">🔋🔋</span> <span data-i18n="energy.mid">中</span></button>
-      <button class="pixel-btn pixel-btn--sun" type="button" data-energy="high"><span aria-hidden="true">🔋🔋🔋</span> <span data-i18n="energy.high">高</span></button>
+      <button class="pixel-btn pixel-btn--sun" type="button" data-energy="low" data-ico="battery1"> <span data-i18n="energy.low">低</span></button>
+      <button class="pixel-btn pixel-btn--sun" type="button" data-energy="mid" data-ico="battery2"> <span data-i18n="energy.mid">中</span></button>
+      <button class="pixel-btn pixel-btn--sun" type="button" data-energy="high" data-ico="battery3"> <span data-i18n="energy.high">高</span></button>
     </div>
     <p><button class="energy-skip" id="energy-skip" type="button" data-i18n="energy.skip">跳过</button></p>
   </div></div>
-  <div class="i3-tip" id="i3-tip" hidden><div class="panel">
+  <div class="i3-tip" id="i3-tip" hidden><div class="panel glass">
     <p><b data-i18n="i3.tipTitle"></b></p><p data-i18n="i3.tipBody"></p>
     <p><button class="pixel-btn" id="i3-tipok" type="button" data-i18n="i3.tipOk"></button></p>
   </div></div>
@@ -287,7 +290,7 @@
 
 <!-- ============ 世界地图 ============ -->
 <main class="view view-map" id="view-map" hidden>
-  <section class="panel map-panel" aria-labelledby="map-title">
+  <section class="panel map-panel glass" aria-labelledby="map-title">
     <div class="helper-head">
       <h2 id="map-title" class="panel-title" data-i18n="map.title">世界地图</h2>
       <span class="mode-tag" data-i18n="map.tag" data-i18n-title="map.tagTitle">示例留言</span>
@@ -318,7 +321,7 @@
     <div class="receipt-slot" id="receipt-slot"></div>
     <p class="printer-status" id="printer-status" aria-live="polite"></p>
     <div class="printer-actions" id="printer-actions" hidden>
-      <button class="pixel-btn" id="receipt-save" type="button" data-i18n="printer.save">💾 保存成图片</button>
+      <button class="pixel-btn" id="receipt-save" type="button" data-ico="save"><span data-i18n="printer.save">保存成图片</span></button>
       <button class="pixel-btn pixel-btn--icon" id="receipt-close" type="button" data-i18n="printer.close">关闭</button>
     </div>
   </div>
@@ -326,7 +329,7 @@
 
 <!-- ============ 设置 ============ -->
 <div class="modal" id="chibi-modal" role="dialog" aria-modal="true" aria-labelledby="chibi-title" hidden>
-  <section class="panel chibi-panel">
+  <section class="panel chibi-panel glass">
     <div class="helper-head settings-head">
       <h2 id="chibi-title" class="panel-title" data-i18n="chibi.title">我的小人</h2>
       <button class="mini-btn settings-close" id="chibi-close" type="button" data-i18n-aria="settings.close">×</button>
@@ -340,7 +343,7 @@
 </div>
 
 <div class="modal" id="settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden>
-  <section class="panel settings-panel">
+  <section class="panel settings-panel glass">
     <div class="helper-head settings-head">
       <h2 id="settings-title" class="panel-title" data-i18n="settings.title">设置</h2>
       <button class="mini-btn settings-close" id="settings-close" type="button" data-i18n-aria="settings.close">×</button>
@@ -400,7 +403,7 @@
 
     <h3 class="sub-title" data-i18n="chibi.title">我的小人</h3>
     <p class="settings-note" data-i18n="chibi.hint"></p>
-    <div class="settings-actions"><button class="pixel-btn pixel-btn--icon" id="chibi-open" type="button" data-i18n="chibi.open">👀 预览小人</button></div>
+    <div class="settings-actions"><button class="pixel-btn pixel-btn--icon" id="chibi-open" type="button" data-ico="eye"><span data-i18n="chibi.open"></span></button></div>
 
     <div class="divider" aria-hidden="true"></div>
 
@@ -408,7 +411,7 @@
     <p class="settings-note" data-i18n="settings.charsHint"></p>
     <p class="settings-status" id="chars-status"></p>
     <div class="settings-actions">
-      <button class="pixel-btn pixel-btn--icon" id="chars-import" type="button" data-i18n="settings.charsImport">📂 导入角色图片</button>
+      <button class="pixel-btn pixel-btn--icon" id="chars-import" type="button" data-ico="folder"><span data-i18n="settings.charsImport"></span></button>
       <button class="pixel-btn pixel-btn--icon" id="chars-reset" type="button" data-i18n="settings.charsReset">恢复自带的角色</button>
       <input type="file" id="chars-file" accept=".png,image/png" multiple hidden>
     </div>
@@ -429,9 +432,9 @@
     <p class="settings-status" id="backup-status"></p>
 
     <div class="settings-actions">
-      <button class="pixel-btn" id="export-backup" type="button" data-i18n="settings.export">💾 导出备份</button>
-      <button class="pixel-btn pixel-btn--icon" id="import-backup" type="button" data-i18n="settings.import">📂 导入备份</button>
-      <button class="pixel-btn pixel-btn--icon" id="export-text" type="button" data-i18n="settings.exportText">📝 导出 Wins 记录</button>
+      <button class="pixel-btn" id="export-backup" type="button" data-ico="save"><span data-i18n="settings.export">导出备份</span></button>
+      <button class="pixel-btn pixel-btn--icon" id="import-backup" type="button" data-ico="folder"><span data-i18n="settings.import">导入备份</span></button>
+      <button class="pixel-btn pixel-btn--icon" id="export-text" type="button" data-ico="list"><span data-i18n="settings.exportText"></span></button>
       <input type="file" id="import-file" accept=".json,application/json" hidden>
     </div>
 
@@ -466,6 +469,7 @@
 <script src="lib/ShaderPass.js"></script>
 <script src="lib/UnrealBloomPass.js"></script>
 <script src="js/scene/models.js"></script>
+<script src="js/ui/icons.js"></script>
 <script src="js/ui/i18n.js"></script>
 <script src="js/ui/layout.js"></script>
 <script src="js/scene/characters.js"></script>

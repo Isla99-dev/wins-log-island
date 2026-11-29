@@ -87,7 +87,10 @@ var Island = (function () {
     const cv = $("island3d");
     const isl = Store.island();
     const Q = quality();
-    document.body.classList.toggle("q-low", Q === "low"); // 低画质（手机）：玻璃面板换成不透明的，省电
+    // glass-tokens.css 的 .low-perf：只有在设置里手动选了「低画质」时才把玻璃换成不透明兜底色
+    // （手机默认的低画质只是少画点草和阴影，玻璃照样能透出小岛）
+    let qSaved = null; try { qSaved = localStorage.getItem(QKEY); } catch (e) {}
+    document.body.classList.toggle("low-perf", qSaved === "low"); // 低画质（手机）：玻璃面板换成不透明的，省电
     const HIGH = Q === "high";
 
     /* ================= 材质工具 ================= */
@@ -915,11 +918,11 @@ var Island = (function () {
     /* ================= 镜头 ================= */
     // 竖屏（又高又窄）：把小岛转正一点、镜头更往上看，这样岛能撑满屏幕的宽度，不会缩成窄窄一条
     const PORTRAIT = document.body.classList.contains("layout-portrait");
-    let VW = 1, VH = 1, theta = PORTRAIT ? .35 : Math.PI / 4, phi = PORTRAIT ? .86 : .62, dist = PORTRAIT ? 50 : 60;
+    let VW = 1, VH = 1, theta = PORTRAIT ? .35 : Math.PI / 4, phi = PORTRAIT ? .86 : .62, dist = PORTRAIT ? 50 : 53; // v3：横屏小岛大一点（照设计稿）
     const DMIN = 4.5, DMAX = 100;
     const tgt = new THREE.Vector3(0, -.3, 0);
     const AREAS = {
-      all: { t: [0, -.3, 0], d: PORTRAIT ? 50 : 60, phi: PORTRAIT ? .86 : .62 },
+      all: { t: [0, -.3, 0], d: PORTRAIT ? 50 : 53, phi: PORTRAIT ? .86 : .62 },
       yard: { t: [-6.5, .5, 0.5], d: 17, phi: .5 },
       orchard: { t: [-6, 0, 9], d: 19, phi: .58 },
       stream: { t: [1.5, 0, 2], d: 15, phi: .5 },
@@ -1321,7 +1324,7 @@ var Island = (function () {
     const TKEY = "winslog-island3d-time";
     const TIMES = { dawn: 6.5, day: 13, dusk: 17.6, night: 22 };
     const TMODES = ["live", "dawn", "day", "dusk", "night"];
-    const TICON = { live: "🕒", dawn: "🌅", day: "☀️", dusk: "🌇", night: "🌙" };
+    const TICON = { live: "clock", dawn: "sunrise", day: "daysun", dusk: "sunset", night: "moon" }; // 线条图标（js/ui/icons.js）
     let timeMode = "live", custom = false, hasSavedTime = false;
     try { const v = localStorage.getItem(TKEY); if (TMODES.indexOf(v) >= 0) { timeMode = v; hasSavedTime = true; } } catch (e) {}
     let live = timeMode === "live", hours = TIMES[timeMode] || 12;
@@ -1346,7 +1349,7 @@ var Island = (function () {
       paintSky(tp, md, bt);
       // 主界面的玻璃面板：晚上更不透明一点，字才清楚；网页底色跟着天空走，转屏 / 拉伸时不会露出色差接缝
       const isNight = day < .35;
-      if (isNight !== document.body.classList.contains("is-night")) document.body.classList.toggle("is-night", isNight);
+      if (isNight !== document.body.classList.contains("night")) document.body.classList.toggle("night", isNight); // glass-tokens.css：.night .glass
       const bgKey = tp + md + bt;
       if (bgKey !== document.body.dataset.sky) { document.body.dataset.sky = bgKey; document.documentElement.style.background = document.body.style.background = "linear-gradient(" + tp + "," + md + " 55%," + bt + ")"; }
       scene.fog.color.copy(col(bt));
@@ -1372,8 +1375,8 @@ var Island = (function () {
       if (bloom) bloom.strength = lampOn * .35;
       const hh = Math.floor(t), mm = Math.floor((t - hh) * 60);
       $("i3-now").textContent = String(hh).padStart(2, "0") + ":" + String(mm).padStart(2, "0"); $("i3-period").textContent = period(t);
-      const ico = (t >= 5.5 && t < 18.8) ? "☀️" : "🌙"; // 按钮上的图：白天是太阳，晚上是月亮
-      if (ico !== iconNow) { iconNow = ico; $("i3-timeico").textContent = ico; }
+      const ico = (t >= 5.5 && t < 18.8) ? "daysun" : "moon"; // 按钮上的图：白天是太阳，晚上是月亮（线条图标）
+      if (ico !== iconNow) { iconNow = ico; $("i3-timeico").innerHTML = Icons.svg(ico, 18); }
     }
     let iconNow = "";
     $("i3-time").oninput = e => { live = false; custom = true; hours = +e.target.value / 60; renderTimeUI(); };
@@ -1391,7 +1394,7 @@ var Island = (function () {
       timeBtn.title = T("i3.timePick") + "：" + label; timeBtn.setAttribute("aria-label", T("i3.timePick") + "：" + label);
       timePop.querySelectorAll("[data-tm]").forEach(b => { const on = !custom && b.dataset.tm === timeMode; b.classList.toggle("is-on", on); b.setAttribute("aria-pressed", on); });
     }
-    timePop.innerHTML = TMODES.map(m => '<button type="button" class="i3-btn" data-tm="' + m + '"><span aria-hidden="true">' + TICON[m] + "</span> " + esc(T("i3.tmode." + m)) + "</button>").join("");
+    timePop.innerHTML = TMODES.map(m => '<button type="button" class="i3-btn" data-tm="' + m + '">' + Icons.svg(TICON[m], 18) + " " + esc(T("i3.tmode." + m)) + "</button>").join("");
     function placeTimePop() { // 贴着按钮的下面，右边对齐，不超出屏幕
       const r = timeBtn.getBoundingClientRect(), w = timePop.offsetWidth || 190;
       timePop.style.top = Math.round(r.bottom + 6) + "px"; timePop.style.left = Math.round(clamp(r.right - w, 6, innerWidth - w - 6)) + "px";
@@ -1574,7 +1577,7 @@ var Island = (function () {
         deskAnim = { t0: performance.now() };
         seatHere("wave"); feel("happy", 1800);
         setTimeout(() => { if (this.on && me.state === "wave") seatHere("type"); }, 1800);
-        setTimeout(() => { const p = deskPot.getWorldPosition(V(0, 0, 0)); plusText(V(p.x, p.y + .12, p.z), "🌱", T("comp.startPop")); }, 520);
+        setTimeout(() => { const p = deskPot.getWorldPosition(V(0, 0, 0)); plusText(V(p.x, p.y + .12, p.z), T("comp.startBig"), T("comp.startPop")); }, 520);
       },
       showPot() { deskPot.visible = true; seedBall.visible = false; deskAnim = { done: true }; },
       progress(k) { if (!deskAnim || deskAnim.done) sprout.scale.setScalar(.6 + .45 * clamp(k, 0, 1)); },

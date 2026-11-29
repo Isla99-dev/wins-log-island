@@ -2,7 +2,7 @@
 .i3-tabs { flex-wrap: nowrap; }
 .i3-tab { min-width: 0; padding-left: 2px; padding-right: 2px; }
 
-.notice { margin: 0 0 12px; padding: 10px 12px; background: var(--paper); box-shadow: inset 0 0 0 2px var(--parchment-deep); font-size: 13px; line-height: 1.55; color: var(--ink); }
+.notice { margin: 0 0 12px; padding: 10px 12px; background: var(--pill-bg); box-shadow: inset 0 0 0 1px rgba(201, 173, 140, .45); font-size: 13px; line-height: 1.55; color: var(--ink); }
 .notice[hidden] { display: none; }
 .notice-actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
 
@@ -13,7 +13,7 @@
 .hist-arrow { min-width: 32px; padding: 0 6px; }
 .hist-wk, .hist-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
 .hist-wk span { text-align: center; font-size: 12px; color: var(--ink-soft); padding-bottom: 2px; }
-.hist-day { position: relative; aspect-ratio: 1 / 1; min-height: 36px; border: 0; cursor: pointer; background: var(--paper); color: var(--ink); font: inherit; font-size: 13px; padding: 2px 3px; text-align: left; box-shadow: inset 0 0 0 2px var(--parchment-deep); }
+.hist-day { position: relative; aspect-ratio: 1 / 1; min-height: 36px; border: 0; cursor: pointer; background: var(--pill-bg); color: var(--ink); font: inherit; font-size: 13px; padding: 2px 3px; text-align: left; box-shadow: inset 0 0 0 1px rgba(201, 173, 140, .45); }
 .hist-day .n { position: absolute; left: 4px; top: 2px; line-height: 1.2; }
 .hist-day b { position: absolute; right: 4px; bottom: 1px; font-family: var(--font-body); font-weight: 700; font-size: 14px; color: var(--ink); }
 .hist-day.lv1 { background: rgba(122, 154, 102, .22); }
@@ -43,16 +43,16 @@
 .hist-h2 { font-family: var(--font-cute); font-weight: 400; font-size: 16px; margin: 18px 0 6px; }
 .hist-sub { font-size: 13px; color: var(--ink-soft); margin: 2px 0 6px; }
 .hist-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 8px 0; }
-.hist-stats div { background: var(--paper); box-shadow: inset 0 0 0 2px var(--parchment-deep); padding: 6px 4px; text-align: center; line-height: 1.2; }
+.hist-stats div { background: var(--pill-bg); box-shadow: inset 0 0 0 1px rgba(201, 173, 140, .45); padding: 6px 4px; text-align: center; line-height: 1.2; }
 .hist-stats b { display: block; font-family: var(--font-pixel); font-size: 22px; color: var(--berry); }
 .hist-stats span { font-size: 12px; color: var(--ink-soft); }
-.hist-bars { display: flex; align-items: flex-end; gap: 2px; height: 56px; margin: 6px 0 12px; padding: 2px; background: var(--paper); box-shadow: inset 0 0 0 2px var(--parchment-deep); }
+.hist-bars { display: flex; align-items: flex-end; gap: 2px; height: 56px; margin: 6px 0 12px; padding: 2px; background: var(--pill-bg); box-shadow: inset 0 0 0 1px rgba(201, 173, 140, .45); }
 .hist-bars button { flex: 1; height: 100%; border: 0; background: none; display: flex; align-items: flex-end; padding: 0; cursor: pointer; }
 .hist-bars button i { display: block; width: 100%; background: var(--leaf); }
 .hist-bars button.is-today i { background: var(--berry); }
 .hist-bars button:disabled { opacity: .35; cursor: default; }
 .hist-daylist { margin-top: 8px; }
-.hist-dayhead { width: 100%; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; border: 0; background: var(--parchment-deep); padding: 4px 8px; cursor: pointer; font: inherit; color: var(--ink); }
+.hist-dayhead { width: 100%; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; border: 0; background: rgba(255, 255, 255, .45); padding: 4px 8px; cursor: pointer; font: inherit; color: var(--ink); }
 .hist-dayhead b { font-family: var(--font-cute); font-weight: 400; }
 .hist-dayhead span { font-size: 12px; color: var(--ink-soft); }
 .hist-monthrow { width: 100%; display: flex; justify-content: space-between; gap: 8px; border: 0; background: none; padding: 7px 2px; cursor: pointer; font: inherit; color: var(--ink); border-bottom: 2px dashed rgba(74, 58, 46, .16); text-align: left; }
@@ -62,12 +62,12 @@
 .hist-all { margin-top: 14px; }
 
 /* 语音输入：状态提示（给你在手机上看原因）和「改用输入法语音」时放大的输入框 */
-.voice-status { margin: 6px 0 0; padding: 5px 8px; font: 11px/1.45 ui-monospace, Menlo, monospace; color: var(--ink-soft); background: var(--paper); box-shadow: inset 0 0 0 2px var(--parchment-deep); white-space: pre-wrap; word-break: break-all; }
+.voice-status { margin: 6px 0 0; padding: 5px 8px; font: 11px/1.45 ui-monospace, Menlo, monospace; color: var(--ink-soft); background: var(--pill-bg); box-shadow: inset 0 0 0 1px rgba(201, 173, 140, .45); white-space: pre-wrap; word-break: break-all; }
 .voice-status[hidden] { display: none; }
 .chat-entry.is-dictation input { height: 64px; font-size: 18px; }
 
 /* 设置里的「语音实验」 */
-.voice-exp { margin-top: 10px; padding: 8px 10px; background: var(--paper); box-shadow: inset 0 0 0 2px var(--parchment-deep); }
+.voice-exp { margin-top: 10px; padding: 8px 10px; background: var(--pill-bg); box-shadow: inset 0 0 0 1px rgba(201, 173, 140, .45); }
 .voice-exp[hidden] { display: none; }
 .voice-exp-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
 .voice-exp-list .i3-btn { width: 100%; text-align: left; font-size: 13px; line-height: 1.35; padding: 6px 10px; min-height: 34px; white-space: normal; }
