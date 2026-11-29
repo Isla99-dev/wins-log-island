@@ -471,7 +471,26 @@ var I18n = (function () {
       "i3.qLow": "画质：低",
       "i3.qTitle": "高画质有泛光和更细的阴影；手机上卡的话换成低画质",
 
-      "footnote": "数据只保存在这台电脑的浏览器里"
+      "footnote": "数据只保存在这台电脑的浏览器里",
+
+      "st.title": "风格试验 · 美式小镇",
+      "st.sub": "风格化写实 PBR · 只做一小块场景看效果",
+      "st.lang": "EN",
+      "st.langAria": "切换语言",
+      "st.light": "光照",
+      "st.lightAria": "切换光照",
+      "st.quality": "画质",
+      "st.qualityAria": "切换画质",
+      "st.preset.afternoon": "午后",
+      "st.preset.dusk": "黄昏",
+      "st.preset.night": "雪夜",
+      "st.q.high": "高",
+      "st.q.mid": "中",
+      "st.q.low": "低",
+      "st.note.afternoon": "暖阳斜照，草地和木头最饱满的时候。",
+      "st.note.dusk": "太阳压到地平线，窗户开始亮起暖光。",
+      "st.note.night": "雪落下来，街灯和窗户把广场照暖。",
+      "st.hint": "拖动旋转 · 滚轮或双指缩放 · 右键拖动平移"
     },
 
     en: {
@@ -930,7 +949,26 @@ var I18n = (function () {
       "i3.qLow": "Quality: low",
       "i3.qTitle": "High quality adds glow and finer shadows; switch to low if it feels slow on a phone",
 
-      "footnote": "Your data stays in this computer's browser"
+      "footnote": "Your data stays in this computer's browser",
+
+      "st.title": "Style test · American small town",
+      "st.sub": "Stylized-realistic PBR · one small corner of the island",
+      "st.lang": "中文",
+      "st.langAria": "Switch language",
+      "st.light": "Light",
+      "st.lightAria": "Change the light",
+      "st.quality": "Quality",
+      "st.qualityAria": "Change the quality",
+      "st.preset.afternoon": "Afternoon",
+      "st.preset.dusk": "Dusk",
+      "st.preset.night": "Snowy night",
+      "st.q.high": "High",
+      "st.q.mid": "Mid",
+      "st.q.low": "Low",
+      "st.note.afternoon": "Warm sun at an angle; grass and wood at their fullest.",
+      "st.note.dusk": "The sun sits on the horizon and the windows start to glow.",
+      "st.note.night": "Snow falls, and the lamps and windows keep the square warm.",
+      "st.hint": "Drag to rotate · wheel or pinch to zoom · right-drag to pan"
     }
   };
 
