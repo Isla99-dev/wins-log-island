@@ -2,7 +2,8 @@
  * 陪伴模式（第 2 期）· 先做「书桌」场景的「专注陪伴」
  *
  * 流程：
- *   打开（任务页的「🪑 一起做」，或手机收起栏里点「下一件」）→ 选做哪件事、多久（15 / 25 / 45 / 不计时 / 自定义）、在哪儿（现在只有书桌）
+ *   打开（任务页的「🪑 一起做」，或手机收起栏里点「下一件」）→ 选在哪儿陪你（三张大场景卡片：书桌 / 田园 / 办公室，
+ *     后两个暂时「快来了」）、做哪件事（今天的任务 + 写一件新的）、多久（15 / 25 / 45 / 不计时 / 自定义）
  *   → 点「开始」：镜头飞进小木屋（屋顶和两面墙藏起来），小人坐到书桌前；
  *     这一刻就有奖励：一颗种子落进书桌上的小花盆、冒芽，小人站起来欢呼一下（奖励开始，不只奖励完成）
  *   → 计时（倒计时；不计时就正着数），小芽跟着进度长高
@@ -62,7 +63,11 @@ var Companion = (function () {
     });
     $("comp-custom").hidden = !custom;
     if (custom && document.activeElement !== $("comp-custom-n")) $("comp-custom-n").value = pick.minutes;
-    $("comp-scenes").querySelectorAll("[data-scene]").forEach(function (b) { b.classList.toggle("is-on", b.dataset.scene === pick.scene); });
+    $("comp-scenes").querySelectorAll("[data-scene]").forEach(function (b) {
+      var on = b.dataset.scene === pick.scene;
+      b.classList.toggle("is-on", on);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+    });
     var text = $("comp-new").value.trim() || pick.text;
     $("comp-go").disabled = !text;
   }

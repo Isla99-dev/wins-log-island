@@ -196,13 +196,49 @@
   <div class="i3-placing plank glass" id="i3-placing" hidden><span id="i3-ptext"></span>
     <button class="i3-btn" id="i3-pcancel" type="button" data-i18n="i3.cancel">取消</button></div>
   <div class="i3-bubble" id="i3-bubble" aria-live="polite"></div>
-  <!-- 陪伴模式：选做哪件事、多久、在哪儿（js/ui/companion.js） -->
-  <div class="comp-setup" id="comp-setup" hidden role="dialog" aria-labelledby="comp-title"><div class="panel glass">
+  <!-- 陪伴模式：选在哪儿陪你（三大场景）、做哪件事、多久（js/ui/companion.js） -->
+  <div class="comp-setup" id="comp-setup" hidden role="dialog" aria-labelledby="comp-title"><div class="panel glass comp-panel">
     <p class="comp-h"><b id="comp-title" data-i18n="comp.title">一起做</b></p>
+
+    <!-- 在哪儿陪你？：三张大场景卡片。插图都是自己画的线条 SVG，不是彩色 emoji -->
+    <p class="comp-q" data-i18n="comp.qScene">在哪儿陪你？</p>
+    <div class="comp-scenes" id="comp-scenes">
+      <button type="button" class="comp-scene" data-scene="desk" aria-pressed="false">
+        <span class="comp-scene-art" aria-hidden="true">
+          <svg viewBox="0 0 64 56" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 34h48"/><path d="M14 34v16"/><path d="M50 34v16"/><path d="M26 34l2-9h10l2 9"/><path d="M18 34v-5"/><path d="M13 29h10l-2.5-6h-5z"/><path d="M42 26h9v3.5a4.5 4.5 0 0 1-9 0z"/></svg>
+        </span>
+        <span class="comp-scene-txt">
+          <span class="comp-scene-name"><b data-i18n="comp.sceneDesk">书桌</b></span>
+          <small data-i18n="comp.sceneDeskDesc">在小屋里陪你专心做事</small>
+        </span>
+      </button>
+      <button type="button" class="comp-scene" data-scene="farm" disabled>
+        <span class="comp-scene-art" aria-hidden="true">
+          <svg viewBox="0 0 64 56" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="50" cy="12" r="5"/><path d="M8 48h48"/><path d="M18 46V35"/><path d="M18 39c0-4 2.5-6 6-6 0 4-2.5 6-6 6z"/><path d="M18 42c0-3-2-5-5-5 0 3 2 5 5 5z"/><path d="M32 47V30"/><path d="M32 35c0-5 3-8 7.5-8 0 5-3 8-7.5 8z"/><path d="M32 39c0-4-3-6.5-7-6.5 0 4 3 6.5 7 6.5z"/><path d="M45 46V39"/><path d="M45 42c0-3.5 2.5-5.5 5.5-5.5 0 3.5-2.5 5.5-5.5 5.5z"/></svg>
+        </span>
+        <span class="comp-scene-txt">
+          <span class="comp-scene-name"><b data-i18n="comp.sceneFarm">田园</b><em class="comp-soon" data-i18n="comp.soon">快来了</em></span>
+          <small data-i18n="comp.sceneFarmDesc">你专注多久，作物就长多久</small>
+        </span>
+      </button>
+      <button type="button" class="comp-scene" data-scene="office" disabled>
+        <span class="comp-scene-art" aria-hidden="true">
+          <svg viewBox="0 0 64 56" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 14h48"/><path d="M12 14v36"/><path d="M52 14v36"/><path d="M18 22h8v7h-8z"/><path d="M38 22h8v7h-8z"/><path d="M18 35h8v7h-8z"/><path d="M37 50V38h10v12"/></svg>
+        </span>
+        <span class="comp-scene-txt">
+          <span class="comp-scene-name"><b data-i18n="comp.sceneOffice">办公室</b><em class="comp-soon" data-i18n="comp.soon">快来了</em></span>
+          <small data-i18n="comp.sceneOfficeDesc">大任务拆给员工一起做</small>
+        </span>
+      </button>
+    </div>
+
+    <!-- 做哪件事？：今天的任务做成胶囊按钮，下面可以写一件新的 -->
     <p class="comp-q" data-i18n="comp.qTask">做哪件事？</p>
     <div class="comp-chips" id="comp-tasks"></div>
     <p class="comp-empty" id="comp-tasks-empty" data-i18n="comp.noTasks" hidden></p>
     <input type="text" class="comp-input" id="comp-new" maxlength="200" data-i18n-placeholder="comp.newTask">
+
+    <!-- 多久？ -->
     <p class="comp-q" data-i18n="comp.qTime">多久？</p>
     <div class="comp-chips" id="comp-mins">
       <button type="button" class="chip" data-min="15">15 <span data-i18n="comp.min">分钟</span></button>
@@ -212,15 +248,10 @@
       <button type="button" class="chip" data-min="custom" data-i18n="comp.custom">自定义</button>
     </div>
     <label class="comp-custom" id="comp-custom" hidden><input type="number" id="comp-custom-n" min="1" max="180" step="1" value="30"> <span data-i18n="comp.min">分钟</span></label>
-    <p class="comp-q" data-i18n="comp.qScene">在哪儿陪你？</p>
-    <div class="comp-chips" id="comp-scenes">
-      <button type="button" class="chip" data-scene="desk" data-ico="chair"> <span data-i18n="comp.sceneDesk">书桌</span></button>
-      <button type="button" class="chip" data-scene="farm" disabled data-ico="sprout"> <span data-i18n="comp.sceneFarm">田园</span> <small data-i18n="comp.soon">快来了</small></button>
-      <button type="button" class="chip" data-scene="office" disabled data-ico="building"> <span data-i18n="comp.sceneOffice">办公室</span> <small data-i18n="comp.soon">快来了</small></button>
-    </div>
+
     <p class="comp-phone" data-ico="phone"><span data-i18n="comp.phoneHint"></span></p>
     <div class="comp-actions">
-      <button type="button" class="pixel-btn" id="comp-go" data-ico="sprout"><span data-i18n="comp.start">开始</span></button>
+      <button type="button" class="pixel-btn comp-go" id="comp-go" data-ico="sprout"><span data-i18n="comp.start">开始</span></button>
       <button type="button" class="comp-link" id="comp-cancel" data-i18n="comp.cancel">先不了</button>
     </div>
   </div></div>

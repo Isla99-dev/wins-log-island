@@ -1,4 +1,4 @@
-/* ================= 陪伴模式（js/ui/companion.js）：选任务和时长的卡片 + 计时界面 ================= */
+/* ================= 陪伴模式（js/ui/companion.js）：选场景 / 选任务 / 选时长 + 计时界面 ================= */
 .comp-open {
   display: flex; align-items: center; gap: 6px; width: 100%; margin: 2px 0 8px; padding: 6px 10px;
   font: inherit; font-size: 14px; color: var(--ink); text-align: left; cursor: pointer;
@@ -6,24 +6,92 @@
 }
 .comp-open:hover { border-style: solid; }
 
-.comp-setup { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; padding: 16px; background: rgba(27, 33, 51, .35); }
-.comp-setup .panel { width: min(440px, 100%); max-height: calc(100dvh - 32px); overflow-y: auto; animation: comp-pop 260ms cubic-bezier(.2, 1.4, .4, 1) both; }
-.comp-h b { font-family: var(--font-cute); font-weight: 400; font-size: 22px; }
-.comp-q { margin: 12px 0 6px; font-size: 14px; color: var(--ink-soft); }
-.comp-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+/* ---------- 一起做：选择面板（玻璃质感，数值来自 css/glass-tokens.css） ---------- */
+/* grid-template-columns: minmax(0,1fr)：不加这一行，胶囊那一行的宽度会把网格列撑得比屏幕还宽，面板就会被切掉右边 */
+.comp-setup { position: fixed; inset: 0; z-index: 30; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: 16px; background: rgba(27, 33, 51, .35); }
+.comp-setup .panel {
+  width: min(560px, 100%); min-width: 0;
+  max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px);   /* 矮屏（手机横着放）：面板自己内部滚动，不被截断 */
+  overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+  animation: comp-pop 260ms cubic-bezier(.2, 1.4, .4, 1) both;
+}
+.comp-h { margin: 0 0 2px; }
+.comp-h b { font-family: inherit; font-weight: 700; font-size: 20px; }
+.comp-q { margin: 14px 0 8px; font-size: 13px; color: var(--text-2); }
+
+/* ---- 三张大场景卡片：上半是自己画的线条插图，下半是名字和一句话说明 ---- */
+.comp-scenes { display: flex; gap: 10px; }
+.comp-scene {
+  position: relative; flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 8px;
+  padding: 12px 10px 13px; font: inherit; text-align: center; cursor: pointer;
+  background: rgba(255, 255, 255, .5); border: 1px solid rgba(201, 173, 140, .45); border-radius: var(--r-card);
+  transition: background .16s, border-color .16s, transform .16s;
+}
+.comp-scene:hover:not(:disabled) { background: rgba(255, 255, 255, .8); transform: translateY(-2px); }
+.comp-scene-art { display: block; width: 100%; max-width: 140px; height: 62px; margin: 0 auto; color: #6b5848; }
+.comp-scene-art svg { display: block; width: 100%; height: 100%; }
+.comp-scene-txt { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.comp-scene-name { display: flex; align-items: center; justify-content: center; gap: 6px; flex-wrap: wrap; }
+.comp-scene-txt b { font-size: 15px; font-weight: 700; color: var(--text); }
+.comp-scene-txt small { font-size: 12px; line-height: 1.45; color: var(--text-2); }
+.comp-scene.is-on { background: var(--win-bg); border-color: rgba(122, 154, 102, .5); }
+.comp-scene.is-on .comp-scene-art { color: var(--win-text); }
+.comp-scene.is-on .comp-scene-txt b { color: var(--win-text); }
+/* 还没做的场景（田园 / 办公室）：变灰、点不了 */
+.comp-scene:disabled { cursor: not-allowed; }
+.comp-scene:disabled .comp-scene-art { opacity: .42; }
+.comp-scene:disabled .comp-scene-txt b { color: var(--text-2); font-weight: 400; }
+.comp-scene:disabled .comp-scene-txt small { color: var(--text-2); opacity: .8; }
+.comp-soon {
+  padding: 1px 7px; font-size: 11px; font-style: normal; line-height: 1.6; color: var(--text-2);
+  background: rgba(255, 255, 255, .8); border: 1px solid rgba(201, 173, 140, .5); border-radius: var(--r-pill);
+}
+
+/* ---- 做哪件事 / 多久：胶囊按钮（选中的淡灰绿在 home.css 里） ---- */
+.comp-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .comp-chips .chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.comp-chips .chip.is-on { background: var(--moss); color: #fff; box-shadow: 0 2px 6px rgba(74, 58, 46, .14); }
-.comp-chips .chip:disabled { opacity: .55; cursor: default; }
-.comp-chips .chip small { font-size: 11px; opacity: .8; }
-.comp-empty { margin: 0 0 6px; font-size: 13px; color: var(--ink-soft); }
-.comp-input { width: 100%; margin-top: 8px; padding: 7px 9px; font: inherit; font-size: 15px; color: var(--ink); background: var(--pill-bg); border: var(--pill-border); }
-.comp-custom { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 14px; }
+.comp-empty { margin: 0 0 6px; font-size: 12.5px; color: var(--text-2); }
+.comp-input { width: 100%; margin-top: 10px; padding: 9px 14px; font: inherit; font-size: 15px; color: var(--text); background: var(--pill-bg); border: var(--pill-border); }
+.comp-input::placeholder { color: var(--text-2); opacity: .85; }
+.comp-custom { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; font-size: 14px; }
 .comp-custom[hidden] { display: none; }
-.comp-custom input { width: 72px; padding: 5px 7px; font: inherit; font-size: 15px; background: var(--pill-bg); border: var(--pill-border); color: var(--ink); }
-.comp-phone { display: none; margin: 12px 0 0; font-size: 13px; color: var(--ink-soft); }
+.comp-custom input { width: 76px; padding: 7px 10px; font: inherit; font-size: 15px; background: var(--pill-bg); border: var(--pill-border); color: var(--text); }
+.comp-phone { display: none; margin: 14px 0 0; font-size: 12.5px; color: var(--text-2); }
 body.layout-portrait .comp-phone { display: block; }
-.comp-actions { display: flex; align-items: center; gap: 14px; margin-top: 16px; }
-.comp-link { border: 0; background: none; font: inherit; font-size: 14px; color: var(--ink-soft); text-decoration: underline; cursor: pointer; }
+.comp-actions { display: flex; align-items: center; gap: 16px; margin-top: 18px; }
+.comp-link { border: 0; background: none; padding: 6px 2px; font: inherit; font-size: 14px; color: var(--text-2); text-decoration: underline; cursor: pointer; }
+/* 「开始」：v3 按钮（圆角 14、灰绿底、不是像素字体） */
+body.on-island .comp-go { margin: 0; padding: 10px 24px; font-family: inherit; font-size: 15px; border-radius: var(--r-btn); background: var(--sage); color: #fff; text-shadow: none; box-shadow: 0 2px 8px rgba(74, 58, 46, .16); }
+body.on-island .comp-go .ico { color: #fff; }
+body.on-island .comp-go:hover:not(:disabled) { transform: translateY(-1px); }
+body.on-island .comp-go:disabled { opacity: .5; filter: grayscale(.5); }
+
+/* ---- 手机竖屏：三张场景卡片改成竖排 ---- */
+body.layout-portrait .comp-setup { padding: 12px; }
+body.layout-portrait .comp-setup .panel { width: min(440px, 100%); padding: 14px 14px 12px; }
+body.layout-portrait .comp-scenes { flex-direction: column; gap: 8px; }
+body.layout-portrait .comp-scene { padding: 9px 12px 10px; gap: 6px; }
+body.layout-portrait .comp-scene-art { height: 38px; }
+body.layout-portrait .comp-scene-txt b { font-size: 14px; }
+body.layout-portrait .comp-scene-txt small { font-size: 11.5px; }
+body.layout-portrait .comp-q { margin: 10px 0 5px; }
+body.layout-portrait .comp-input { margin-top: 6px; }
+body.layout-portrait .comp-phone { margin-top: 8px; }
+
+/* ---- 手机横着放（矮屏）：卡片还是横排三张，整块内容不用滚动就能看完 ---- */
+@media (orientation: landscape) and (max-height: 500px) {
+  .comp-setup { padding: 8px; }
+  .comp-setup .panel { width: min(560px, 100%); max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px); padding: 8px 16px 8px; }
+  .comp-h b { font-size: 16px; line-height: 1.15; }
+  .comp-q { margin: 5px 0 3px; font-size: 12.5px; }
+  .comp-scene { padding: 6px 8px 7px; gap: 4px; }
+  .comp-scene-art { height: 30px; }
+  .comp-scene-txt b { font-size: 13px; }
+  .comp-scene-txt small { font-size: 10.5px; }
+  .comp-input { margin-top: 5px; padding: 5px 12px; }
+  .comp-actions { margin-top: 8px; }
+  body.on-island .comp-go { padding: 7px 20px; font-size: 14px; }
+}
 
 /* 陪伴中：右边面板、底部控制条先让开（「太难了」时面板露出来和小助手聊） */
 body.is-companion:not(.comp-asking) .i3-panel,
