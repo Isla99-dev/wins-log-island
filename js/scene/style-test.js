@@ -272,6 +272,35 @@ var StyleTest = (function () {
     blotch(g, S, S, ['#e4ebf4', '#ffffff', '#dde5ef'], 90, [.1, .3]);
     return c;
   }
+  // 雪地：大块的软斑（别用小碎花贴图 —— 高重复的小纹理会挤成一条条横条纹）
+  function texSnowGround() {
+    var S = 512, c = cvs(S, S), g = c.getContext('2d');
+    g.fillStyle = '#eef2f8'; g.fillRect(0, 0, S, S);
+    blotch(g, S, S, ['#e4ebf5', '#ffffff', '#e9eff8', '#dbe4f1'], 120, [.12, .3], [18, 62]);
+    return c;
+  }
+  // 烟：竖着的一条软羽，三缕细丝扭在一起往上散开（贴在 Sprite 上用）
+  function texSmoke() {
+    var W = 128, H = 256, c = cvs(W, H), g = c.getContext('2d');
+    g.clearRect(0, 0, W, H);
+    for (var s = 0; s < 3; s++) {
+      var seed = s * 2.1;
+      for (var i = 0; i < 26; i++) {
+        var t = i / 25;
+        var y = H - 6 - t * (H - 16);
+        var x = W / 2 + Math.sin(t * 3.6 + seed) * (6 + t * 15) + (s - 1) * (4 + t * 10);
+        var r = (8 + t * 13) * (.78 + .22 * Math.sin(i * 1.9 + seed));
+        var a = (.46 + t * .22) * (1 - Math.pow(t, 2.4)) * (.66 + .34 * Math.sin(t * 9 + seed));
+        if (a <= .01) continue;
+        var grd = g.createRadialGradient(x, y, 0, x, y, r);
+        grd.addColorStop(0, 'rgba(255,255,255,' + Math.min(1, a).toFixed(3) + ')');
+        grd.addColorStop(.45, 'rgba(255,255,255,' + (a * .55).toFixed(3) + ')');
+        grd.addColorStop(1, 'rgba(255,255,255,0)');
+        g.fillStyle = grd; g.beginPath(); g.arc(x, y, r, 0, 6.2832); g.fill();
+      }
+    }
+    return c;
+  }
   // 麦田地面：熟透的金黄色，一垄一垄
   function texWheatGround() {
     var S = 256, c = cvs(S, S), g = c.getContext('2d');
@@ -434,21 +463,21 @@ var StyleTest = (function () {
       hemi: { sky: 0xcfe2f2, ground: 0xbfae90, intensity: .42 },
       sky: { top: 0x5b93d4, mid: 0xa9c9e4, bot: 0xcfd9df },
       fog: { color: 0xc2ced9, near: 70, far: 230 },
-      exposure: .7, bloom: .12, lamps: .06, snow: false, stars: 0, chibi: 1
+      exposure: .7, bloom: .12, lamps: .06, snow: false, stars: 0, chibi: 1, smoke: 0xfff2e2
     },
     dusk: {
       sun: { color: 0xffa55e, intensity: 1.95, pos: [-31, 7.5, 11] },
       hemi: { sky: 0x6b7fa8, ground: 0x6a5340, intensity: .45 },
       sky: { top: 0x2b3f6b, mid: 0xbe7048, bot: 0xdcbc90 },
       fog: { color: 0xa8835e, near: 52, far: 200 },
-      exposure: .9, bloom: .34, lamps: .66, snow: false, stars: .4, chibi: .86
+      exposure: .9, bloom: .34, lamps: .66, snow: false, stars: .4, chibi: .86, smoke: 0xffc79a
     },
     night: {
       sun: { color: 0x9ab8ee, intensity: .45, pos: [-18, 26, -13] },
       hemi: { sky: 0x2e4478, ground: 0x1b2333, intensity: .38 },
       sky: { top: 0x050912, mid: 0x0d1730, bot: 0x1f2d4a },
       fog: { color: 0x1b2740, near: 45, far: 300 },
-      exposure: .96, bloom: .5, lamps: 1, snow: true, stars: 1, chibi: .62
+      exposure: .96, bloom: .5, lamps: 1, snow: true, stars: 1, chibi: .62, smoke: 0x93a9cc
     }
   };
   var QUAL = {
@@ -463,6 +492,8 @@ var StyleTest = (function () {
   var snowPoints = null, snowPos = null, snowFall = null;
   var person = null, cat = null, catFrames = null, catState = { name: 'sit', until: 0 };
   var villagers = [], puffs = [], drops = [], cows = [], hens = [];
+  var smokeTex = null;                          // 烟的贴图（共用一张）
+  var smokeCol = new T.Color(0xffffff), smokeTarget = new T.Color(0xffffff);
   var lamps = [];        // 自发光材质：夜晚点亮
   var lampLights = [];   // 路灯的点光源：夜晚点亮
   var snowMeshes = [];   // 积雪（只在雪夜出现）
@@ -743,11 +774,18 @@ var StyleTest = (function () {
     var g = new T.Group(); g.position.set(x, y, z); parent.add(g);
     addMesh(g, new T.BoxGeometry(w, 1.4, w), MT.brick, 0, .7, 0);
     addMesh(g, new T.BoxGeometry(w + .14, .12, w + .14), MT.stoneDark, 0, 1.44, 0);
-    // 冒烟的几缕：小而淡，往上飘散
-    for (var i = 0; i < 6; i++) {
-      var mat = new T.MeshBasicMaterial({ color: 0xdfe3e6, transparent: true, opacity: 0, depthWrite: false });
-      var puff = addMesh(g, new T.SphereGeometry(.15, 7, 5), mat, 0, 1.5, 0, { cast: false });
-      puffs.push({ mesh: puff, mat: mat, phase: i / 6, x: x, y: y + 1.5, z: z, h: 1.4 });
+    // 冒的烟：一缕一缕往上飘（Sprite 永远正对镜头，不会看出是贴片）
+    if (!smokeTex) smokeTex = mkTex(texSmoke(), 1, 1);
+    for (var i = 0; i < 5; i++) {
+      var mat = new T.SpriteMaterial({
+        map: smokeTex, color: 0xffffff, transparent: true, opacity: 0, depthWrite: false
+      });
+      var wisp = new T.Sprite(mat);
+      wisp.center.set(.5, 0);          // 从烟囱口往上长
+      wisp.position.set(0, 1.5, 0);
+      wisp.renderOrder = 4;
+      g.add(wisp);
+      puffs.push({ sp: wisp, mat: mat, phase: i / 5, off: i / 5, seed: i * 1.37 });
     }
     return g;
   }
@@ -821,8 +859,13 @@ var StyleTest = (function () {
     var sm = addMesh(g, new T.CircleGeometry(520, 96), sea, 0, -.62, 0, { cast: false });
     sm.rotation.x = -Math.PI / 2;
     seaMesh = sm;
-    // 积雪
-    var sn = addMesh(g, new T.CircleGeometry(ISLAND_R + 1, 96), stdMat(0xf4f7fb, { map: mkTex(texSnow(), 46, 46), rough: .95 }), 0, .035, 0, { cast: false });
+    // 积雪：跟草地一样用环形网格 + 顶点色 + 低频贴图
+    // （原来是一个 96 段大扇形 + 贴图重复 46 次，斜视角下会被插值精度挤成一条条横条纹）
+    var snowGeo = new T.RingGeometry(0, ISLAND_R + 1, 128, 44);
+    tintGround(snowGeo, [1.02, 1.03, 1.03], [.95, .97, 1.0], .19);
+    var snowMat = stdMat(0xf4f7fb, { map: mkTex(texSnowGround(), 12, 12), rough: .95 });
+    snowMat.vertexColors = true;
+    var sn = addMesh(g, snowGeo, snowMat, 0, .035, 0, { cast: false });
     sn.rotation.x = -Math.PI / 2; sn.visible = false; snowMeshes.push(sn);
     // 草地上的小花丛
     var tuftMat = stdMat(null, { map: mkTex(texTuft(), 1, 1), side: T.DoubleSide, alphaTest: .45, rough: .95, emissive: 0x53683c, ei: .42 });
@@ -872,8 +915,12 @@ var StyleTest = (function () {
       uv.needsUpdate = true;
       var b = addMesh(g, geo, stone, cx, .03, cz, { cast: false });
       b.rotation.y = ang; b.receiveShadow = true;
-      // 路面积雪（只在雪夜出现）
-      var rs = addMesh(g, new T.BoxGeometry(w * .9, .05, len), MT.snow, cx, .08, cz, { cast: false });
+      // 路面积雪（只在雪夜出现）：贴图按真实尺寸铺，别拉成长条
+      var rgeo = new T.BoxGeometry(w * .9, .05, len);
+      var ruv = rgeo.attributes.uv;
+      for (var ri = 0; ri < ruv.count; ri++) ruv.setXY(ri, ruv.getX(ri) * (w / 7), ruv.getY(ri) * (len / 7));
+      ruv.needsUpdate = true;
+      var rs = addMesh(g, rgeo, MT.snowGround, cx, .08, cz, { cast: false });
       rs.rotation.y = ang; rs.visible = false; snowMeshes.push(rs);
       // 路边的石块（不规则的磨损感）
       var rocks = [], n = Math.min(90, Math.floor(len * .8));
@@ -915,7 +962,7 @@ var StyleTest = (function () {
     plaza.rotation.x = -Math.PI / 2; plaza.receiveShadow = true;
     var ring = addMesh(g, new T.TorusGeometry(5.4, .1, 6, 64), MT.rock, 0, .07, 0, { cast: false });
     ring.rotation.x = -Math.PI / 2;
-    var ps = addMesh(g, new T.CircleGeometry(5.44, 48), stdMat(0xffffff, { map: mkTex(texSnow(), 6, 6), rough: .95, transparent: true, opacity: .8 }), 0, .085, 0, { cast: false });
+    var ps = addMesh(g, new T.CircleGeometry(5.44, 48), stdMat(0xffffff, { map: mkTex(texSnowGround(), 2, 2), rough: .95, transparent: true, opacity: .8 }), 0, .085, 0, { cast: false });
     ps.rotation.x = -Math.PI / 2; ps.visible = false; snowMeshes.push(ps);
     return g;
   }
@@ -2192,7 +2239,10 @@ var StyleTest = (function () {
       (gl.getExtension('OES_texture_half_float') && gl.getExtension('EXT_color_buffer_half_float'));
     var type = canHalf ? T.HalfFloatType : T.UnsignedByteType;
     var rt = new T.WebGLRenderTarget(2, 2, {
-      minFilter: T.LinearFilter, magFilter: T.LinearFilter, format: T.RGBAFormat, type: type
+      minFilter: T.LinearFilter, magFilter: T.LinearFilter, format: T.RGBAFormat, type: type,
+      // 必须带模板缓冲：默认只有 16 位深度，near=1/far=1700 下精度极差，
+      // 雪层和草地只差 3.5cm 也会互相打架，被压成一条条横条纹。带模板 = 24 位深度。
+      depthBuffer: true, stencilBuffer: true
     });
     composer = new T.EffectComposer(renderer, rt);
     composer.addPass(new T.RenderPass(scene, cam));
@@ -2200,18 +2250,18 @@ var StyleTest = (function () {
     composer.addPass(bloomPass);
     // 移轴景深：上下两端轻微模糊，中间清楚，做出微缩模型的感觉
     dofPass = new T.ShaderPass({
-      uniforms: { tDiffuse: { value: null }, focus: { value: .5 }, amount: { value: .55 } },
+      uniforms: { tDiffuse: { value: null }, focus: { value: .5 }, amount: { value: .26 } },
       vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
       fragmentShader: [
         'uniform sampler2D tDiffuse; uniform float focus; uniform float amount; varying vec2 vUv;',
         'void main(){',
         '  float d = abs(vUv.y - focus);',
-        '  float k = smoothstep(0.30, 0.64, d) * amount;',
+        '  float k = smoothstep(0.36, 0.86, d) * amount;',
         '  vec4 c = texture2D(tDiffuse, vUv);',
         '  if (k > 0.002) {',
         '    vec4 sum = vec4(0.0);',
         '    for (int i = -3; i <= 3; i++) {',
-        '      float o = float(i) * k * 1.1 / 128.0;',
+        '      float o = float(i) * k * 0.85 / 128.0;',
         '      sum += texture2D(tDiffuse, vUv + vec2(o, 0.0));',
         '    }',
         '    c = mix(c, sum / 7.0, min(k, 1.0));',
@@ -2369,6 +2419,7 @@ var StyleTest = (function () {
     if (instant) { copyC(CUR, TOC); pushC(CUR); }
     snowOn = p.snow;
     snowPoints.visible = p.snow;
+    smokeTarget.setHex(p.smoke == null ? 0xffffff : p.smoke);
     for (var i = 0; i < snowMeshes.length; i++) snowMeshes[i].visible = p.snow;
     if (starMat) starMat.opacity = p.stars;
     if (person) Chibi.setBrightness(p.chibi);
@@ -2482,6 +2533,7 @@ var StyleTest = (function () {
     MT.comb = stdMat(0xb5503f, { rough: .7 });
     MT.water = stdMat(PAL.water, { rough: .38, metal: .05, transparent: true, opacity: .92 });
     MT.snow = stdMat(0xf2f6fb, { map: mkTex(texSnow(), 2, 2), rough: .93 });
+    MT.snowGround = stdMat(0xf4f7fb, { map: mkTex(texSnowGround(), 1, 1), rough: .95 });
     MT.glass = lampMat(2.8);
     MT.lampGlass = lampMat(3.4);
     MT.bulb = lampMat(3.6);
@@ -2613,17 +2665,24 @@ var StyleTest = (function () {
           hen.g.rotation.y = hen.t;
           hen.g.position.y = Math.abs(Math.sin(hen.t * 6)) * .02;
         }
-        // 烟囱冒烟
+        // 烟囱冒烟：一缕一缕往上飘
+        smokeCol.lerp(smokeTarget, Math.min(1, dt * 2.2));
         for (var pf = 0; pf < puffs.length; pf++) {
           var p = puffs[pf];
-          p.phase += dt * .28;
+          p.phase += dt * .17;
           if (p.phase > 1) p.phase -= 1;
-          var life = p.phase;
-          p.mesh.position.y = life * 2.1;
-          p.mesh.position.x = Math.sin(life * 3 + pf) * life * .28 + life * .3;
-          p.mesh.position.z = Math.cos(life * 2.2 + pf) * life * .2;
-          p.mesh.scale.set(.55 + life * .9, 1.15 + life * 1.1, .55 + life * .9);
-          p.mat.opacity = Math.sin(Math.PI * Math.min(1, life * 1.25)) * .26 * (life < .12 ? life / .12 : 1);
+          var a = (p.phase + p.off) % 1;
+          if (a > .55) { p.mat.opacity = 0; p.sp.visible = false; continue; }
+          p.sp.visible = true;
+          var t = a / .55;                        // 这一缕自己的年龄 0→1
+          p.sp.position.set(
+            t * .78 + Math.sin(t * 3.1 + p.seed) * t * .36,
+            1.5 + t * 2.8,
+            Math.cos(t * 2.3 + p.seed) * t * .26);
+          p.sp.scale.set(.44 + t * .88, 1.05 + t * 2.4, 1);
+          var fi = t < .12 ? t / .12 : 1;
+          p.mat.opacity = fi * Math.pow(Math.sin(Math.PI * Math.min(1, t)), .55) * .9;
+          p.mat.color.copy(smokeCol);
         }
         // 喷泉流水
         for (var dp = 0; dp < drops.length; dp++) {
