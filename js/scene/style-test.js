@@ -91,29 +91,31 @@ var StyleTest = (function () {
     if (srgb !== false) t.encoding = T.sRGBEncoding;
     return t;
   }
-  function blotch(g, w, h, colors, n, alpha) {
+  function blotch(g, w, h, colors, n, alpha, rad) {
+    var r0 = (rad && rad[0]) || 4, r1 = (rad && rad[1]) || 22;
     for (var i = 0; i < n; i++) {
       g.globalAlpha = rrT(alpha[0], alpha[1]);
       g.fillStyle = colors[Math.floor(rt() * colors.length)];
-      var r = rrT(4, 22);
+      var r = rrT(r0, r1);
       g.beginPath();
       g.ellipse(rrT(0, w), rrT(0, h), r, r * rrT(.5, 1.5), rrT(0, 6.28), 0, 6.28);
       g.fill();
     }
     g.globalAlpha = 1;
   }
-  // 草地：偏暖的黄绿色，深浅不匀（不要一整片橄榄绿）
+  // 草地：偏冷的淡绿（别偏黄），深浅成大块 —— 像第一版那样一眼能看出斑驳，不能是一整片纯色
   function texGrass() {
     var S = 512, c = cvs(S, S), g = c.getContext('2d');
-    g.fillStyle = '#7d9463'; g.fillRect(0, 0, S, S);
-    blotch(g, S, S, ['#95aa78', '#8aa073', '#9bb082', '#829a6a', '#8fa676'], 240, [.14, .34]);
-    // 暖黄的枯斑
-    blotch(g, S, S, ['#a1ad80', '#9aa577'], 80, [.1, .2]);
-    // 浅浅的草纹（对比度低，避免远处变成小黑点）
-    g.globalAlpha = .11;
-    for (var i = 0; i < 520; i++) {
-      g.strokeStyle = rt() > .5 ? '#5b6839' : '#7f8750';
-      g.lineWidth = 1.6;
+    g.fillStyle = '#8fa583'; g.fillRect(0, 0, S, S);
+    // 大块的深浅斑驳：一半压深一半提亮，才不会看着是一整块
+    blotch(g, S, S, ['#7e9271', '#84987a', '#728868', '#9db087', '#a6b88f'], 130, [.16, .4], [16, 56]);
+    // 中号的过渡斑
+    blotch(g, S, S, ['#8ba072', '#98ab7d', '#a3b68c'], 170, [.1, .28], [7, 24]);
+    // 草纹：比之前明显一点（但别变成黑点）
+    g.globalAlpha = .26;
+    for (var i = 0; i < 760; i++) {
+      g.strokeStyle = rt() > .5 ? '#76895f' : '#a3b381';
+      g.lineWidth = 1.5;
       var x = rrT(0, S), y = rrT(0, S);
       g.beginPath(); g.moveTo(x, y); g.lineTo(x + rrT(-3, 3), y - rrT(3, 8)); g.stroke();
     }
@@ -427,11 +429,12 @@ var StyleTest = (function () {
   /* ==================== 三套光照 ==================== */
   var PRESETS = {
     afternoon: {
-      sun: { color: 0xfff1dc, intensity: 1.95, pos: [19, 40, 13] },
-      hemi: { sky: 0xcfe2f2, ground: 0xbfae90, intensity: .55 },
+      // 太阳压低一点（影子更长更明显）、强度和曝光各收一点、环境光收一点 → 阴影对比度上来
+      sun: { color: 0xfff1dc, intensity: 1.8, pos: [19, 24, 13] },
+      hemi: { sky: 0xcfe2f2, ground: 0xbfae90, intensity: .42 },
       sky: { top: 0x5b93d4, mid: 0xa9c9e4, bot: 0xcfd9df },
       fog: { color: 0xc2ced9, near: 70, far: 230 },
-      exposure: .74, bloom: .12, lamps: .06, snow: false, stars: 0, chibi: 1
+      exposure: .7, bloom: .12, lamps: .06, snow: false, stars: 0, chibi: 1
     },
     dusk: {
       sun: { color: 0xffa55e, intensity: 1.95, pos: [-31, 7.5, 11] },
@@ -781,14 +784,15 @@ var StyleTest = (function () {
     }
     geo.setAttribute('color', new T.BufferAttribute(arr, 3));
   }
-  var GRASS_WARM = [1.04, 1.05, .96], GRASS_COOL = [.92, .94, .94];
+  var GRASS_WARM = [1.03, 1.04, .99], GRASS_COOL = [.93, .95, .97];
   var ISLAND_R = 104;   // 草地半径（够放下小镇 + 农场 + 工厂 + 待解锁区）
   function buildGround() {
     var g = new T.Group(); scene.add(g);
     // 整座岛的草地
     var mainGeo = new T.RingGeometry(0, ISLAND_R, 128, 44);
     tintGround(mainGeo, GRASS_WARM, GRASS_COOL, .19);
-    var grass = stdMat(null, { map: mkTex(texGrass(), 40, 40), bump: mkTex(texBump(), 40, 40, false), bumpScale: .03, rough: .95 });
+    // 贴图铺 28×28：一张贴图盖 7.4 个单位，斑块在岛上才看得出大块深浅
+    var grass = stdMat(null, { map: mkTex(texGrass(), 28, 28), bump: mkTex(texBump(), 28, 28, false), bumpScale: .03, rough: .95 });
     grass.vertexColors = true;
     var main = addMesh(g, mainGeo, grass, 0, 0, 0, { cast: false });
     main.rotation.x = -Math.PI / 2;
@@ -824,16 +828,16 @@ var StyleTest = (function () {
     var tuftMat = stdMat(null, { map: mkTex(texTuft(), 1, 1), side: T.DoubleSide, alphaTest: .45, rough: .95, emissive: 0x53683c, ei: .42 });
     tuftMat.map.wrapS = tuftMat.map.wrapT = T.ClampToEdgeWrapping;
     var tufts = [], blooms = [];
-    for (var i = 0; i < 240; i++) {
+    for (var i = 0; i < 430; i++) {
       var a = rr(0, 6.28), rad = rr(9, ISLAND_R - 8);
       var x = Math.cos(a) * rad, z = Math.sin(a) * rad;
       if (Math.hypot(x, z) < 11) continue;            // 让开广场
-      var p = new T.PlaneGeometry(.42, .38);
-      p.translate(0, .19, 0);
+      var p = new T.PlaneGeometry(.52, .46);
+      p.translate(0, .23, 0);
       xform(p, x, 0, z, 0, rr(0, 6.28), 0);
       tufts.push(p);
-      var p2 = new T.PlaneGeometry(.42, .38);
-      p2.translate(0, .19, 0);
+      var p2 = new T.PlaneGeometry(.52, .46);
+      p2.translate(0, .23, 0);
       xform(p2, x, 0, z, 0, rr(0, 6.28) + 1.2, 0);
       tufts.push(p2);
     }
@@ -1649,6 +1653,58 @@ var StyleTest = (function () {
       if (blocked(p[0], p[1])) return;
       bush(p[0], p[1], rr(1, 1.4), i % 4 === 0 ? 'aut' : 'round');
     });
+    // —— 草地上的零碎：整座岛看过去不能是一大片空草 ——
+    // 小灌木 / 花丛 / 小石子，都按材质合并，不增加 draw call
+    (function () {
+      var PEBBLE = [], LEAFY = [], BLOSSOM = [[], [], []];
+      var R = ISLAND_R - 9;
+      function spot() {                       // 草地上一个没被房子占掉的位置
+        for (var t = 0; t < 26; t++) {
+          var a = rr(0, 6.28), rad = rr(14, R);
+          var x = Math.cos(a) * rad, z = Math.sin(a) * rad;
+          if (blocked(x, z)) continue;
+          return { x: x, z: z };
+        }
+        return null;
+      }
+      // 小灌木
+      for (var i = 0; i < 44; i++) {
+        var p = spot(); if (!p) continue;
+        var s = rr(.5, .95);
+        for (var k = 0; k < 3; k++) {
+          var a2 = rr(0, 6.28), rad2 = rr(.04, .24);
+          LEAFY.push(xform(new T.IcosahedronGeometry(rr(.2, .34) * s, 0),
+            p.x + Math.cos(a2) * rad2, rr(.1, .26) * s, p.z + Math.sin(a2) * rad2, 0, 0, 0, 1, .78, 1));
+        }
+        contactShadow(scene, p.x, p.z, .6 * s, { batch: true });
+        SNOWR.push(xform(new T.SphereGeometry(.2 * s, 8, 6), p.x + rr(-.16, .16), .34 * s, p.z + rr(-.16, .16), 0, 0, 0, 1, .35, 1));
+      }
+      // 花丛：一小簇绿底 + 两三颗花苞
+      for (var f = 0; f < 42; f++) {
+        var q = spot(); if (!q) continue;
+        var ss = rr(.45, .8);
+        for (var m = 0; m < 3; m++) {
+          var a3 = rr(0, 6.28), rad3 = rr(.04, .2);
+          LEAFY.push(xform(new T.IcosahedronGeometry(rr(.14, .22) * ss, 0),
+            q.x + Math.cos(a3) * rad3, rr(.08, .18) * ss, q.z + Math.sin(a3) * rad3, 0, 0, 0, 1, .8, 1));
+        }
+        for (var b = 0; b < 3; b++) {
+          var c3 = Math.floor(rr(0, 3));
+          BLOSSOM[c3].push(xform(new T.SphereGeometry(rr(.05, .085), 6, 5),
+            q.x + rr(-.16, .16), rr(.2, .34) * ss, q.z + rr(-.16, .16), 0, 0, 0, 1, .8, 1));
+        }
+        contactShadow(scene, q.x, q.z, .34 * ss, { batch: true });
+      }
+      // 小石子
+      for (var r = 0; r < 170; r++) {
+        var w = spot(); if (!w) continue;
+        PEBBLE.push(xform(new T.SphereGeometry(rr(.05, .13), 6, 4),
+          w.x + rr(-.55, .55), rr(.02, .06), w.z + rr(-.55, .55), 0, rr(0, 3), 0, 1, .55, 1));
+      }
+      put(LEAFY, MT.leafRound);
+      put(PEBBLE, MT.pebble);
+      for (var c4 = 0; c4 < 3; c4++) put(BLOSSOM[c4], MT.flowerPetal[c4], { cast: false });
+    })();
     // —— 合并 ——
     function put(list, mat, o) {
       if (!list.length) return;
@@ -2376,6 +2432,7 @@ var StyleTest = (function () {
     MT.stone = stdMat(null, { map: mkTex(texStone(), 2, 2), bump: bump, bumpScale: .02, rough: .94 });
     MT.stoneDark = stdMat(0x8a8377, { rough: .9 });
     MT.rock = stdMat(0x8d8679, { rough: .95 });
+    MT.pebble = stdMat(0xbdb5a6, { rough: .95 });
     MT.fountainStone = stdMat(null, { map: mkTex(texStone(), 1, 1), rough: .88 });
     MT.deck = stdMat(null, { map: mkTex(texPlank('#b08a5e', '#7d5c3c', 5), 2, 1), rough: .85 });
     MT.wood = stdMat(null, { map: mkTex(texPlank('#a8845a', '#6f5335', 4), 1, 2), rough: .88 });
