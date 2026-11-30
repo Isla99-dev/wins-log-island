@@ -30,8 +30,10 @@ var Farm = (function () {
     var f = fields().filter(function (x) { return x.id === id; })[0];
     return f || null;
   }
-  function fieldAt(x, z) {
-    var f = fields().filter(function (a) { return a.x === x && a.z === z; })[0];
+  // 田在哪个格子：存的是「格子编号」，不是坐标。
+  // 编号 → 岛上的位置由小岛那边换算（Island.farm().cellPos），玩法这边不用知道岛长什么样。
+  function fieldAt(cell) {
+    var f = fields().filter(function (a) { return a.cell === cell; })[0];
     return f || null;
   }
 
@@ -59,6 +61,13 @@ var Farm = (function () {
     var c = cropDef(crop.type) || {};
     return crop.tutorial ? (c.TUTORIAL_GROW_MS || 60000) : (c.GROW_MS || 600000);
   }
+  // 下一株（还没种下的）要专注多久才熟 —— 界面上告诉用户用这个
+  function nextGrowMs(cropId) {
+    var c = cropDef(cropId || "wheat") || {};
+    return isTutorialNext() ? (c.TUTORIAL_GROW_MS || 60000) : (c.GROW_MS || 600000);
+  }
+  // 第一株还没种过没有（第一株是新手引导）
+  function isTutorialNext() { return !st().tutorial; }
   // 进度 0~1 → 阶段（0 幼苗 / 1 长高 / 2 成熟）
   function stageOf(ratio, cropId) {
     var c = cropDef(cropId) || {}, at = c.STAGE_AT || [0, .34, .67], s = 0;
@@ -111,25 +120,26 @@ var Farm = (function () {
     if (!moved) return;
     Store.save();
     emit({ type: "grow" });
-    // 阶段变了 → 让 3D 那边放个闪光
+    // 阶段变了 → 让 3D 那边放个闪光（只给格子编号，位置由小岛那边换算）
     staged.forEach(function (x) {
-      document.dispatchEvent(new CustomEvent("farm:stage", { detail: { id: x.field.id, x: x.field.x, z: x.field.z, stage: x.stage } }));
+      document.dispatchEvent(new CustomEvent("farm:stage", { detail: { id: x.field.id, cell: x.field.cell, stage: x.stage } }));
     });
   }
 
   /* ================= 开田 ================= */
 
-  function canDig(x, z) {
+  // 开一块田：扣钱、记下这块地。田的画面等挖地动画做完才出现（built = false → true）
+  // cell 是格子编号：位置、能不能开，都是小岛那边的事，这里只管记账
+  function canDig(cell) {
     if (fields().length >= (FIELD.MAX || 99)) return false;
-    if (fieldAt(x, z)) return false;
+    if (fieldAt(cell)) return false;
     return true;
   }
-  // 开一块田：扣钱、记下这块地。田的画面等挖地动画做完才出现（built = false → true）
-  function dig(x, z, rot) {
-    if (!canDig(x, z)) return null;
+  function dig(cell, rot) {
+    if (!canDig(cell)) return null;
     var price = fieldPrice();
     if (coins() < price) return null;
-    var f = { id: uid(), x: x, z: z, rot: rot || 0, built: false, crop: null };
+    var f = { id: uid(), cell: cell, rot: rot || 0, built: false, crop: null };
     fields().push(f);
     st().spent += price;
     Store.save();
@@ -210,7 +220,7 @@ var Farm = (function () {
     dig: dig, finishDig: finishDig, canDig: canDig,
     plant: plant, finishSow: finishSow, canPlant: canPlant,
     harvest: harvest, canHarvest: canHarvest, yieldOf: yieldOf,
-    progressOf: progressOf, remainMs: remainMs, growMs: growMs, stageOf: stageOf,
+    progressOf: progressOf, remainMs: remainMs, growMs: growMs, nextGrowMs: nextGrowMs, isTutorialNext: isTutorialNext, stageOf: stageOf,
     wheat: wheat, inventoryOf: inventoryOf, coins: coins, cropDef: cropDef
   };
 })();

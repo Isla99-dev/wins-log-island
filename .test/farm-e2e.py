@@ -1,8 +1,7 @@
-import re, json, time
+import re, json, time, os
 from playwright.sync_api import sync_playwright
 
 BASE = "http://127.0.0.1:8081/index.html"
-import os
 SHOTS = os.environ.get("WINSLOG_SHOTS", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "screenshots-3d"))
 os.makedirs(SHOTS, exist_ok=True)
 
@@ -38,8 +37,45 @@ def tab(pg, page):
 def modal_open(pg):
     return pg.evaluate("() => { const m=document.getElementById('farm-modal'); return m && !m.hidden; }")
 
+def modal_title(pg):
+    return pg.evaluate("() => document.getElementById('farm-modal-t').textContent")
+
+def open_more(pg):
+    """打开「更多」菜单"""
+    pg.evaluate("() => document.querySelector('#i3-nav [data-go=\"more\"]').click()")
+    pg.wait_for_timeout(700)
+
+def start_dig(pg):
+    """更多 → 开垦新田（进选位置模式）"""
+    open_more(pg)
+    pg.evaluate("() => document.querySelector('#i3-more [data-more=\"farm\"]').click()")
+    pg.wait_for_timeout(1200)
+
+def pick_spot(pg, cands):
+    """在岛上点一块空地，返回点中了没有"""
+    pos = pg.evaluate("""(cands) => {
+       const api = Island.farm(); if (!api) return null;
+       for (const [x,z] of cands) {
+         const p = api.project(x, 0.06, z);
+         if (p.ok && p.x > 24 && p.x < innerWidth-24 && p.y > 110 && p.y < innerHeight-150) return {x:p.x,y:p.y,cx:x,cz:z};
+       }
+       return null;
+    }""", cands)
+    if not pos: return None
+    pg.mouse.click(pos["x"], pos["y"])
+    pg.wait_for_timeout(1300)
+    return pos if modal_open(pg) else None
+
 def click_field(pg, tries=8):
     """点那块田：小人可能挡在前面，所以多试几个位置"""
+    diag = pg.evaluate("""() => {
+      const api = Island.farm(); if (!api) return null;
+      const list = Farm.fields(); const f = list[list.length-1]; if (!f) return null;
+      const s = api.spot(f.id);
+      const me = api.project(s.x, s.y+0.02, s.z);
+      return { field: me.ok ? {x:Math.round(me.x),y:Math.round(me.y)} : null, spot: s };
+    }""")
+    log("田的位置:", diag)
     pts = pg.evaluate("""() => {
       const api = Island.farm(); if (!api) return [];
       const list = Farm.fields(); const f = list[list.length-1]; if (!f) return [];
@@ -55,10 +91,12 @@ def click_field(pg, tries=8):
         pg.mouse.click(pt["x"], pt["y"])
         pg.wait_for_timeout(900)
         if modal_open(pg):
-            log(f"点中田了（{len(pts)} 个候选里的第 1 个命中）")
+            log("点中田了")
             return True
     log(f"没点中田，试了 {len(pts)} 个位置")
     return False
+
+CANDS = [[3,0],[0,-2],[-1,-3],[4,1],[5,0],[-3,-4],[0,-1],[3,-2]]
 
 with sync_playwright() as p:
     b = p.chromium.launch(args=["--use-gl=swiftshader","--enable-unsafe-swiftshader","--no-sandbox","--disable-dev-shm-usage"])
@@ -69,7 +107,8 @@ with sync_playwright() as p:
     pg.goto(BASE, wait_until="load", timeout=60000)
     pg.wait_for_timeout(26000)
     log("页面加载完成")
-    log("新模块:", pg.evaluate("() => [typeof FarmConfig, typeof Farm, typeof FarmUI, !!(window.Island && Island.farm())].join(' | ')"))
+    log("没有农场页:", pg.evaluate("() => !document.getElementById('i3-farm') && !document.querySelector('.i3-tab[data-page=\"farm\"]')"))
+    log("可开田的格子数:", pg.evaluate("() => Island.farm().tillable().length"))
 
     # ---------- 1. 做完一个清单任务 → 得金币 ----------
     log("=== 第 1 步：做完一个任务得金币 ===")
@@ -78,68 +117,48 @@ with sync_playwright() as p:
     pg.click("#todo li .check", force=True)
     pg.wait_for_timeout(900)
     drawer(pg, "peek")
-    shot(pg, "farm-1-coin", wait=300)
+    shot(pg, "farm2-1-coin", wait=300)
     log("金币 =", pg.evaluate("() => Store.coins()"), "今日 Wins =", pg.evaluate("() => Store.winsOf().length"))
 
-    # ---------- 2. 农场页 + 开田 ----------
-    log("=== 第 2 步：开田 ===")
-    drawer(pg, "full")
-    tab(pg, "farm")
-    shot(pg, "farm-2-panel")
-    pg.click("#farm-dig", force=True)
-    pg.wait_for_timeout(1500)
-    log("已进入选位置模式")
-    pos = pg.evaluate("""() => {
-       const api = Island.farm(); if (!api) return null;
-       const cands = [[3,0],[0,-2],[-1,-3],[4,1],[5,0],[-3,-4],[0,-1],[3,-2]];
-       for (const [x,z] of cands) {
-         const p = api.project(x, 0.06, z);
-         if (p.ok && p.x > 24 && p.x < innerWidth-24 && p.y > 110 && p.y < innerHeight-120) return {x:p.x,y:p.y,cx:x,cz:z};
-       }
-       return null;
-    }""")
-    log("选的位置:", pos)
-    pg.mouse.click(pos["x"], pos["y"])
-    pg.wait_for_timeout(1500)
-    if not modal_open(pg):
-        log("!! 没弹出确认框")
-    shot(pg, "farm-3-dig-confirm")
-    log("弹窗标题:", pg.evaluate("() => document.getElementById('farm-modal-t').textContent"))
-    pg.click("#farm-modal-yes", force=True)
-    log("开始挖…")
-    shot(pg, "farm-4-dig-anim", wait=2500)
-    pg.wait_for_timeout(7000)
-    shot(pg, "farm-5-field")
-    log("田:", pg.evaluate("() => JSON.stringify(Farm.fields().map(f=>({x:f.x,z:f.z,built:f.built})))"), "金币 =", pg.evaluate("() => Store.coins()"))
+    # ---------- 2. 开田（更多 → 开垦新田 → 点岛上空地） ----------
+    log("=== 第 2 步：点空地开田 ===")
+    start_dig(pg)
+    shot(pg, "farm2-2-dig-hint")
+    pos = pick_spot(pg, CANDS)
+    if not pos:
+        log("!! 没点中空地")
+    else:
+        log("选的位置:", pos)
+        shot(pg, "farm2-3-dig-confirm")
+        log("弹窗标题:", modal_title(pg))
+        pg.click("#farm-modal-yes", force=True)
+        log("开始挖…")
+        shot(pg, "farm2-4-dig-anim", wait=2500)
+        pg.wait_for_timeout(7000)
+        shot(pg, "farm2-5-field")
+        log("田:", pg.evaluate("() => JSON.stringify(Farm.fields().map(f=>({cell:f.cell,built:f.built})))"),
+            "金币 =", pg.evaluate("() => Store.coins()"))
 
-    # ---------- 3. 种小麦 ----------
-    log("=== 第 3 步：种小麦 ===")
+    # ---------- 3. 点田 → 选种子 ----------
+    log("=== 第 3 步：点田选种子 ===")
     if not click_field(pg):
-        # 这块田被路牌之类挡住了：换个空地再挖一块
-        log("这块田被挡住，换个空地再挖")
-        for cx, cz in [(0,-2),(4,1),(5,0),(0,-1),(3,-2)]:
-            pg.evaluate("() => { if (window.Island && Island.farm()) { Island.farm().stopPick(); Island.farm().pickSite(); } }")
-            pg.wait_for_timeout(700)
-            pt = pg.evaluate("(a) => { const p = Island.farm().project(a[0], 0.06, a[1]); return p.ok ? {x:p.x,y:p.y} : null; }", [cx, cz])
-            if not pt:
-                continue
-            pg.mouse.click(pt["x"], pt["y"])
-            pg.wait_for_timeout(1300)
-            if not modal_open(pg):
-                continue
+        log("这块田被挡住，换个空地再挖一块")
+        start_dig(pg)
+        pos = pick_spot(pg, CANDS[1:])
+        if pos:
             pg.click("#farm-modal-yes", force=True)
             pg.wait_for_timeout(12000)
-            log("  又挖了一块 (%s,%s)" % (cx, cz))
-            if click_field(pg):
-                break
+            log("  又挖了一块", pos)
+            click_field(pg)
     if modal_open(pg):
-        shot(pg, "farm-6-plant-confirm")
-        log("弹窗标题:", pg.evaluate("() => document.getElementById('farm-modal-t').textContent"))
-        pg.click("#farm-modal-yes", force=True)
+        shot(pg, "farm2-6-seed-chooser")
+        log("弹窗标题:", modal_title(pg))
+        log("种子选项:", pg.evaluate("() => Array.from(document.querySelectorAll('.farm-seed')).map(b=>b.innerText.replace(/\\n/g,' / ')).join(' | ')"))
+        pg.click("#farm-modal-opts .farm-seed", force=True)   # 选小麦
         pg.wait_for_timeout(3000)
-        shot(pg, "farm-7-sow-anim")
+        shot(pg, "farm2-7-sow-anim")
         pg.wait_for_timeout(6000)
-        shot(pg, "farm-8-seedling")
+        shot(pg, "farm2-8-seedling")
         log("作物:", pg.evaluate("() => { const l=Farm.fields(); return JSON.stringify(l[l.length-1].crop); }"))
 
     # ---------- 4. 一起做计时 → 生长 ----------
@@ -154,28 +173,28 @@ with sync_playwright() as p:
     pg.click("#comp-go", force=True)
     pg.wait_for_timeout(4000)
     log("计时开始，场景 =", pg.evaluate("() => Companion.state() && Companion.state().scene"))
-    shot(pg, "farm-9-focus-start")
-    pg.wait_for_timeout(22000)                          # ~25s → 应该过了幼苗阶段
-    shot(pg, "farm-10-growing")
+    shot(pg, "farm2-9-focus-start")
+    pg.wait_for_timeout(22000)
+    shot(pg, "farm2-10-growing")
     log("进度:", pg.evaluate("() => JSON.stringify({p:(()=>{const l=Farm.fields(),f=l[l.length-1];return {p:Farm.progressOf(f),stage:f.crop.stage,ready:f.crop.ready}})()})"))
-    pg.wait_for_timeout(40000)                          # ~65s → 应该熟了
-    shot(pg, "farm-11-mature")
+    pg.wait_for_timeout(40000)
+    shot(pg, "farm2-11-mature")
     log("进度:", pg.evaluate("() => JSON.stringify({p:(()=>{const l=Farm.fields(),f=l[l.length-1];return {p:Farm.progressOf(f),stage:f.crop.stage,ready:f.crop.ready}})()})"))
 
     # ---------- 5. 收割 ----------
-    log("=== 第 5 步：收割 ===")
+    log("=== 第 5 步：点田收割 ===")
     pg.click("#comp-quit", force=True)
     pg.wait_for_timeout(3000)
     if click_field(pg):
-        shot(pg, "farm-12-harvest-confirm")
+        shot(pg, "farm2-12-harvest-confirm")
+        log("弹窗标题:", modal_title(pg))
         pg.click("#farm-modal-yes", force=True)
         pg.wait_for_timeout(3000)
-        shot(pg, "farm-13-cut-anim")
+        shot(pg, "farm2-13-cut-anim")
         pg.wait_for_timeout(6000)
-        shot(pg, "farm-14-harvested")
+        shot(pg, "farm2-14-harvested")
     log("库存小麦 =", pg.evaluate("() => Farm.wheat()"), "金币 =", pg.evaluate("() => Store.coins()"))
-    drawer(pg, "full")
-    tab(pg, "farm")
-    shot(pg, "farm-15-panel-after")
+    log("顶栏小麦 =", pg.evaluate("() => document.getElementById('st-wheat').textContent"),
+        "顶栏金币 =", pg.evaluate("() => document.getElementById('st-coins').textContent"))
     b.close()
 log("done")

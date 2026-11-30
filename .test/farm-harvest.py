@@ -14,7 +14,7 @@ INIT = """(function(){
   localStorage.setItem('winslog-island-v1', JSON.stringify({
     version:3, days:days, meta:{onboarded:Date.now(),energy:'mid'},
     island:{spent:0,rain:true,objs:[],trees:{}},
-    farm:{fields:[{id:'f1',x:3,z:0,rot:0,built:true,
+    farm:{fields:[{id:'f1',cell:387,rot:0,built:true,
                    crop:{type:'wheat',progressMs:600000,stage:2,ready:true,sown:true,tutorial:false}}],
           inventory:{wheat:0},spent:20,tutorial:true}
   }));
@@ -39,16 +39,14 @@ with sync_playwright() as p:
     log("页面加载完成")
     log("田:", pg.evaluate("() => JSON.stringify(Farm.fields())"))
 
-    # ---------- 真实的导航路径：更多 → 农场 ----------
-    log("=== 更多 → 农场 ===")
+    # ---------- 没有农场页了：更多菜单里是「开垦新田」，直接在小岛上点 ----------
+    log("=== 没有农场页 ===")
+    log("页面里还有没有农场页:", pg.evaluate("() => !!(document.getElementById('i3-farm') || document.querySelector('.i3-tab[data-page=\"farm\"]'))"))
     pg.click('#i3-nav [data-go="more"]', force=True)
     pg.wait_for_timeout(900)
-    pg.click('#i3-more [data-more="farm"]', force=True)
-    pg.wait_for_timeout(2500)
-    log("当前页:", pg.evaluate("() => document.body.dataset.hv"), "| 抽屉:", pg.evaluate("() => Sheet.state()"))
+    log("更多菜单里:", pg.evaluate("() => Array.from(document.querySelectorAll('#i3-more [data-more]')).map(b=>b.innerText.trim()).join(' | ')"))
     pg.screenshot(path=f"{SHOTS}/farm-16-more-farm.png", timeout=150000)
     log("截图 farm-16-more-farm.png")
-    log("面板上能看见的内容:", pg.evaluate("() => document.getElementById('i3-farm').innerText.replace(/\\n+/g,' | ')"))
 
     # ---------- 点田收割 ----------
     log("=== 点田 → 收割 ===")

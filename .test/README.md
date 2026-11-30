@@ -8,11 +8,13 @@
 node .test/farm.test.js
 ```
 
-64 项。重点盯这三条：
+71 项。重点盯这三条：
 
 - 金币只来自「做完清单任务」
 - 作物只按「一起做」的专注时间生长（现实时间不算、离线不算）
 - 存档刷新后不丢（田、进度、库存都在）
+
+存档里田的位置是**格子编号**（`cell: 387`），不是坐标 —— 换岛的时候位置由小岛那边换算。
 
 ## 2. 端到端（需要浏览器）
 
@@ -26,8 +28,9 @@ python3 -m http.server 8081          # 在仓库根目录跑
 然后另开一个终端：
 
 ```bash
-python3 .test/farm-e2e.py            # 完整流程：得金币 → 开田 → 种 → 计时 → 成熟 → 收割
-python3 .test/farm-harvest.py        # 走「更多 → 农场」导航 + 收割
+python3 .test/farm-e2e.py            # 完整流程：得金币 → 点空地开田 → 点田选种子 → 计时 → 成熟 → 收割
+python3 .test/farm-click.py          # 只验「点田点得中」（点田被路牌挡住时也不该点不中）
+python3 .test/farm-harvest.py        # 走「更多 → 开垦新田」导航 + 收割
 python3 .test/farm-fx.py             # 抓特效截图（种子洒落 / 金色粒子 / 「+1 小麦」）
 python3 .test/farm-fx.py cut         # 只跑收割那一场
 ```

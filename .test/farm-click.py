@@ -14,7 +14,7 @@ INIT = """(function(){
   localStorage.setItem('winslog-island-v1', JSON.stringify({
     version:3, days:days, meta:{onboarded:Date.now(),energy:'mid'},
     island:{spent:0,rain:true,objs:[],trees:{}},
-    farm:{fields:[{id:'f1',x:-2,z:0,rot:0,built:true,crop:null}],inventory:{wheat:0},spent:15,tutorial:false}
+    farm:{fields:[{id:'f1',cell:253,rot:0,built:true,crop:null}],inventory:{wheat:0},spent:15,tutorial:false}
   }));
   localStorage.setItem('winslog-lang','zh');
   localStorage.setItem('winslog-island3d-tip','1');

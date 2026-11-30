@@ -92,13 +92,15 @@ var Store = (function () {
 
   // 农场存档：田地、作物进度、库存、花掉的金币
   // 只做「整理 / 补全」，不删已经有的田和作物
+  // 田的位置存的是「格子编号」（cell），不是坐标 —— 换岛只改小岛那边的换算函数
   function normalizeFarm(d) {
     if (!d.farm || typeof d.farm !== "object") d.farm = {};
     var f = d.farm;
     if (!Array.isArray(f.fields)) f.fields = [];
-    f.fields = f.fields.filter(function (x) { return x && typeof x === "object" && typeof x.x === "number" && typeof x.z === "number"; })
+    f.fields = f.fields.filter(function (x) { return x && typeof x === "object" && typeof x.cell === "number" && isFinite(x.cell); })
       .map(function (x) {
         x.id = x.id ? String(x.id) : newId();
+        x.cell = Math.round(x.cell);
         x.rot = num(x.rot) || 0;
         if (x.built == null) x.built = true;   // 没写完的田（挖到一半刷新了）算挖好了
         if (x.crop && typeof x.crop === "object") {

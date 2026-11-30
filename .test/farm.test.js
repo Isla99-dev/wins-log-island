@@ -97,29 +97,32 @@ console.log('\n【4】开田：花金币、有上限、越来越贵');
   const { ctx } = makeEnv();
   const F = ctx.Farm;
   eq(F.fieldPrice(), 15, '第一块 15');
-  eq(F.canDig(-6, 2), true, '空地可以开');
-  const f = F.dig(-6, 2, 0);
+  eq(F.canDig(100), true, '空地可以开');
+  const f = F.dig(100, 0);
   ok(!!f, '开了一块田');
   eq(ctx.Store.coins(), 45, '扣掉 15 金币');
   eq(F.fieldPrice(), 25, '第二块变 25');
-  eq(F.fieldAt(-6, 2).id, f.id, '田记住了位置');
+  eq(F.fieldAt(100).id, f.id, '田记住了位置');
+  eq(f.cell, 100, '田存的是格子编号');
+  eq(f.x, undefined, '田不存坐标了 —— 坐标由小岛那边换算');
+  eq(f.z, undefined, '田不存坐标了 —— 坐标由小岛那边换算');
   eq(f.built, false, '还没挖完（画面等动画结束才出现）');
   F.finishDig(f.id);
   eq(F.fieldById(f.id).built, true, '挖完了');
-  eq(F.canDig(-6, 2), false, '同一个位置不能再开');
+  eq(F.canDig(100), false, '同一个位置不能再开');
   // 钱不够：60 币 → 开两块（15 + 25）后剩 20，第三块要 35，开不了
   const poor = makeEnv();
-  poor.ctx.Farm.dig(-6, 2, 0); poor.ctx.Farm.finishDig(poor.ctx.Farm.fields()[0].id);
-  poor.ctx.Farm.dig(-5, 2, 0); poor.ctx.Farm.finishDig(poor.ctx.Farm.fields()[1].id);
+  poor.ctx.Farm.dig(100, 0); poor.ctx.Farm.finishDig(poor.ctx.Farm.fields()[0].id);
+  poor.ctx.Farm.dig(101, 0); poor.ctx.Farm.finishDig(poor.ctx.Farm.fields()[1].id);
   eq(poor.ctx.Store.coins(), 20, '剩 20 金币');
   eq(poor.ctx.Farm.fieldPrice(), 35, '第三块要 35');
-  eq(poor.ctx.Farm.dig(-4, 2, 0), null, '钱不够开不了田');
+  eq(poor.ctx.Farm.dig(102, 0), null, '钱不够开不了田');
   // 上限
   const many = makeEnv();
   for (let i = 0; i < 20; i++) many.ctx.Store.completeTask(many.ctx.Store.addTask('t' + i).id);
-  for (let i = 0; i < 6; i++) many.ctx.Farm.dig(-6 + i, 2, 0);
+  for (let i = 0; i < 6; i++) many.ctx.Farm.dig(100 + i, 0);
   eq(many.ctx.Farm.fields().length, 6, '最多 6 块田');
-  eq(many.ctx.Farm.dig(1, 2, 0), null, '开满之后不能再开');
+  eq(many.ctx.Farm.dig(106, 0), null, '开满之后不能再开');
 }
 
 /* ================= 5. 播种 ================= */
@@ -127,10 +130,14 @@ console.log('\n【5】播种：买种子扣钱、第一株是新手引导');
 {
   const { ctx } = makeEnv();
   const F = ctx.Farm;
-  const f = F.dig(-6, 2, 0); F.finishDig(f.id);
+  const f = F.dig(100, 0); F.finishDig(f.id);
   eq(ctx.Store.coins(), 45, '开田后 45');
+  eq(F.isTutorialNext(), true, '第一株还没种过');
+  eq(F.nextGrowMs('wheat'), 60000, '第一株 1 分钟熟');
   F.plant(f.id, 'wheat');
   eq(ctx.Store.coins(), 40, '种子扣 5');
+  eq(F.isTutorialNext(), false, '第一株种过了');
+  eq(F.nextGrowMs('wheat'), 600000, '之后 10 分钟熟');
   const c = F.fieldById(f.id).crop;
   eq(c.tutorial, true, '第一株是新手引导（1 分钟熟）');
   eq(c.sown, false, '还没播种动画完成');
@@ -138,7 +145,7 @@ console.log('\n【5】播种：买种子扣钱、第一株是新手引导');
   F.finishSow(f.id);
   eq(F.fieldById(f.id).crop.sown, true, '播种完成');
   // 第二株不是新手引导
-  const f2 = F.dig(-5, 2, 0); F.finishDig(f2.id);
+  const f2 = F.dig(101, 0); F.finishDig(f2.id);
   F.plant(f2.id, 'wheat');
   eq(F.fieldById(f2.id).crop.tutorial, false, '第二株按 10 分钟算');
   // 同一块田不能重复种
@@ -153,7 +160,7 @@ console.log('\n【6】作物只在「一起做」计时时生长');
   let comp = null;
   ctx.window.Companion = { state: () => comp };
 
-  const f = F.dig(-6, 2, 0); F.finishDig(f.id);
+  const f = F.dig(100, 0); F.finishDig(f.id);
   F.plant(f.id, 'wheat'); F.finishSow(f.id);
 
   // 没有计时在跑 → 不长
@@ -205,7 +212,7 @@ console.log('\n【7】离线期间不推进生长');
   const F = ctx.Farm;
   let comp = { state: 'run', acc: 0, runAt: Date.now(), startedAt: 777 };
   ctx.window.Companion = { state: () => comp };
-  const f = F.dig(-6, 2, 0); F.finishDig(f.id);
+  const f = F.dig(100, 0); F.finishDig(f.id);
   F.plant(f.id, 'wheat'); F.finishSow(f.id);
   F.tick();                                  // 对表
   comp.acc = 10000; F.tick();
@@ -227,7 +234,7 @@ console.log('\n【8】收割：进库存，不产金币');
   const F = ctx.Farm;
   let comp = null;
   ctx.window.Companion = { state: () => comp };
-  const f = F.dig(-6, 2, 0); F.finishDig(f.id);
+  const f = F.dig(100, 0); F.finishDig(f.id);
   F.plant(f.id, 'wheat'); F.finishSow(f.id);
   comp = { state: 'run', acc: 0, runAt: Date.now(), startedAt: 777 };
   F.tick();
@@ -249,7 +256,7 @@ console.log('\n【9】刷新后田地、进度、库存都在');
   const F = ctx.Farm;
   let comp = null;
   ctx.window.Companion = { state: () => comp };
-  const f = F.dig(-6, 2, 0); F.finishDig(f.id);
+  const f = F.dig(100, 0); F.finishDig(f.id);
   F.plant(f.id, 'wheat'); F.finishSow(f.id);
   comp = { state: 'run', acc: 0, runAt: Date.now(), startedAt: 777 };
   F.tick(); comp.acc = 60000; F.tick();

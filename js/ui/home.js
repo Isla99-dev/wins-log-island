@@ -53,6 +53,8 @@ var Home = (function () {
     if (k === "map") { var t = document.querySelector('.tab[data-view="map"]'); if (t) t.click(); return; }
     if (k === "camera") { document.body.classList.toggle("ctrl-open"); return; }
     if (k === "endday") { var e = $("end-day"); if (e) e.click(); return; }
+    // 开田：不是单独一页，是让用户到岛上点一块空地
+    if (k === "farm") { if (window.FarmUI) FarmUI.startDig(); return; }
     setView("page", k);
   }
 

@@ -255,7 +255,7 @@ var Island = (function () {
     scene.add(sun); scene.add(sun.target);
 
     /* ================= 地块：25 × 25 格（-12..12） ================= */
-    const N = 12, H1 = .9, H2 = 1.8;
+    const N = 12, GRID = N * 2 + 1, H1 = .9, H2 = 1.8;
     const cells = new Map();
     const ck = (x, z) => Math.round(x) + "," + Math.round(z);
     const cellAt = (x, z) => cells.get(ck(x, z));
@@ -272,6 +272,33 @@ var Island = (function () {
       cells.set(x + "," + z, { x, z, h, zone, res, occ: null });
     }
     const reserve = (x, z, r) => { const c = cells.get(x + "," + z); if (c && !c.res) c.res = r || "static"; };
+
+    /* ================= 岛的格子地图 =================
+     * 玩法逻辑（js/game/farm.js）只认「格子编号」，不认坐标。
+     * 换一张新岛，只要动下面这三处，玩法代码一行都不用改：
+     *   1) N / GRID —— 格子有多少行列
+     *   2) cellPos() —— 格子编号 → 小岛上的 3D 位置
+     *   3) TILLABLE_CELLS —— 哪些格子能开田（null = 空地都能开）
+     */
+    const cellIndex = (x, z) => (Math.round(x) + N) * GRID + (Math.round(z) + N);
+    function cellPos(i) {                     // 格子编号 → 小岛上的 3D 位置（换岛改这里）
+      if (i == null || !isFinite(i)) return null;
+      const k = Math.round(i);
+      if (k < 0 || k >= GRID * GRID) return null;
+      return { x: Math.floor(k / GRID) - N, z: k % GRID - N };
+    }
+    let TILLABLE_CELLS = null;                // 哪些格子能开田（换岛改这里；null = 空地都能开）
+    function isTillable(i) {                  // 这一格能不能开田
+      const p = cellPos(i); if (!p) return false;
+      const c = cells.get(p.x + "," + p.z); if (!c) return false;
+      if (TILLABLE_CELLS) return TILLABLE_CELLS.indexOf(i) >= 0;
+      return !c.res && !c.occ;                // 没被树、长椅、路牌、你放的东西占住
+    }
+    function tillableCells() {
+      const out = [];
+      cells.forEach(function (c) { const i = cellIndex(c.x, c.z); if (isTillable(i)) out.push(i); });
+      return out;
+    }
     const walls = new Set();
     const wallKey = (a, b) => a < b ? a + "|" + b : b + "|" + a;
     function wall(x1, z1, x2, z2) { walls.add(wallKey(x1 + "," + z1, x2 + "," + z2)); }
@@ -877,9 +904,10 @@ var Island = (function () {
     const farmMeshes = new Map();         // 字段 id → { g, cropG, stage }
     const bursts = [];                    // 粒子：泥土 / 种子 / 金色 / 闪光
 
-    // 一块田：一坨土 + 三条犁沟
+    // 一块田：一坨土 + 三条犁沟。田在哪个格子，是逻辑层存的「格子编号」
     function buildFieldMesh(f) {
-      const c = cells.get(f.x + "," + f.z); if (!c) return null;
+      const p = cellPos(f.cell); if (!p) return null;
+      const c = cells.get(p.x + "," + p.z); if (!c) return null;
       const g = new THREE.Group();
       g.position.set(c.x, c.h + bump(c.x, c.z), c.z);
       g.rotation.y = f.rot || 0;
@@ -998,7 +1026,8 @@ var Island = (function () {
     document.addEventListener("farm:change", function () { syncFarm(); if (page === "farm") refresh(); });
     document.addEventListener("farm:stage", function (e) {
       const d = e.detail || {};
-      flashAt(d.x, d.z, d.stage === 2 ? 0xf2c14e : 0x9be38a);
+      const p = cellPos(d.cell);                    // 格子编号 → 岛上的位置
+      if (p) flashAt(p.x, p.z, d.stage === 2 ? 0xf2c14e : 0x9be38a);
       if (window.Sound) Sound.play("grow");
     });
     syncFarm();   // 一进来就把存档里的田和苗画出来（不然刷新后田就没了）
@@ -1178,6 +1207,46 @@ var Island = (function () {
     }
     function owner(o) { while (o) { if (o.userData.obj || o.userData.who || o.userData.what || o.userData.farm) return o; o = o.parent; } return null; }
 
+    /* ---------- 镜头：飞到田边时别被路牌、长椅之类挡在中间 ---------- */
+    // 从某个机位看过去，这个点看得见吗？（中间有路牌、长椅之类挡着就看不见）
+    // 注意：竖屏下相机用了 setViewOffset（岛往上挪），所以必须用真相机来算，
+    // 自己拿世界坐标算射线方向会算错。
+    function visibleFrom(x, y, z, d, ph, th) {
+      const a = VW / VH, dd = d * Math.max(1, 1.05 / a);
+      const oldP = cam.position.clone(), oldQ = cam.quaternion.clone();
+      cam.position.set(x + Math.sin(th) * Math.cos(ph) * dd, y + Math.sin(ph) * dd, z + Math.cos(th) * Math.cos(ph) * dd);
+      cam.lookAt(x, y, z);
+      cam.updateMatrixWorld(true);
+      const target = new THREE.Vector3(x, y, z);
+      const v = target.clone().project(cam);
+      const rc = new THREE.Raycaster();
+      rc.setFromCamera(new THREE.Vector2(v.x, v.y), cam);
+      const hs = rc.intersectObjects(pickables, true);
+      const reach = cam.position.distanceTo(target);   // 相机到目标的距离
+      let vis = true;
+      for (let i = 0; i < hs.length; i++) {
+        const o = owner(hs[i].object); if (!o) continue;
+        if (o.userData.farm) { vis = true; break; }              // 先打到田：看得见
+        if (o.userData.what === "ground") continue;              // 地面是地板，不算挡
+        if (o.userData.who) continue;                            // 小人、猫会挪开，不算挡
+        if (hs[i].distance < reach - .3) { vis = false; break; } // 挡在前面：看不见
+        break;                                                   // 在目标后面：不挡
+      }
+      cam.position.copy(oldP); cam.quaternion.copy(oldQ); cam.updateMatrixWorld(true);
+      return vis;
+    }
+    // 飞到田边：先试几个机位，挑一个看得见田的（先不动朝向，再抬高，最后才转）
+    function flyToField(p, d, ph) {
+      const c = cells.get(p.x + "," + p.z);
+      const y = (c ? c.h : 0) + bump(p.x, p.z);      // 这一格地面有多高
+      const ths = [theta, theta + .4, theta - .4, theta + .8, theta - .8];
+      const phs = [ph, ph + .16, ph + .32, ph + .5];
+      for (let a = 0; a < ths.length; a++) for (let b = 0; b < phs.length; b++) {
+        if (visibleFrom(p.x, y, p.z, d, phs[b], ths[a])) { flyTo([p.x, y, p.z], d, phs[b], ths[a]); return; }
+      }
+      flyTo([p.x, y, p.z], d, ph);
+    }
+
     const ptrs = new Map(); let downAt = null, dragging = false, panning = false, pinch0 = 0, dist0 = 30, mid0 = null;
     const mid = () => { const [p, q] = [...ptrs.values()]; return { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2, d: Math.hypot(p.x - q.x, p.y - q.y) }; };
     cv.addEventListener("contextmenu", e => e.preventDefault());
@@ -1239,7 +1308,12 @@ var Island = (function () {
 
     let placing = null;
     const hl = new THREE.Mesh(new THREE.BoxGeometry(1, .03, 1), new THREE.MeshBasicMaterial({ color: 0x9be38a, transparent: true, opacity: .4, depthWrite: false })); hl.visible = false; hl.raycast = () => {}; scene.add(hl);
-    function hover(e) { aim(e); const c = groundCell(); if (!c) { hl.visible = false; return; } hl.visible = true; hl.position.set(c.x, c.h + bump(c.x, c.z) + .03, c.z); hl.material.color.setHex(canPlace(c) ? 0x9be38a : 0xe8826e); }
+    function hover(e) {
+      aim(e); const c = groundCell(); if (!c) { hl.visible = false; return; }
+      hl.visible = true; hl.position.set(c.x, c.h + bump(c.x, c.z) + .03, c.z);
+      const ok = (placing && placing.farm) ? isTillable(cellIndex(c.x, c.z)) : canPlace(c);
+      hl.material.color.setHex(ok ? 0x9be38a : 0xe8826e);
+    }
     function startPlacing(item) {
       placing = item; cv.classList.add("is-place");
       document.dispatchEvent(new CustomEvent("sheet:collapse")); // 竖屏：把抽屉收起来，才看得到要放的地方
@@ -1251,15 +1325,30 @@ var Island = (function () {
     const V = (x, y, z) => new THREE.Vector3(x, y, z);
     function sitOn(x, y, z, rot) { me.sitAt = new THREE.Vector3(x, y + .22, z); me.sitRot = rot; act(me, "sit"); } // 坐到长椅的座位上
     const top = (o, up) => o.getWorldPosition(new THREE.Vector3()).add(V(0, up, 0));
+    // 田被路牌之类挡着的时候，点在田上（离田中心够近）也算点到田
+    function fieldNearClick(px, py, hs) {
+      const r = cv.getBoundingClientRect();
+      for (let i = 0; i < hs.length; i++) {
+        const o = owner(hs[i].object); if (!o || !o.userData.farm) continue;
+        const m = farmMeshes.get(o.userData.farm.id); if (!m) continue;
+        const p = m.g.position;
+        const v = new THREE.Vector3(p.x, p.y + .12, p.z).project(cam);
+        if (v.z > 1) continue;
+        const sx = (v.x + 1) / 2 * VW, sy = (1 - v.y) / 2 * VH;
+        if (Math.hypot(px - r.left - sx, py - r.top - sy) < 40) return o.userData.farm.id;
+      }
+      return null;
+    }
     function click(e) {
       aim(e);
       if (deskApi && deskApi.on) return; // 在书桌前专注时：点地面不让小人走开（镜头照样能转）
       if (placing) {
         const c = groundCell(); if (!c) return;
         if (placing.farm) { // 开田：选好位置了，交给外面问要不要花金币
-          if (!canPlace(c)) { say(V(c.x, c.h + .4, c.z), T("i3.cantPlace")); return; }
+          const cell = cellIndex(c.x, c.z);
+          if (!isTillable(cell)) { say(V(c.x, c.h + .4, c.z), T("farm.noRoom")); return; }
           stopPlacing();
-          document.dispatchEvent(new CustomEvent("farm:site", { detail: { x: c.x, z: c.z } }));
+          document.dispatchEvent(new CustomEvent("farm:site", { detail: { cell: cell, rot: Math.round(theta / (Math.PI / 2)) * (Math.PI / 2) } }));
           return;
         }
         if (!canPlace(c)) { say(V(c.x, c.h + .4, c.z), T("i3.cantPlace")); return; }
@@ -1274,9 +1363,23 @@ var Island = (function () {
         stopPlacing(); return;
       }
       const hs = ray.intersectObjects(pickables, true); if (!hs.length) return;
-      const ow = owner(hs[0].object); if (!ow) return;
+      let ow = owner(hs[0].object); if (!ow) return;
+      if (ow.userData.who === "me") {
+        // 小人正好站在田前面：后面紧跟着田的话，点田而不是点小人
+        for (let i = 1; i < hs.length; i++) {
+          const o2 = owner(hs[i].object); if (!o2) continue;
+          if (o2.userData.farm) { ow = o2; break; }
+          if (o2.userData.who || o2.userData.what || o2.userData.obj) break;   // 别的实体挡着就不管了
+        }
+      }
       if (ow.userData.farm) { // 点到一块田：播种 / 看进度 / 收割，都交给界面处理
         document.dispatchEvent(new CustomEvent("farm:field", { detail: { id: ow.userData.farm.id } }));
+        return;
+      }
+      // 前头有东西挡着（路牌之类），但点的是田：也算点到田
+      const nearId = fieldNearClick(e.clientX, e.clientY, hs);
+      if (nearId) {
+        document.dispatchEvent(new CustomEvent("farm:field", { detail: { id: nearId } }));
         return;
       }
       const lines = T("i3.lines"), what = ow.userData.what;
@@ -1361,14 +1464,34 @@ var Island = (function () {
       }, delay);
     }
 
+    // 田旁边、离镜头最远的一个能站的格子 —— 小人站那儿，才不会挡住田（不然点田点不中）
+    function standSpot(x, z) {
+      let best = null, bd = Infinity;
+      for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+        if (!dx && !dz) continue;
+        const c = cells.get((x + dx) + "," + (z + dz));
+        if (!c || !walkable(c)) continue;
+        const d = Math.sin(theta) * dx + Math.cos(theta) * dz;   // 越大越靠近镜头
+        if (d < bd) { bd = d; best = c; }
+      }
+      return best;
+    }
+
     /* ---------- 农田：让人过去干活 ---------- */
     // kind: dig 挖地 / sow 播种 / cut 收割。走到田边 → 做动作 → 撒粒子 → 回调
-    function farmWork(x, z, kind, done) {
+    // cell 是「格子编号」：位置由 cellPos() 换算，逻辑层不知道坐标
+    function farmWork(cell, kind, done) {
+      const p = cellPos(cell);
+      if (!p) { if (done) done(); return; }
+      const x = p.x, z = p.z;
       const c = cells.get(x + "," + z);
       const prevOcc = c ? c.occ : null;
       if (c) c.occ = { type: "field", tmp: true };   // 先把格子占住：小人别站到田上去
-      flyTo([x, .2, z], 9, .42);                     // 镜头拉近一点，看清楚在干嘛
-      goTo(x, z, true);
+      flyToField({ x: x, z: z }, 9, .42);           // 镜头拉近一点（挑一个不被路牌挡着的机位）
+      // 站到田的背面（远离镜头那侧）：不然小人挡在田前面，点田就点不中
+      const spot = standSpot(x, z);
+      if (spot && findPath(me.x, me.z, spot.x, spot.z)) goTo(spot.x, spot.z);
+      else goTo(x, z, true);
       let finished = false;
       const finish = () => {
         if (finished) return; finished = true;
@@ -1388,10 +1511,11 @@ var Island = (function () {
       setTimeout(finish, 14000);   // 走不到也别把流程卡死
     }
     // 田块上方的飘字
-    function farmPop(x, z, big, small) {
-      const c = cells.get(x + "," + z);
-      const gy = (c ? c.h : 0) + bump(c ? c.x : x, c ? c.z : z);
-      plusText(V(c ? c.x : x, gy + 1.1, c ? c.z : z), big, small);
+    function farmPop(cell, big, small) {
+      const p = cellPos(cell); if (!p) return;
+      const c = cells.get(p.x + "," + p.z);
+      const gy = (c ? c.h : 0) + bump(c ? c.x : p.x, c ? c.z : p.z);
+      plusText(V(c ? c.x : p.x, gy + 1.1, c ? c.z : p.z), big, small);
     }
     // 选一块空地来开田（沿用商店那种高亮 + 提示条）
     function farmPickSite() {
@@ -1408,13 +1532,13 @@ var Island = (function () {
         if (this.on) return; this.on = true;
         const list = window.Farm ? Farm.fields().filter(function (f) { return f.built; }) : [];
         const f = list[0] || null;
-        const tx = f ? f.x : -6, tz = f ? f.z : 2;
-        flyTo([tx, .2, tz], 11, .42);
+        const fp = f ? cellPos(f.cell) : null;
+        const tx = fp ? fp.x : -6, tz = fp ? fp.z : 2;
+        flyToField({ x: tx, z: tz }, 11, .42);
         // 站到田的背面（远离镜头那一侧），别挡住田 —— 不然点田会点小人
-        const far = { x: tx - (Math.sin(theta) >= 0 ? 1 : -1), z: tz - (Math.cos(theta) >= 0 ? 1 : -1) };
-        const fc = cells.get(far.x + "," + far.z);
-        if (fc && walkable(fc) && findPath(me.x, me.z, fc.x, fc.z)) {
-          goTo(far.x, far.z);
+        const spot = standSpot(tx, tz);
+        if (spot && findPath(me.x, me.z, spot.x, spot.z)) {
+          goTo(spot.x, spot.z);
           me.onArrive = () => { me.g.rotation.y = Math.atan2(tx - me.x, tz - me.z); act(me, "stand"); };
         } else {
           goTo(tx, tz, true);
@@ -1436,6 +1560,10 @@ var Island = (function () {
       pickSite: farmPickSite,
       stopPick: stopPlacing,
       burst: burstAt,
+      // 格子编号 ↔ 小岛位置（界面层要用就问这里，别自己算坐标）
+      cellPos: cellPos,
+      cellIndex: cellIndex,
+      tillable: tillableCells,
       // 世界坐标 → 屏幕坐标（田块上方的进度条用）
       project: function (x, y, z) {
         const v = new THREE.Vector3(x, y, z).project(cam);
@@ -1445,8 +1573,9 @@ var Island = (function () {
       spot: function (id) {
         const f = window.Farm ? Farm.fieldById(id) : null;
         if (!f) return null;
-        const c = cells.get(f.x + "," + f.z);
-        return { x: c ? c.x : f.x, y: (c ? c.h : 0) + bump(c ? c.x : f.x, c ? c.z : f.z), z: c ? c.z : f.z };
+        const p = cellPos(f.cell); if (!p) return null;
+        const c = cells.get(p.x + "," + p.z);
+        return { x: c ? c.x : p.x, y: (c ? c.h : 0) + bump(c ? c.x : p.x, c ? c.z : p.z), z: c ? c.z : p.z };
       }
     };
     function say(v, text) { bubbleAt = v; bubble.textContent = text; bubble.classList.add("is-on"); bubbleT = performance.now() + 2800; }
@@ -1487,8 +1616,6 @@ var Island = (function () {
         $("i3-shop").querySelectorAll("[data-buy]").forEach(x => x.onclick = () => startPlacing(SHOP.find(s => s.id === x.dataset.buy)));
       } else if (page === "month") {
         History.renderMonth($("i3-month")); // 本月：用历史数据（js/ui/history.js）
-      } else if (page === "farm") {
-        if (window.FarmUI) FarmUI.render($("i3-farm")); // 农场：田、作物、库存（js/game/farm-ui.js）
       } else if (page === "history") {
         History.renderCalendar($("i3-history")); // 历史：月历 + 某一天的完整清单
       }

@@ -14,7 +14,7 @@ def init_js(crop):
   localStorage.setItem('winslog-island-v1', JSON.stringify({
     version:3, days:days, meta:{onboarded:Date.now(),energy:'mid'},
     island:{spent:0,rain:false,objs:[],trees:{}},
-    farm:{fields:[{id:'f1',x:3,z:0,rot:0,built:true,crop:%s}],inventory:{wheat:0},spent:20,tutorial:true}
+    farm:{fields:[{id:'f1',cell:387,rot:0,built:true,crop:%s}],inventory:{wheat:0},spent:20,tutorial:true}
   }));
   localStorage.setItem('winslog-lang','zh');
   localStorage.setItem('winslog-island3d-tip','1');

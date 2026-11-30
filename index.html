@@ -53,7 +53,7 @@
   <div class="i3-more plank glass" id="i3-more" hidden role="menu">
     <button type="button" class="i3-btn" data-more="tasks" role="menuitem" data-ico="list"><span data-i18n="more.tasks">今日清单</span></button>
     <button type="button" class="i3-btn" data-more="shop" role="menuitem" data-ico="cart"><span data-i18n="more.shop">商店</span></button>
-    <button type="button" class="i3-btn" data-more="farm" role="menuitem" data-ico="sprout"><span data-i18n="more.farm">农场</span></button>
+    <button type="button" class="i3-btn" data-more="farm" role="menuitem" data-ico="sprout"><span data-i18n="more.farm">开垦新田</span></button>
     <button type="button" class="i3-btn" data-more="month" role="menuitem" data-ico="calendar"><span data-i18n="more.month">本月</span></button>
     <button type="button" class="i3-btn" data-more="history" role="menuitem" data-ico="book"><span data-i18n="more.history">历史</span></button>
     <button type="button" class="i3-btn" data-more="map" role="menuitem" data-ico="map"><span data-i18n="more.map">世界地图</span></button>
@@ -119,7 +119,6 @@
     <div class="i3-tabs" role="tablist">
       <button class="i3-tab is-on" type="button" data-page="tasks" data-i18n="i3.tabTasks">任务</button>
       <button class="i3-tab" type="button" data-page="shop" data-i18n="i3.tabShop">商店</button>
-      <button class="i3-tab" type="button" data-page="farm" data-i18n="i3.tabFarm">农场</button>
       <button class="i3-tab" type="button" data-page="month" data-i18n="i3.tabMonth">本月</button>
       <button class="i3-tab" type="button" data-page="history" data-i18n="i3.tabHistory">历史</button>
       <button class="i3-tab" type="button" data-page="helper" data-i18n="i3.tabHelper">助手</button>
@@ -153,7 +152,6 @@
     </div>
 
     <div class="i3-page" data-page="shop" id="i3-shop" hidden></div>
-    <div class="i3-page" data-page="farm" id="i3-farm" hidden></div>
     <div class="i3-page" data-page="month" id="i3-month" hidden></div>
     <div class="i3-page" data-page="history" id="i3-history" hidden></div>
 
@@ -486,12 +484,13 @@
   </section>
 </div>
 
-<!-- 经营玩法（第 1 期）：开田 / 播种 / 收割前的确认 -->
+<!-- 经营玩法（第 1 期）：开田 / 选种子 / 收割前的确认 -->
 <div class="modal" id="farm-modal" role="dialog" aria-modal="true" aria-labelledby="farm-modal-t" hidden>
   <section class="panel farm-modal-card glass">
     <h2 class="panel-title" id="farm-modal-t"></h2>
     <p class="farm-modal-d" id="farm-modal-d"></p>
-    <div class="farm-modal-btns">
+    <div class="farm-modal-opts" id="farm-modal-opts" hidden></div>
+    <div class="farm-modal-btns" id="farm-modal-btns">
       <button class="pixel-btn" id="farm-modal-no" type="button" data-i18n="farm.no">再想想</button>
       <button class="pixel-btn pixel-btn--warm" id="farm-modal-yes" type="button" data-i18n="farm.ok">好</button>
     </div>
