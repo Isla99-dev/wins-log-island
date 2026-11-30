@@ -50,7 +50,8 @@ body.on-island .topbar .i3-timebtn { position: static !important; width: 40px; h
 body.on-island .topbar .i3-timebtn .ico, body.on-island .topbar #open-settings svg { width: 18px; height: 18px; }
 
 /* ---------- 状态栏（上面中间） ---------- */
-.i3-status { position: fixed; z-index: 21; top: 20px; left: 50%; transform: translateX(-62%); display: flex; align-items: center; gap: 0; padding: 8px 20px; }
+/* z-index 比顶栏(20)低、比小岛高：状态条永远盖不住任何按钮 */
+.i3-status { position: fixed; z-index: 19; top: 20px; left: 50%; transform: translateX(-62%); display: flex; align-items: center; gap: 0; padding: 8px 20px; }
 .i3-status span { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 0 14px; }
 .i3-status span + span { border-left: 1px solid #dcc7a8; }
 .i3-status small { font-size: 11px; color: var(--text-2); line-height: 1.4; }
@@ -112,7 +113,7 @@ body.layout-landscape[data-hv="home"] .i3-panel { opacity: 0; pointer-events: no
 body:not([data-hv="home"]) .i3-home { display: none; }
 body.layout-landscape .i3-panel { right: var(--edge); top: 76px; width: 360px; max-height: calc(100vh - 76px - var(--edge)); padding: 14px; margin: 0; }
 body.layout-landscape[data-hv="talk"] .i3-panel { height: calc(100vh - 76px - var(--edge)); }
-.i3-back { position: absolute; z-index: 7; top: 76px; left: calc(var(--edge) + 64px + var(--gap)); height: 40px; padding: 0 14px; border-radius: 14px; cursor: pointer; font-size: 13px; color: var(--text); font-family: inherit; }
+.i3-back { position: absolute; z-index: 21; top: 88px; left: calc(var(--edge) + 64px + var(--gap)); height: 40px; padding: 0 14px; border-radius: 14px; cursor: pointer; font-size: 13px; color: var(--text); font-family: inherit; }
 .i3-back[hidden] { display: none; }
 .i3-side-toggle { display: none; }
 
@@ -173,7 +174,12 @@ body.layout-portrait .view-island.sheet-open .i3-labels { display: none; }
   body.on-island .topbar .brand { display: none; }
   body.on-island .topbar .tab { height: 34px; min-height: 34px; }
   body.on-island .topbar .tab--icon, body.on-island .topbar .i3-timebtn { width: 34px; min-width: 34px; height: 34px; min-height: 34px; }
-  .i3-status { top: calc(8px + env(safe-area-inset-top, 0px)); transform: translateX(-50%); padding: 4px 8px; }
+  /* 横着放的时候「回小岛」按钮也在顶上一行 —— 状态条挪到下一行，两边挤不到一起 */
+  .i3-status {
+    top: calc(46px + env(safe-area-inset-top, 0px));
+    left: calc(var(--edge) + 8px + env(safe-area-inset-left, 0px));
+    transform: none; padding: 4px 8px;
+  }
   .i3-status span { flex-direction: row; align-items: baseline; gap: 5px; padding: 0 10px; }
   .i3-status b { font-size: 16px; }
   .i3-nav { left: calc(var(--edge) + env(safe-area-inset-left, 0px)); top: 50%; transform: translateY(-50%); width: 48px; padding: 4px; }
