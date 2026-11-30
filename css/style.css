@@ -953,3 +953,97 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 
 /* 低电量时步骤卡片下面的「看全部步骤」 */
 .steps-all { padding: 0; border: 0; background: none; font: inherit; font-size: 12px; color: var(--clay-dark); text-decoration: underline; cursor: pointer; }
+
+/* ================= 经营玩法（第 1 期）：农场 ================= */
+/* 数值全部来自 css/glass-tokens.css，这里只写布局，不写死颜色 */
+
+.i3-farm-layer { position: fixed; inset: 0; z-index: 4; pointer-events: none; }
+.view-island.is-bare .i3-farm-layer, body.is-companion .i3-farm-layer { display: none; }
+body.layout-portrait .view-island.sheet-open .i3-farm-layer { display: none; }
+
+/* 田块上方的小进度条 */
+.farm-bar-float {
+  position: absolute;
+  width: 42px; height: 7px;
+  margin: -4px 0 0 -21px;
+  border-radius: var(--r-pill);
+  background: var(--pill-bg);
+  border: var(--pill-border);
+  box-shadow: 0 2px 6px rgba(74, 58, 46, .16);
+  overflow: hidden;
+}
+.farm-bar-float i { display: block; height: 100%; background: var(--sage); transition: width .4s ease; }
+.farm-bar-float.is-ready i { background: var(--cream); }
+
+/* 农场页 */
+.farm-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.farm-top > span { display: inline-flex; align-items: baseline; gap: 5px; }
+.farm-top b { font-size: 20px; font-family: var(--font-cute); }
+.farm-top small { font-size: 12px; color: var(--text-2); }
+.farm-stock i { font-style: normal; font-size: 17px; }
+.farm-wallet b { color: var(--clay-text); }
+
+.farm-big {
+  display: block; width: 100%; cursor: pointer;
+  border: var(--pill-border);
+  background: var(--pill-bg);
+  color: var(--text);
+  border-radius: var(--r-btn);
+  padding: 9px 12px 10px;
+  text-align: left;
+  transition: transform .1s steps(1), background .2s;
+}
+.farm-big:hover:not(:disabled) { transform: translateY(-2px); background: var(--cream); }
+.farm-big:disabled { opacity: .5; cursor: default; }
+.farm-big b { display: block; font-family: var(--font-cute); font-size: 16px; font-weight: 400; }
+.farm-big small { display: block; font-size: 12px; color: var(--text-2); margin-top: 2px; }
+
+.farm-list { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.farm-row {
+  display: flex; align-items: center; gap: 9px;
+  padding: 8px 10px;
+  border-radius: var(--r-btn);
+  background: var(--pill-bg);
+  border: var(--pill-border);
+}
+.farm-no {
+  flex: 0 0 auto; width: 22px; height: 22px; border-radius: 50%;
+  background: var(--win-bg); color: var(--win-text);
+  font-size: 12px; display: inline-flex; align-items: center; justify-content: center;
+}
+.farm-info { flex: 1 1 auto; min-width: 0; }
+.farm-info b { display: block; font-size: 14px; font-family: var(--font-cute); font-weight: 400; }
+.farm-info small { display: block; font-size: 11px; color: var(--text-2); margin-top: 1px; }
+.farm-bar { display: block; height: 5px; margin-top: 5px; border-radius: var(--r-pill); background: rgba(255,255,255,.55); overflow: hidden; }
+.farm-bar i { display: block; height: 100%; background: var(--sage); }
+.farm-do { flex: 0 0 auto; }
+.farm-mini {
+  cursor: pointer; border: var(--pill-border);
+  background: var(--pill-bg); color: var(--text);
+  border-radius: var(--r-pill); font-size: 12px; padding: 4px 11px 5px;
+  transition: transform .1s steps(1), background .2s;
+}
+.farm-mini:hover { transform: translateY(-2px); background: var(--cream); }
+.farm-mini.is-harvest { background: var(--win-bg); color: var(--win-text); }
+
+.farm-empty, .farm-note { font-size: 12px; color: var(--text-2); line-height: 1.7; margin: 12px 0 0; }
+.farm-note { padding-top: 10px; border-top: 1px solid var(--pill-border); margin-top: 14px; }
+
+/* 确认弹窗 */
+.farm-modal-card { max-width: 340px; margin: 0 auto; }
+.farm-modal-d { font-size: 14px; color: var(--text-2); line-height: 1.7; margin: 8px 0 16px; }
+.farm-modal-btns { display: flex; gap: 10px; justify-content: flex-end; }
+.farm-modal-btns .pixel-btn { margin: 0; }
+
+/* 小提示 */
+.farm-toast {
+  position: fixed; left: 50%; bottom: 84px; transform: translate(-50%, 12px);
+  z-index: 60; pointer-events: none;
+  max-width: min(320px, calc(100% - 32px));
+  padding: 9px 15px; border-radius: var(--r-pill);
+  background: var(--glass-bg); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+  border: var(--glass-border); box-shadow: var(--glass-shadow);
+  color: var(--text); font-size: 13px; text-align: center;
+  opacity: 0; transition: opacity .25s, transform .25s;
+}
+.farm-toast.is-on { opacity: 1; transform: translate(-50%, 0); }

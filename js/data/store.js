@@ -8,6 +8,7 @@
  *     "2026-11-25": { tasks: [{ id, text, createdAt, doneAt }], chat?: [], endedAt?: 时间戳 }   // doneAt 为 null 表示未完成
  *   },
  *   island: { spent, rain, objs: [{ type, x, z, rot, date }], trees: { 任务id: "x,z" } },   // 金币、商店买的东西、树的位置
+ *   farm: { fields: [{ id, x, z, rot, built, crop }], inventory: { 小麦: 数量 }, spent, tutorial },   // 农田、作物、库存
  *   meta: { importedV1, importedIsland3d, lastBackupAt }
  * }
  *
@@ -34,7 +35,7 @@ var Store = (function () {
     try { return JSON.parse(localStorage.getItem(key)); } catch (e) { return null; }
   }
 
-  var SCHEMA = 2;
+  var SCHEMA = 3;
 
   function fresh() {
     return { version: SCHEMA, days: {}, meta: {} };
@@ -70,6 +71,11 @@ var Store = (function () {
       });
       normalizeIsland(d);
       return d;
+    },
+    // 2 → 3：加上农场（田地 / 作物进度 / 库存 / 花掉的金币）
+    2: function (d) {
+      normalizeFarm(d);
+      return d;
     }
   };
 
@@ -82,6 +88,38 @@ var Store = (function () {
     if (!Array.isArray(s.objs)) s.objs = [];
     if (!s.trees || typeof s.trees !== "object") s.trees = {};
     return s;
+  }
+
+  // 农场存档：田地、作物进度、库存、花掉的金币
+  // 只做「整理 / 补全」，不删已经有的田和作物
+  function normalizeFarm(d) {
+    if (!d.farm || typeof d.farm !== "object") d.farm = {};
+    var f = d.farm;
+    if (!Array.isArray(f.fields)) f.fields = [];
+    f.fields = f.fields.filter(function (x) { return x && typeof x === "object" && typeof x.x === "number" && typeof x.z === "number"; })
+      .map(function (x) {
+        x.id = x.id ? String(x.id) : newId();
+        x.rot = num(x.rot) || 0;
+        if (x.built == null) x.built = true;   // 没写完的田（挖到一半刷新了）算挖好了
+        if (x.crop && typeof x.crop === "object") {
+          var c = x.crop;
+          c.type = String(c.type || "wheat");
+          c.progressMs = num(c.progressMs) || 0;
+          c.stage = num(c.stage) || 0;
+          c.ready = !!c.ready;
+          if (c.sown == null) c.sown = true;
+          c.tutorial = !!c.tutorial;
+        } else x.crop = null;
+        return x;
+      });
+    if (!f.inventory || typeof f.inventory !== "object") f.inventory = {};
+    Object.keys(f.inventory).forEach(function (k) { if (typeof f.inventory[k] !== "number" || !isFinite(f.inventory[k])) f.inventory[k] = 0; });
+    // 配置里有的作物，库存里都补上 0（存档结构保持一致）
+    var crops = (window.FarmConfig && window.FarmConfig.CROP) || {};
+    Object.keys(crops).forEach(function (k) { if (typeof f.inventory[k] !== "number" || !isFinite(f.inventory[k])) f.inventory[k] = 0; });
+    if (typeof f.spent !== "number" || !isFinite(f.spent)) f.spent = 0;
+    if (typeof f.tutorial !== "boolean") f.tutorial = false;   // 第一株小麦种过没有（决定成熟时长）
+    return f;
   }
 
   // 把一份存档升到最新版。返回 { data, from, migrated }。
@@ -297,14 +335,17 @@ var Store = (function () {
 
     // ---------- 3D 小岛 ----------
     // island: { spent, rain, objs:[{type,x,z,rot,date}], trees:{taskId:"x,z"} }
-    // 金币 = 60 + 每件完成的事 10 枚 − 商店里花掉的
+    // 金币 = 起始 + 每件完成的事 × 每件多少 − 商店花掉的 − 农场花掉的
+    // （数值写在 js/game/farm-config.js 里：FarmConfig.COINS）
     island: island,
+    farm: farm,
     coins: function () {
+      var cfg = (window.FarmConfig && window.FarmConfig.COINS) || { START: 60, PER_TASK: 10 };
       var n = 0;
       Object.keys(data.days).forEach(function (k) {
         data.days[k].tasks.forEach(function (t) { if (t.doneAt) n++; });
       });
-      return 60 + n * 10 - (island().spent || 0);
+      return cfg.START + n * cfg.PER_TASK - (island().spent || 0) - (farm().spent || 0);
     },
     importIsland3d: importIsland3d
   };
@@ -319,6 +360,7 @@ var Store = (function () {
   }
 
   function island() { return normalizeIsland(data); }
+  function farm() { return normalizeFarm(data); }
 
   // 导入 3D 原型（Desktop/index.html）的存档：做过的事、买过的东西（只导入一次）
   // prices：商店价格表，用来算出原型里花掉了多少金币

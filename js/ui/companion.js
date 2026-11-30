@@ -31,6 +31,11 @@ var Companion = (function () {
   }
   function load() { try { return JSON.parse(localStorage.getItem(KEY)); } catch (e) { return null; } }
   function desk() { return window.Island && Island.desk && Island.desk(); }
+  // 当前场景：小屋书桌 / 田园（岛上的田）。田园里镜头留在岛上，人站在田边，计时照跑。
+  function scene() {
+    if (pick.scene === "farm") return window.Island && Island.farmScene ? Island.farmScene() : null;
+    return desk();
+  }
   function focusedMs() { return s ? s.acc + (s.state === "run" ? Date.now() - s.runAt : 0) : 0; }
   function mmss(ms) {
     var t = Math.max(0, Math.round(ms / 1000)), h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), x = t % 60;
@@ -86,7 +91,12 @@ var Companion = (function () {
   function enterScene(reward) {
     document.body.classList.add("is-companion");
     if (window.Sheet && document.body.classList.contains("layout-portrait")) Sheet.go("peek");
-    var d = desk(); if (d) { d.enter(); if (reward) setTimeout(function () { d.startReward(); }, 1000); else d.showPot(); } // 刷新后接着来：小芽直接在，不再欢呼
+    var d = scene();
+    if (d) {
+      d.enter();
+      if (reward) setTimeout(function () { if (d.startReward) d.startReward(); }, 1000);
+      else if (d.showPot) d.showPot();
+    }
     if (reward) Sound.play("grow");
     showHud();
     clearInterval(tick); tick = setInterval(render, 250);
@@ -100,7 +110,7 @@ var Companion = (function () {
     var ms = focusedMs();
     s.acc = ms; s.state = "done"; save();
     Tasks.recordDone([s.text]); // 记进今天的 Wins：小岛种树、冲出 +1、+10 金币
-    var d = desk(); if (d) d.cheer();
+    var d = scene(); if (d) d.cheer();
     $("comp-done-text").textContent = T("comp.doneText", { text: s.text, n: Math.max(1, Math.round(ms / 60000)) });
     render();
   }
@@ -114,7 +124,7 @@ var Companion = (function () {
   function pause() {
     if (!s || s.state !== "run") return;
     s.acc = focusedMs(); s.state = "pause"; save();
-    var d = desk(); if (d) d.pose("sit");
+    var d = scene(); if (d) d.pose("sit");
     render();
   }
   function resume() {
@@ -122,14 +132,14 @@ var Companion = (function () {
     document.body.classList.remove("comp-asking");
     if (window.Sheet && document.body.classList.contains("layout-portrait")) Sheet.go("peek");
     s.state = "run"; s.runAt = Date.now(); s.breakEnd = 0; save();
-    var d = desk(); if (d) d.pose("type");
+    var d = scene(); if (d) d.pose("type");
     render();
   }
   function takeBreak() {
     if (!s) return;
     if (s.state === "run") s.acc = focusedMs();
     s.state = "break"; s.breakEnd = Date.now() + BREAK_MS; save();
-    var d = desk(); if (d) d.pose("game");
+    var d = scene(); if (d) d.pose("game");
     render();
   }
   function moreFive() { if (!s) return; s.minutes = Math.ceil(focusedMs() / 60000) + 5; resume(); }
@@ -138,13 +148,13 @@ var Companion = (function () {
     s = null; save();
     $("comp-hud").hidden = true;
     document.body.classList.remove("is-companion", "comp-asking");
-    var d = desk(); if (d) d.leave();
+    var d = scene(); if (d) d.leave();
   }
 
   /* ---------------- 每 0.25 秒画一次 ---------------- */
   function render() {
     if (!s) return;
-    var hud = $("comp-hud"), ms = focusedMs(), now = Date.now(), d = desk();
+    var hud = $("comp-hud"), ms = focusedMs(), now = Date.now(), d = scene();
     // 计时到了：不硬停，问一下
     if (s.state === "run" && s.minutes && ms >= s.minutes * 60000) {
       s.acc = s.minutes * 60000; s.state = "timeup"; save();
@@ -176,6 +186,8 @@ var Companion = (function () {
 
   function init() {
     if (!$("comp-setup")) return;
+    // 默认场景：岛上有田就去田园陪你看麦子，没有就去小屋
+    pick.scene = (window.Farm && Farm.fields && Farm.fields().length) ? "farm" : "desk";
     // 放到 <body> 最外层：不然在手机竖屏时会被小岛那一层（抽屉）盖住
     document.body.appendChild($("comp-setup")); document.body.appendChild($("comp-hud"));
     // 选任务、时长、场景

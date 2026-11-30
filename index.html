@@ -53,6 +53,7 @@
   <div class="i3-more plank glass" id="i3-more" hidden role="menu">
     <button type="button" class="i3-btn" data-more="tasks" role="menuitem" data-ico="list"><span data-i18n="more.tasks">今日清单</span></button>
     <button type="button" class="i3-btn" data-more="shop" role="menuitem" data-ico="cart"><span data-i18n="more.shop">商店</span></button>
+    <button type="button" class="i3-btn" data-more="farm" role="menuitem" data-ico="sprout"><span data-i18n="more.farm">农场</span></button>
     <button type="button" class="i3-btn" data-more="month" role="menuitem" data-ico="calendar"><span data-i18n="more.month">本月</span></button>
     <button type="button" class="i3-btn" data-more="history" role="menuitem" data-ico="book"><span data-i18n="more.history">历史</span></button>
     <button type="button" class="i3-btn" data-more="map" role="menuitem" data-ico="map"><span data-i18n="more.map">世界地图</span></button>
@@ -64,6 +65,7 @@
     <span><small data-i18n="status.today">今日 Wins</small><b id="st-today">0</b></span>
     <span><small data-i18n="status.total">累计 Wins</small><b id="st-total">0</b></span>
     <span><small data-i18n="status.coins">金币</small><b id="st-coins">0</b></span>
+    <span><small data-i18n="status.wheat">小麦</small><b id="st-wheat">0</b></span>
   </div>
 
   <aside class="i3-home" id="i3-home">
@@ -89,6 +91,7 @@
   <button type="button" class="i3-side-toggle glass" id="i3-side-toggle" aria-expanded="false" data-i18n-aria="side.toggle" data-ico="chat"></button>
   <button type="button" class="i3-back glass" id="i3-back" hidden data-i18n="nav.back">‹ 回小岛</button>
   <div class="i3-labels" id="i3-labels" aria-hidden="true"></div>
+  <div class="i3-farm-layer" id="i3-farm-layer" aria-hidden="true"></div>
 
   <!-- 时间、金币 -->
   <div class="i3-hud i3-clock plank glass" id="i3-clock">
@@ -116,6 +119,7 @@
     <div class="i3-tabs" role="tablist">
       <button class="i3-tab is-on" type="button" data-page="tasks" data-i18n="i3.tabTasks">任务</button>
       <button class="i3-tab" type="button" data-page="shop" data-i18n="i3.tabShop">商店</button>
+      <button class="i3-tab" type="button" data-page="farm" data-i18n="i3.tabFarm">农场</button>
       <button class="i3-tab" type="button" data-page="month" data-i18n="i3.tabMonth">本月</button>
       <button class="i3-tab" type="button" data-page="history" data-i18n="i3.tabHistory">历史</button>
       <button class="i3-tab" type="button" data-page="helper" data-i18n="i3.tabHelper">助手</button>
@@ -149,6 +153,7 @@
     </div>
 
     <div class="i3-page" data-page="shop" id="i3-shop" hidden></div>
+    <div class="i3-page" data-page="farm" id="i3-farm" hidden></div>
     <div class="i3-page" data-page="month" id="i3-month" hidden></div>
     <div class="i3-page" data-page="history" id="i3-history" hidden></div>
 
@@ -212,12 +217,12 @@
           <small data-i18n="comp.sceneDeskDesc">在小屋里陪你专心做事</small>
         </span>
       </button>
-      <button type="button" class="comp-scene" data-scene="farm" disabled>
+      <button type="button" class="comp-scene" data-scene="farm" aria-pressed="false">
         <span class="comp-scene-art" aria-hidden="true">
           <svg viewBox="0 0 64 56" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="50" cy="12" r="5"/><path d="M8 48h48"/><path d="M18 46V35"/><path d="M18 39c0-4 2.5-6 6-6 0 4-2.5 6-6 6z"/><path d="M18 42c0-3-2-5-5-5 0 3 2 5 5 5z"/><path d="M32 47V30"/><path d="M32 35c0-5 3-8 7.5-8 0 5-3 8-7.5 8z"/><path d="M32 39c0-4-3-6.5-7-6.5 0 4 3 6.5 7 6.5z"/><path d="M45 46V39"/><path d="M45 42c0-3.5 2.5-5.5 5.5-5.5 0 3.5-2.5 5.5-5.5 5.5z"/></svg>
         </span>
         <span class="comp-scene-txt">
-          <span class="comp-scene-name"><b data-i18n="comp.sceneFarm">田园</b><em class="comp-soon" data-i18n="comp.soon">快来了</em></span>
+          <span class="comp-scene-name"><b data-i18n="comp.sceneFarm">田园</b></span>
           <small data-i18n="comp.sceneFarmDesc">你专注多久，作物就长多久</small>
         </span>
       </button>
@@ -481,6 +486,19 @@
   </section>
 </div>
 
+<!-- 经营玩法（第 1 期）：开田 / 播种 / 收割前的确认 -->
+<div class="modal" id="farm-modal" role="dialog" aria-modal="true" aria-labelledby="farm-modal-t" hidden>
+  <section class="panel farm-modal-card glass">
+    <h2 class="panel-title" id="farm-modal-t"></h2>
+    <p class="farm-modal-d" id="farm-modal-d"></p>
+    <div class="farm-modal-btns">
+      <button class="pixel-btn" id="farm-modal-no" type="button" data-i18n="farm.no">再想想</button>
+      <button class="pixel-btn pixel-btn--warm" id="farm-modal-yes" type="button" data-i18n="farm.ok">好</button>
+    </div>
+  </section>
+</div>
+<div class="farm-toast" id="farm-toast" role="status" aria-live="polite"></div>
+
 <footer class="footnote" data-i18n="footnote"></footer>
 
 <!-- 共用像素小图标 -->
@@ -509,7 +527,9 @@
 <script src="js/scene/chibi.js"></script>
 <script src="js/scene/chibi-preview.js"></script>
 <script src="js/ui/sound.js"></script>
+<script src="js/game/farm-config.js"></script>
 <script src="js/data/store.js"></script>
+<script src="js/game/farm.js"></script>
 <script src="js/ui/tasks.js"></script>
 <script src="js/ui/receipt.js"></script>
 <script src="js/ai/schema.js"></script>
@@ -524,6 +544,7 @@
 <script src="js/ui/energy.js"></script>
 <script src="js/ui/onboarding.js"></script>
 <script src="js/ui/companion.js"></script>
+<script src="js/game/farm-ui.js"></script>
 <script src="js/ui/home.js"></script>
 <script src="js/scene/island3d.js"></script>
 <script src="js/app.js"></script>

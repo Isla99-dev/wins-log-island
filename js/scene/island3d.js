@@ -865,6 +865,144 @@ var Island = (function () {
     }
     sproutApi = sproutSeed;
 
+    /* ================= 农田（经营玩法 第 1 期） ================= */
+    // 数值全在 js/game/farm-config.js 里，这里只管画面。以后换画风只改这一块。
+    const FCFG = window.FarmConfig || {};
+    const FFIELD = FCFG.FIELD || {};
+    const farmSoilM = mat(SEASON.soil);   // 土
+    const farmFurrowM = mat(0x6b4f36);   // 犁沟
+    const farmStalkM = mat(0x7fb869);     // 麦秆
+    const farmLeafM = mat(0x6fae5c);      // 叶子
+    const farmGrainM = mat(0xe8c66a);     // 麦穗
+    const farmMeshes = new Map();         // 字段 id → { g, cropG, stage }
+    const bursts = [];                    // 粒子：泥土 / 种子 / 金色 / 闪光
+
+    // 一块田：一坨土 + 三条犁沟
+    function buildFieldMesh(f) {
+      const c = cells.get(f.x + "," + f.z); if (!c) return null;
+      const g = new THREE.Group();
+      g.position.set(c.x, c.h + bump(c.x, c.z), c.z);
+      g.rotation.y = f.rot || 0;
+      g.userData.farm = { id: f.id };     // 点到这块田时，界面上知道是哪一块
+      c.occ = f;                          // 占住这个格子：人走不上去，商店也别想放这儿
+      const S = FFIELD.SIZE || 1.15;
+      R(S, .15, S, farmFurrowM, 0, .015, 0, g, .04);                          // 翻松的深土
+      for (let i = -1; i <= 1; i++) R(S * .88, .08, .13, farmSoilM, 0, .085, i * S * .28, g, .03);   // 一垄一垄的土
+      scene.add(g); pickables.push(g);
+      return g;
+    }
+
+    // 一丛小麦：阶段 0 幼苗 / 1 长高 / 2 成熟
+    function wheatClump(stage) {
+      const g = new THREE.Group();
+      [[-.26, -.26], [.26, -.26], [-.26, .26], [.26, .26]].forEach(function (p) {
+        const h = stage === 0 ? .13 : stage === 1 ? .3 : .42;
+        const st = new THREE.Group(); st.position.set(p[0], .1, p[1]);
+        Cy(.006, .011, h, farmStalkM, 0, h / 2, 0, st, 6);
+        if (stage === 0) {
+          const l1 = Sp(.034, farmLeafM, .03, h * .75, 0, st); l1.scale.set(1, .42, .7); l1.rotation.z = .5;
+          const l2 = Sp(.034, farmLeafM, -.03, h * .75, 0, st); l2.scale.set(1, .42, .7); l2.rotation.z = -.5;
+        } else if (stage === 1) {
+          const l1 = Sp(.044, farmLeafM, .045, h * .5, 0, st); l1.scale.set(1, .34, .58); l1.rotation.z = .6;
+          const l2 = Sp(.044, farmLeafM, -.045, h * .68, 0, st); l2.scale.set(1, .34, .58); l2.rotation.z = -.6;
+        } else {
+          const ear = Sp(.03, farmGrainM, 0, h + .025, 0, st); ear.scale.set(.9, 2.6, .9);
+          const l1 = Sp(.04, farmLeafM, .042, h * .46, 0, st); l1.scale.set(1, .3, .55); l1.rotation.z = .55;
+        }
+        g.add(st);
+      });
+      return g;
+    }
+
+    // 按逻辑层的状态刷新画面（js/game/farm.js 改完状态就发 farm:change）
+    function syncFarm() {
+      if (!window.Farm) return;
+      const list = Farm.fields();
+      farmMeshes.forEach(function (m, id) {          // 没有了的田：从岛上拿掉
+        if (!list.some(function (f) { return f.id === id; })) {
+          scene.remove(m.g);
+          const i = pickables.indexOf(m.g); if (i >= 0) pickables.splice(i, 1);
+          farmMeshes.delete(id);
+        }
+      });
+      list.forEach(function (f) {
+        if (!f.built) return;                        // 还在挖：先不显示
+        let m = farmMeshes.get(f.id);
+        if (!m) {
+          const g = buildFieldMesh(f); if (!g) return;
+          m = { g: g, cropG: null, stage: -1 };
+          farmMeshes.set(f.id, m);
+          g.scale.setScalar(.01); grows.push({ g: g, t0: performance.now() });   // 冒出来
+        }
+        const want = (f.crop && f.crop.sown) ? f.crop.stage : -1;
+        if (want === m.stage) return;
+        m.stage = want;
+        if (m.cropG) { m.g.remove(m.cropG); m.cropG = null; }
+        if (want >= 0) {                             // 长出来了
+          m.cropG = wheatClump(want);
+          m.g.add(m.cropG);
+          m.cropG.scale.setScalar(.01);
+          grows.push({ g: m.cropG, t0: performance.now() });
+        }
+      });
+    }
+
+    /* ---------- 粒子 ---------- */
+    function burstAt(x, z, kind, n) {
+      const c = cells.get(x + "," + z);
+      const gy = (c ? c.h : 0) + bump(c ? c.x : x, c ? c.z : z);
+      const spec = {
+        dirt: { m: mat(0x6b4f36), size: .035, up: 1.5, spr: .55, life: 850 },
+        seeds: { m: mat(0xe8c66a), size: .022, up: 1.0, spr: .4, life: 950 },
+        gold: { m: mat(0xf2c14e), size: .03, up: 2.0, spr: .7, life: 1150 }
+      }[kind];
+      if (!spec) return;
+      for (let i = 0; i < n; i++) {
+        const s = new THREE.Mesh(sphereG(spec.size), spec.m);
+        const a = Math.random() * Math.PI * 2, r = Math.random() * spec.spr;
+        s.position.set(x + Math.cos(a) * r, gy + .1, z + Math.sin(a) * r);
+        s.scale.setScalar(.01); scene.add(s);
+        bursts.push({
+          kind: kind, o: s, t0: performance.now(), life: spec.life,
+          vx: Math.cos(a) * (.5 + Math.random() * .7), vz: Math.sin(a) * (.5 + Math.random() * .7),
+          vy: spec.up * (.6 + Math.random() * .7), gy: gy + .02
+        });
+      }
+    }
+    // 闪光：作物换阶段的时候放一下
+    function flashAt(x, z, color) {
+      const c = cells.get(x + "," + z);
+      const gy = (c ? c.h : 0) + bump(c ? c.x : x, c ? c.z : z);
+      const m = new THREE.MeshBasicMaterial({ color: color, transparent: true, opacity: .85, depthWrite: false });
+      const s = new THREE.Mesh(sphereG(.5), m);
+      s.position.set(x, gy + .3, z); s.scale.setScalar(.05);
+      s.raycast = () => {};
+      scene.add(s);
+      bursts.push({ kind: "flash", o: s, m: m, t0: performance.now(), life: 620, r0: .05, r1: 1.1 });
+    }
+    function stepBursts(now, dt) {
+      for (let i = bursts.length - 1; i >= 0; i--) {
+        const b = bursts[i], k = (now - b.t0) / b.life;
+        if (k >= 1) { scene.remove(b.o); if (b.m) b.m.dispose(); bursts.splice(i, 1); continue; }
+        if (b.kind === "flash") {
+          b.o.scale.setScalar(b.r0 + (b.r1 - b.r0) * k);
+          b.m.opacity = .85 * (1 - k) * (1 - k);
+        } else {
+          b.vy -= 5.2 * dt;
+          b.o.position.x += b.vx * dt; b.o.position.z += b.vz * dt; b.o.position.y += b.vy * dt;
+          if (b.o.position.y < b.gy) { b.o.position.y = b.gy; b.vy *= -.32; b.vx *= .55; b.vz *= .55; }
+          b.o.scale.setScalar(Math.max(.01, k < .65 ? 1 : 1 - (k - .65) / .35));
+        }
+      }
+    }
+    document.addEventListener("farm:change", function () { syncFarm(); if (page === "farm") refresh(); });
+    document.addEventListener("farm:stage", function (e) {
+      const d = e.detail || {};
+      flashAt(d.x, d.z, d.stage === 2 ? 0xf2c14e : 0x9be38a);
+      if (window.Sound) Sound.play("grow");
+    });
+    syncFarm();   // 一进来就把存档里的田和苗画出来（不然刷新后田就没了）
+
     /* ================= 2D 插画立牌：小人和黑猫（始终面向镜头） ================= */
     // 图从 js/scene/characters.js 来（代码画的临时版本，或者你自己画的 PNG）
     const texOf = new Map();
@@ -1038,7 +1176,7 @@ var Island = (function () {
       if (n && n.y < .5) return null;
       return cellAt(p.x, p.z) || null;
     }
-    function owner(o) { while (o) { if (o.userData.obj || o.userData.who || o.userData.what) return o; o = o.parent; } return null; }
+    function owner(o) { while (o) { if (o.userData.obj || o.userData.who || o.userData.what || o.userData.farm) return o; o = o.parent; } return null; }
 
     const ptrs = new Map(); let downAt = null, dragging = false, panning = false, pinch0 = 0, dist0 = 30, mid0 = null;
     const mid = () => { const [p, q] = [...ptrs.values()]; return { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2, d: Math.hypot(p.x - q.x, p.y - q.y) }; };
@@ -1118,6 +1256,12 @@ var Island = (function () {
       if (deskApi && deskApi.on) return; // 在书桌前专注时：点地面不让小人走开（镜头照样能转）
       if (placing) {
         const c = groundCell(); if (!c) return;
+        if (placing.farm) { // 开田：选好位置了，交给外面问要不要花金币
+          if (!canPlace(c)) { say(V(c.x, c.h + .4, c.z), T("i3.cantPlace")); return; }
+          stopPlacing();
+          document.dispatchEvent(new CustomEvent("farm:site", { detail: { x: c.x, z: c.z } }));
+          return;
+        }
         if (!canPlace(c)) { say(V(c.x, c.h + .4, c.z), T("i3.cantPlace")); return; }
         if (Store.coins() < placing.price) { stopPlacing(); return; }
         const saved = { type: placing.id, x: c.x, z: c.z, rot: Math.round(theta / (Math.PI / 2)) * Math.PI / 2, date: Store.dayKey() };
@@ -1131,6 +1275,10 @@ var Island = (function () {
       }
       const hs = ray.intersectObjects(pickables, true); if (!hs.length) return;
       const ow = owner(hs[0].object); if (!ow) return;
+      if (ow.userData.farm) { // 点到一块田：播种 / 看进度 / 收割，都交给界面处理
+        document.dispatchEvent(new CustomEvent("farm:field", { detail: { id: ow.userData.farm.id } }));
+        return;
+      }
       const lines = T("i3.lines"), what = ow.userData.what;
       if (ow.userData.who === "me") {
         const r = Math.random();
@@ -1212,6 +1360,95 @@ var Island = (function () {
         pops.push({ v, el, t0: performance.now() });
       }, delay);
     }
+
+    /* ---------- 农田：让人过去干活 ---------- */
+    // kind: dig 挖地 / sow 播种 / cut 收割。走到田边 → 做动作 → 撒粒子 → 回调
+    function farmWork(x, z, kind, done) {
+      const c = cells.get(x + "," + z);
+      const prevOcc = c ? c.occ : null;
+      if (c) c.occ = { type: "field", tmp: true };   // 先把格子占住：小人别站到田上去
+      flyTo([x, .2, z], 9, .42);                     // 镜头拉近一点，看清楚在干嘛
+      goTo(x, z, true);
+      let finished = false;
+      const finish = () => {
+        if (finished) return; finished = true;
+        if (c && c.occ && c.occ.tmp) c.occ = prevOcc;   // 还回去（田正式长出来时会再占住）
+        if (done) done();
+      };
+      me.onArrive = () => {
+        if (c) me.g.rotation.y = Math.atan2(c.x - me.x, c.z - me.z);
+        const pose = kind === "dig" ? "dig" : kind === "sow" ? "sow" : "cut";
+        act(me, pose, kind === "cut" ? 2200 : 2400, finish);
+        setTimeout(function () {
+          if (kind === "dig") burstAt(x, z, "dirt", 18);
+          else if (kind === "sow") burstAt(x, z, "seeds", 14);
+          else burstAt(x, z, "gold", 22);
+        }, 650);
+      };
+      setTimeout(finish, 14000);   // 走不到也别把流程卡死
+    }
+    // 田块上方的飘字
+    function farmPop(x, z, big, small) {
+      const c = cells.get(x + "," + z);
+      const gy = (c ? c.h : 0) + bump(c ? c.x : x, c ? c.z : z);
+      plusText(V(c ? c.x : x, gy + 1.1, c ? c.z : z), big, small);
+    }
+    // 选一块空地来开田（沿用商店那种高亮 + 提示条）
+    function farmPickSite() {
+      placing = { farm: true };
+      cv.classList.add("is-place");
+      document.dispatchEvent(new CustomEvent("sheet:collapse")); // 竖屏：把抽屉收起来，才看得到要放的地方
+      $("i3-ptext").textContent = T("farm.pickHint");
+      $("i3-placing").hidden = false;
+    }
+    // 田园场景（陪伴模式里的第二个场景）：镜头留在岛上，人站在田边，计时照跑
+    farmSceneApi = {
+      on: false,
+      enter() {
+        if (this.on) return; this.on = true;
+        const list = window.Farm ? Farm.fields().filter(function (f) { return f.built; }) : [];
+        const f = list[0] || null;
+        const tx = f ? f.x : -6, tz = f ? f.z : 2;
+        flyTo([tx, .2, tz], 11, .42);
+        // 站到田的背面（远离镜头那一侧），别挡住田 —— 不然点田会点小人
+        const far = { x: tx - (Math.sin(theta) >= 0 ? 1 : -1), z: tz - (Math.cos(theta) >= 0 ? 1 : -1) };
+        const fc = cells.get(far.x + "," + far.z);
+        if (fc && walkable(fc) && findPath(me.x, me.z, fc.x, fc.z)) {
+          goTo(far.x, far.z);
+          me.onArrive = () => { me.g.rotation.y = Math.atan2(tx - me.x, tz - me.z); act(me, "stand"); };
+        } else {
+          goTo(tx, tz, true);
+          me.onArrive = () => { me.g.rotation.y = Math.atan2(tx - me.x, tz - me.z); act(me, "stand"); };
+        }
+        say(V(tx, 1.4, tz), T("farm.sceneHello"));
+      },
+      leave() { if (!this.on) return; this.on = false; me.sitAt = null; act(me, "stand"); },
+      pose(state) { if (!this.on) return; act(me, state === "game" ? "game" : state === "sit" ? "sit" : "stand"); },
+      progress(k) { /* 作物进度由 Farm 驱动，这里不用 */ },
+      startReward() { act(me, "wave", 1800); feel("happy", 1800); },
+      showPot() { },
+      cheer() { act(me, "happy", 2600); feel("happy", 2600); }
+    };
+    farmApi = {
+      sync: syncFarm,
+      work: farmWork,
+      pop: farmPop,
+      pickSite: farmPickSite,
+      stopPick: stopPlacing,
+      burst: burstAt,
+      // 世界坐标 → 屏幕坐标（田块上方的进度条用）
+      project: function (x, y, z) {
+        const v = new THREE.Vector3(x, y, z).project(cam);
+        return { x: (v.x + 1) / 2 * VW, y: (1 - v.y) / 2 * VH, ok: v.z <= 1 && Math.abs(v.x) <= 1.08 && Math.abs(v.y) <= 1.08 };
+      },
+      // 一块田在岛上的位置（界面上放进度条用）
+      spot: function (id) {
+        const f = window.Farm ? Farm.fieldById(id) : null;
+        if (!f) return null;
+        const c = cells.get(f.x + "," + f.z);
+        return { x: c ? c.x : f.x, y: (c ? c.h : 0) + bump(c ? c.x : f.x, c ? c.z : f.z), z: c ? c.z : f.z };
+      }
+    };
     function say(v, text) { bubbleAt = v; bubble.textContent = text; bubble.classList.add("is-on"); bubbleT = performance.now() + 2800; }
     function bounce(o) { bounces.push({ o, t0: performance.now(), s: o.scale.clone() }); }
 
@@ -1250,6 +1487,8 @@ var Island = (function () {
         $("i3-shop").querySelectorAll("[data-buy]").forEach(x => x.onclick = () => startPlacing(SHOP.find(s => s.id === x.dataset.buy)));
       } else if (page === "month") {
         History.renderMonth($("i3-month")); // 本月：用历史数据（js/ui/history.js）
+      } else if (page === "farm") {
+        if (window.FarmUI) FarmUI.render($("i3-farm")); // 农场：田、作物、库存（js/game/farm-ui.js）
       } else if (page === "history") {
         History.renderCalendar($("i3-history")); // 历史：月历 + 某一天的完整清单
       }
@@ -1531,6 +1770,7 @@ var Island = (function () {
       const tint = 1 - lampOn * .22; // 立牌不受灯光影响，晚上整体稍微暗一点
       cat.card.rotation.y = Math.atan2(cam.position.x - cat.g.position.x, cam.position.z - cat.g.position.z); cat.m.color.setScalar(tint);
       for (let i = grows.length - 1; i >= 0; i--) { const g = grows[i], k = Math.min(1, (now - g.t0) / 900), e = 1 + 2.7 * Math.pow(k - 1, 3) + 1.7 * Math.pow(k - 1, 2); g.g.scale.setScalar(Math.max(.01, e)); if (k >= 1) { g.g.scale.setScalar(1); grows.splice(i, 1); } }
+      stepBursts(now, dt);
       for (let i = bounces.length - 1; i >= 0; i--) { const b = bounces[i], k = (now - b.t0) / 350; if (k >= 1) { b.o.scale.copy(b.s); bounces.splice(i, 1); } else { const q = 1 + Math.sin(k * Math.PI) * .07; b.o.scale.set(b.s.x / q, b.s.y * q, b.s.z / q); } }
       stepLabels();
       for (let i = pops.length - 1; i >= 0; i--) {
@@ -1649,8 +1889,9 @@ var Island = (function () {
   }
 
   let camInfo = () => null;
-  let deskApi = null, labelApi = null, sproutApi = null;
+  let deskApi = null, labelApi = null, sproutApi = null, farmApi = null, farmSceneApi = null;
   return { init: init, camInfo: () => camInfo(), desk: () => deskApi,
            sprout: seed => sproutApi && sproutApi(seed),
+           farm: () => farmApi, farmScene: () => farmSceneApi,
            setLabels: l => labelApi && labelApi.set(l), relayout: () => labelApi && labelApi.relayout() };
 })();

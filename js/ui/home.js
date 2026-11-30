@@ -61,6 +61,7 @@ var Home = (function () {
     $("st-today").textContent = Store.winsOf().length;
     $("st-total").textContent = Store.allWins().length;
     $("st-coins").textContent = Store.coins();
+    var w = $("st-wheat"); if (w) w.textContent = window.Farm ? Farm.wheat() : 0;   // 经营玩法：库存里的小麦
   }
 
   // 按时间、今天最近的一件 Win、电量打招呼
@@ -121,6 +122,9 @@ var Home = (function () {
   }
 
   function refreshAll() { renderStatus(); renderCard(); renderWins(); refreshLabels(); }
+
+  // 农场动了（金币花出去、库存变了）→ 顶部状态条跟着更新
+  document.addEventListener("farm:change", function () { renderStatus(); refreshLabels(); });
 
   /* ---------------- 竖屏：小助手卡片和导航放进底部抽屉的收起栏 ---------------- */
   function place() {

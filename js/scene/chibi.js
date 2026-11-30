@@ -479,6 +479,21 @@ var Chibi = (function () {
       } else if (state === "work") { // 浇水：右手往前提着水壶，壶嘴一下一下往下倾
         reach(0, -.85, .22, -.25, 0); can.visible = true; can.rotation.x = .25 + Math.sin(t * 4) * .3;
         headPivot.rotation.x = .22; legs[0].rotation.x = -.08;
+      } else if (state === "dig") { // 挖地：弯腰、两只手一起往下戳
+        rig.rotation.x = .42;
+        reach(0, -1.05, .16, -.8, 0); reach(1, -1.05, .16, -.8, 0);
+        headPivot.rotation.x = .34; legs[0].rotation.x = .22; legs[1].rotation.x = -.12;
+        rig.position.y = Math.abs(Math.sin(t * 6)) * .015;
+      } else if (state === "sow") { // 播种：弯腰、右手往边上撒
+        rig.rotation.x = .3;
+        reach(0, -.9, .18, -.45, 0);
+        reach(1, -1.15, .3, -.2 + Math.sin(t * 5) * .18, 0);
+        headPivot.rotation.x = .26; legs[0].rotation.x = .12;
+      } else if (state === "cut") { // 收割：弯腰、右手横着挥
+        rig.rotation.x = .28;
+        reach(0, -.85, .18, -.4, 0);
+        reach(1, -1.2, .22 + Math.sin(t * 8) * .32, -.25, 0);
+        headPivot.rotation.x = .22; legs[0].rotation.x = .1;
       } else if (state === "type") { // 坐在书桌前打字：双手往前放在键盘上，轮流敲
         sitLegs(-1.45); rig.rotation.x = .06;
         reach(0, -1.05, .2, -.45 + Math.sin(t * 16) * .1, 0); reach(1, -1.05, .2, -.45 + Math.sin(t * 16 + 2) * .1, 0);
@@ -520,6 +535,6 @@ var Chibi = (function () {
     return { root: root, rig: rig, head: head, body: body, arms: arms, legs: legs, hair: hair, locks: locks, glasses: glasses, setExpression: setExpression, update: update };
   }
 
-  var POSES = ["stand", "walk", "wave", "sit", "work", "type", "sleep", "game", "fish"];
+  var POSES = ["stand", "walk", "wave", "sit", "work", "type", "sleep", "game", "fish", "dig", "sow", "cut"];
   return { create: create, drawFace: drawFace, EXPRESSIONS: EXPRESSIONS, POSES: POSES, setBrightness: function (v) { BRIGHT.value = v; } };
 })();
