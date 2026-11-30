@@ -474,7 +474,7 @@ var I18n = (function () {
       "footnote": "数据只保存在这台电脑的浏览器里",
 
       "st.title": "风格试验 · 美式小镇",
-      "st.sub": "风格化写实 PBR · 只做一小块场景看效果",
+      "st.sub": "风格化写实 PBR · 整座小岛的风格试验",
       "st.lang": "EN",
       "st.langAria": "切换语言",
       "st.light": "光照",
@@ -952,7 +952,7 @@ var I18n = (function () {
       "footnote": "Your data stays in this computer's browser",
 
       "st.title": "Style test · American small town",
-      "st.sub": "Stylized-realistic PBR · one small corner of the island",
+      "st.sub": "Stylized-realistic PBR · the whole island, style test",
       "st.lang": "中文",
       "st.langAria": "Switch language",
       "st.light": "Light",
