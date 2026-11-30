@@ -111,23 +111,45 @@ def stage_cut(p):
         log("!! 没点中田"); b.close(); return
     log("弹窗:", pg.evaluate("() => document.getElementById('farm-modal-t').textContent"))
     pg.click("#farm-modal-yes", force=True)
-    # 等「+1 小麦」飘字出现
-    pg.wait_for_function("() => document.querySelectorAll('.i3-plus').length > 0", timeout=60000)
-    log("飘字内容:", repr(pg.evaluate("() => document.querySelector('.i3-plus').innerText")))
-    # 立刻放慢时间：飘字能多活十几秒，截图来得及
-    slow_mo(pg, 10)
+    # 飘字只活 1.5 秒，来回调用会赶不上 —— 所以整个「等飘字 → 撒金色粒子 → 冻住画面」在页面里一次做完
+    # 说明：无头浏览器软件渲染一帧要 ~1 秒，飘字常常还没被摆好位置就过期了。
+    #      下面两个补丁只在这个测试页面里生效（不碰产品代码）：让飘字不被删掉、保持不透明。
+    info = pg.evaluate("""() => new Promise(res => {
+      const st = document.createElement('style');
+      st.textContent = '.i3-plus{opacity:1 !important}';
+      document.head.appendChild(st);
+      const origRemove = Element.prototype.remove;
+      Element.prototype.remove = function () {
+        if (this.classList && this.classList.contains('i3-plus')) return;
+        return origRemove.call(this);
+      };
+      const t0 = Date.now();
+      const wait = () => {
+        const e = document.querySelector('.i3-plus');
+        if (e && e.style.left) {                 // 已经摆好位置了
+          Island.farm().burst(3, 0, 'gold', 24);  // 撒一把金色粒子
+          // 关键：冻画面必须和撒粒子在同一个任务里做。
+          // 下一帧（已经排好了）会把粒子放大到正常大小并画出来，之后循环就停住 —— 粒子留在了画面上。
+          // 要是拖到 rAF 回调里再冻，会多跑一帧把粒子清掉（空档浏览器一帧 2.2 秒，粒子只活 1.15 秒）。
+          window.requestAnimationFrame = () => 0;
+          const r = e.getBoundingClientRect();
+          res({ x: r.left + r.width / 2, y: r.top + r.height / 2, text: e.innerText, cam: Island.camInfo() });
+          return;
+        }
+        if (Date.now() - t0 > 60000) { res(null); return; }
+        setTimeout(wait, 10);
+      };
+      wait();
+    })""")
+    log("飘字", info)
     dump_state(pg, "收割后:")
-    # 撒一把金色粒子（慢慢飘起来）
-    pg.evaluate("() => { Island.farm().burst(3, 0, 'gold', 24); }")
-    pg.wait_for_timeout(700)
-    bb = pg.evaluate("""() => { const e=document.querySelector('.i3-plus'); if(!e) return null;
-        const r=e.getBoundingClientRect();
-        return {x:r.left+r.width/2, y:r.top+r.height/2, t:e.innerText}; }""")
-    log("飘字位置", bb)
     pt = field_point(pg, 0.45)
-    cx = bb["x"] if bb else pt["x"]
-    cy = (bb["y"] if bb else pt["y"] - 60)
+    cx = info["x"] if info else pt["x"]
+    cy = (info["y"] - 30) if info else (pt["y"] - 60)
     shot_around(pg, "fx-gold", cx, cy, 360, 320)
+    # 再来一张整页的，看清镜头到底在哪
+    pg.screenshot(path=f"{SHOTS}/fx-gold-full.png", timeout=180000)
+    log("截图 fx-gold-full")
     b.close()
 
 if __name__ == "__main__":
