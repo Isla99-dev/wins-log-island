@@ -54,9 +54,10 @@ var StyleTest = (function () {
    * 蓝色屋顶只留给我的小木屋，它是主角。
    */
   var PAL = {
-    roofClay: 0xb8735c,      // 陶土红
-    roofBrown: 0x8a6450,     // 暖棕
-    roofDeep: 0x6f4f3e,      // 灰绿
+    // 屋顶底色：按“午后渲染色落在 #8a6450 附近”倒推的（阳光偏暖，渲染色比底色更红更亮）
+    roofClay: 0x827363,      // 陶土红
+    roofBrown: 0x6b4f4c,    // 暖棕
+    roofDeep: 0x57403c,     // 灰绿棕
     roofMine: 0x4f6e98,      // 我的小木屋：唯一的蓝
     barnWall: 0x9e4a3c,
     barnRoof: 0x5a5a60,
@@ -648,7 +649,7 @@ var StyleTest = (function () {
     tex.wrapS = tex.wrapT = T.ClampToEdgeWrapping;
     var m = new T.Mesh(new T.PlaneGeometry(r * 2, r * 2), new T.MeshBasicMaterial({
       map: tex, transparent: true, opacity: .2, depthWrite: false,
-      blending: T.AdditiveBlending, color: new T.Color(color || 0xffb968)
+      blending: T.AdditiveBlending, color: new T.Color(color || 0xfff1d8)
     }));
     m.material.userData.baseOpacity = .2;
     glows.push(m.material);
@@ -1902,7 +1903,7 @@ var StyleTest = (function () {
   function buildFactories() {
     var g = new T.Group(); scene.add(g);
     var F = [
-      { name: '饲料厂', wall: MT.wallBeige, roof: MT.roofDeep, prod: 0xc79a3c, shape: 'box' },
+      { name: '饲料厂', wall: MT.wallBeige, roof: MT.roofDeep, prod: 0xb8735c, shape: 'box' },
       { name: '面包厂', wall: MT.wallCream, roof: MT.roofClay, prod: 0xd8a86a, shape: 'bread' },
       { name: '乳品厂', wall: MT.wallBlue, roof: MT.roofBrown, prod: 0xe4ecf0, shape: 'can' },
       { name: '纺织厂', wall: MT.wallBrick, roof: MT.roofDeep, prod: 0xd28a95, shape: 'roll' }
@@ -2111,12 +2112,12 @@ var StyleTest = (function () {
       // 我的人物：原样使用，不改造型（房子整体放大 1.4，人也同比放大，比例不变）
       // 站在小木屋门前，别被屋顶挡住
       person = Chibi.create({ glasses: true });
-      person.root.scale.setScalar(2.3);
+      person.root.scale.setScalar(2.99);      // 比原来放大 1.3 倍
       person.root.position.set(-13.6, 0, 20.6);
       person.root.rotation.y = 1.1;
       scene.add(person.root);
       contactShadow(scene, -13.6, 20.6, 1.4, { opacity: .5 });
-      footGlow(scene, -13.6, 20.6, 1.35, 0xffbe78);
+      footGlow(scene, -13.6, 20.6, 1.35, 0xfff1d8);   // 脚下圆环：奶油白（原来偏橙）
       // 岛民：同样的画风（同一套 chibi），衣服换成低饱和色板
       var routes = [
         [[0, 22], [0, 11], [-22, 11], [-22, -30], [-22, 11], [0, 11], [0, 22]],
@@ -2125,7 +2126,7 @@ var StyleTest = (function () {
       ];
       for (var i = 0; i < 3; i++) {
         var av = Chibi.create({ glasses: true, palette: VILLAGER_PAL[i] });
-        av.root.scale.setScalar(2.15);
+        av.root.scale.setScalar(2.8);           // 岛民也跟着放大 1.3 倍，比例一致
         scene.add(av.root);
         var r = routes[i];
         var v = { av: av, route: r, idx: 0, t: 0, sp: .62 + i * .06 };
@@ -2497,7 +2498,7 @@ var StyleTest = (function () {
     MT.soil = stdMat(null, { map: mkTex(texSoil(), 3, 3), rough: .95 });
     MT.flower = stdMat(0xd28a95, { rough: .85 });
     MT.flower2 = stdMat(0xd8c9a6, { rough: .85 });
-    MT.flowerPetal = [stdMat(0xc9a45e, { rough: .85, emissive: 0x7a5a28, ei: .4 }), stdMat(0xc7a0a6, { rough: .85, emissive: 0x6e4a50, ei: .4 }), stdMat(0xb9ab7f, { rough: .85, emissive: 0x5f5734, ei: .4 })];
+    MT.flowerPetal = [stdMat(0xd6cf9e, { rough: .85, emissive: 0x7a5a28, ei: .4 }), stdMat(0xc7a0a6, { rough: .85, emissive: 0x6e4a50, ei: .4 }), stdMat(0xb9ab7f, { rough: .85, emissive: 0x5f5734, ei: .4 })];
     MT.leaf = stdMat(PAL.leaf, { rough: .9 });
     MT.leafRound = stdMat(null, { map: mkTex(texLeaf(PAL.leaf, PAL.leafDark, PAL.leafLight), 2, 2), rough: .93 });
     MT.leafPine = stdMat(null, { map: mkTex(texLeaf(PAL.pine, '#2f4529', '#597348'), 2, 2), rough: .95 });
