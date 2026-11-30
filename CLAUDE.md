@@ -76,6 +76,13 @@ Wins Log 小岛
   - `worker/`：Cloudflare Worker 后端（`POST /chat`），模型调用封装在 `worker/src/providers/`（先写了 DeepSeek），key 只从 Worker 环境变量读（`wrangler secret put DEEPSEEK_API_KEY`），部署步骤见 `worker/README.md`。提示词在 `worker/src/prompt.js`（用户提供，改动后要用户自己 `npx wrangler deploy`）。网页请求带当地时间 `time`（晚上回顾用）；电量为空时不写进给模型的话。
   - 回复 JSON：`{ wins:[{text,note}], next_step, smaller_step, steps:[{text,size:🌱|🌿|🌳}], reply, safety }`；`wins` 里和「最近 7 天记录」重复的条目会被后端和网页都去掉（用户这次又说了同一件事才保留），免得旧事被当成今天的再记一遍；有 `steps` 时显示步骤卡片（第一步高亮、「?」说明大小），设置里「只看下一步」（`winslog-next-only`）只露出第一步，网页用 `js/ai/schema.js` 校验，格式不对用兜底回复；`safety:true` 时前端停止游戏化回应、只显示求助信息。
   - `js/ai/ai-mode.js`：练习模式（规则回复）⇄ AI 模式的开关，**默认 AI 模式**，手动选择存在 `winslog-ai-mode2`。AI 出错 / 超时 / 格式不对时这一句改用练习模式回答、10 分钟后自动再试；按 IP 限流时 1 分钟；全站额度用完（`winslog-ai-tired`）当天都用练习模式。都不弹窗，只在回复下面加一句轻提示（`msg.note`）；点模式标签可以马上再试 AI。`ai-mode.js` 里的 `ENDPOINT` 已填 Worker 地址 `https://wins-log-ai.yuqinghuangedu.workers.dev/chat`（只是地址，没有 key）；留空则退回 `js/ai/mock-api.js` 的写死示例。
+- **第 1 期 1d · 意图分流（intent）**：
+  - AI 回复的 JSON 多一个 `intent` 字段，只有两个值：`"todo"`（用户明确说了一件今天要做的事）和 `"mine"`（其他：迷茫、倾诉、说自己做了什么）；**判断不了按 `"mine"`**。提示词和 6 条判断例子在 `worker/src/prompt.js`，后端和网页各有一份校验（`worker/src/schema.js` / `js/ai/schema.js`，两份是同一份约定）。
+  - `intent:"todo"`：网页**直接**把这件事加进今日清单（`Tasks.addOne`）、在小岛上播一个「种下」的小苗（`Island.sprout`）；AI 的 reply 只留一句不超过 20 字的鼓励，不拆步骤、不给 next_step；回复下面放两个小按钮：「拆小一点」（点了才让 AI 拆成小步骤，作为**子项**挂在那件事下面）和「聊聊今天」（切回挖掘 Wins）。
+  - `intent:"mine"`：照常挖 Wins，挖出的可以一键存进今日成就；如果助手在话里提到想做的一件事，reply 最后问一句「要把 XX 放进清单吗？」，下面给一个「放进清单」按钮（XX 用直角引号包起来，网页从回复里摘出来）。
+  - **分流逻辑单独放在 `js/ai/intent.js`**，不跟 3D 画面混在一起：`onReply()` 决定这一句要不要做事、给哪些小按钮；`act()` 处理点了按钮之后的事（「拆小一点」走 `wins:ask` 通道，`pendingSplit` 记住要拆哪件事，AI 回了步骤自动收成子项）。
+  - 子项：`Store.addTask(text, parentId)` 记上级，`js/ui/tasks.js` 渲染时把子项缩进排在父任务下面（`.sub-tasks`）。父任务做完不影响子项。
+  - 改了 `worker/src/prompt.js` 或 `worker/src/schema.js` 之后，要**用户自己** `npx wrangler deploy` 才生效。
 - **第 1 期 1c**：
   - 防刷：Worker 里按 IP 每分钟 5 次 / 每天 50 次、全站每天 300 次（`worker/wrangler.toml` 的 `[vars]`），计数在 Durable Object `Limiter`（`worker/src/limit.js`）。
   - 记忆：`js/ai/memory.js` 每天第一次对话结束后（AI 回复后 3 分钟没新消息 / 切到后台）调 Worker `/summary` 更新 200 字以内的用户摘要（`meta.userSummary`），不记健康信息；设置里「小助手记得的事」可查看、清空。

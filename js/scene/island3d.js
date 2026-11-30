@@ -847,6 +847,24 @@ var Island = (function () {
     Store.allWins().forEach(t => plantTree(t, false));
     Store.save();
 
+    // 小助手把一件事放进今日清单时，在岛上冒一棵小苗（短短几秒，不存档、不占格子）
+    function sproutSeed(seed) {
+      const c = freeCell(String(seed || Date.now()), ["yard", "meadow", "orchard"]);
+      if (!c) return null;
+      const g = new THREE.Group();
+      g.position.set(c.x, c.h + bump(c.x, c.z), c.z);
+      g.rotation.y = (hash(String(seed)) % 628) / 100;
+      scene.add(g);
+      Cy(.007, .007, .1, mat(0x5f9a4c), 0, .05, 0, g, 6);
+      const l1 = Sp(.032, mat(0x82c06c), .028, .105, 0, g); l1.scale.set(1, .45, .7); l1.rotation.z = .5;
+      const l2 = Sp(.032, mat(0x82c06c), -.028, .105, 0, g); l2.scale.set(1, .45, .7); l2.rotation.z = -.5;
+      g.scale.setScalar(.01);
+      grows.push({ g, t0: performance.now() });
+      setTimeout(() => { scene.remove(g); }, 5200); // 冒完就收走
+      return g;
+    }
+    sproutApi = sproutSeed;
+
     /* ================= 2D 插画立牌：小人和黑猫（始终面向镜头） ================= */
     // 图从 js/scene/characters.js 来（代码画的临时版本，或者你自己画的 PNG）
     const texOf = new Map();
@@ -1631,7 +1649,8 @@ var Island = (function () {
   }
 
   let camInfo = () => null;
-  let deskApi = null, labelApi = null;
+  let deskApi = null, labelApi = null, sproutApi = null;
   return { init: init, camInfo: () => camInfo(), desk: () => deskApi,
+           sprout: seed => sproutApi && sproutApi(seed),
            setLabels: l => labelApi && labelApi.set(l), relayout: () => labelApi && labelApi.relayout() };
 })();

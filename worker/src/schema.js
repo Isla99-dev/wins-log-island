@@ -2,6 +2,7 @@
 // 返回整理好的对象；格式不对返回 null。
 const MAX_REPLY = 600, MAX_TEXT = 80, MAX_NOTE = 80, MAX_WINS = 8, MAX_STEPS = 6;
 const SIZES = ["🌱", "🌿", "🌳"];
+const MAX_TODO_REPLY = 24; // intent=todo 时 reply 只该是一句短鼓励（提示词写的是 20 字，这里留点余量）
 
 function str(v, max) {
   if (typeof v !== "string") return "";
@@ -9,11 +10,24 @@ function str(v, max) {
   return v.length > max ? v.slice(0, max) : v;
 }
 
+// intent：用户明确说要做某件事 → "todo"；其他（迷茫、倾诉、说自己做了什么）→ "mine"。
+// 判断不了按 "mine" 处理。
+export function intentOf(v) { return v === "todo" ? "todo" : "mine"; }
+
+// intent=todo 的 reply 只留一句短鼓励：太长就在第一个停顿处切开，别切在半句上
+function shortReply(reply) {
+  if (!reply || reply.length <= MAX_TODO_REPLY) return reply || "";
+  const cut = reply.slice(0, MAX_TODO_REPLY + 4);
+  const m = cut.match(/^[\s\S]*?[。！？!?，,、]/);
+  return (m ? m[0] : cut.slice(0, MAX_TODO_REPLY)).replace(/[，,、]$/, "").trim();
+}
+
 export function validateReply(obj) {
   if (!obj || typeof obj !== "object" || Array.isArray(obj)) return null;
   const reply = str(obj.reply, MAX_REPLY);
   const safety = obj.safety === true;
   if (!reply && !safety) return null;
+  const intent = intentOf(obj.intent);
   const wins = [];
   if (Array.isArray(obj.wins)) {
     for (const w of obj.wins) {
@@ -30,7 +44,11 @@ export function validateReply(obj) {
       if (text) steps.push({ text, size: st && SIZES.includes(st.size) ? st.size : "🌿" });
     }
   }
-  if (safety) return { wins: [], next_step: null, smaller_step: null, steps: [], reply: "", safety: true };
+  if (safety) return { wins: [], next_step: null, smaller_step: null, steps: [], reply: "", safety: true, intent: "mine" };
+  // intent=todo：这件事由前端直接放进今日清单，所以这里不带清单、不带步骤、不给下一小步
+  if (intent === "todo") {
+    return { wins: [], steps: [], next_step: null, smaller_step: null, reply: shortReply(reply), safety: false, intent: "todo" };
+  }
   return {
     wins,
     steps,
@@ -38,6 +56,7 @@ export function validateReply(obj) {
     smaller_step: str(obj.smaller_step, MAX_TEXT) || null,
     reply,
     safety,
+    intent,
   };
 }
 
@@ -91,6 +110,7 @@ export function fallbackReply(lang) {
       ? "Something hiccupped on my side and I didn't catch that. Say it again, or just do the tiniest thing in front of you. I'm here."
       : "我这边好像卡了一下，没听清楚。你可以再说一次，或者先做眼前最小的一件事，我在这里。",
     safety: false,
+    intent: "mine",
     fallback: true,
   };
 }

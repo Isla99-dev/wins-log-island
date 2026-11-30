@@ -24,7 +24,24 @@ var Tasks = (function () {
   function renderTodos() {
     var todos = Store.todosOf();
     todoEl.innerHTML = "";
-    todos.forEach(function (t) { todoEl.appendChild(todoItem(t)); });
+    // 有上级的（小步骤 / 子项）挂到它下面，缩进排着
+    var has = {}, kids = {}, roots = [];
+    todos.forEach(function (t) { has[t.id] = true; });
+    todos.forEach(function (t) {
+      if (t.parentId && has[t.parentId]) { (kids[t.parentId] = kids[t.parentId] || []).push(t); }
+      else roots.push(t);
+    });
+    roots.forEach(function (t) {
+      var li = todoItem(t);
+      var sub = kids[t.id] || [];
+      if (sub.length) {
+        var ul = document.createElement("ul");
+        ul.className = "sub-tasks";
+        sub.forEach(function (c) { ul.appendChild(todoItem(c)); });
+        li.appendChild(ul);
+      }
+      todoEl.appendChild(li);
+    });
     $("todo-empty").hidden = todos.length > 0;
   }
 
@@ -197,6 +214,42 @@ var Tasks = (function () {
     return ids.length;
   }
 
+  // 只加一件，返回它的 id（小助手「种下」和「拆小一点」要知道 id）
+  function addOne(text) {
+    var id = Store.addTask(text).id;
+    renderTodos();
+    var li = todoEl.querySelector('li[data-id="' + id + '"]');
+    if (li) li.classList.add("is-new");
+    announce("add", id);
+    Sound.play("add");
+    return id;
+  }
+
+  // 给一件大任务加几个小步骤：父任务留在上面，小步骤缩进排在下面（子项）
+  function addSubItems(parentId, texts) {
+    if (!parentId || !texts || !texts.length) return addMany(texts);
+    var ids = texts.map(function (t) { return Store.addTask(t, parentId).id; });
+    renderTodos();
+    ids.forEach(function (id) {
+      var li = todoEl.querySelector('li[data-id="' + id + '"]');
+      if (li) li.classList.add("is-new");
+    });
+    ids.forEach(function (id) { announce("add", id); });
+    Sound.play("add");
+    return ids.length;
+  }
+
+  // 今天有没有已经加过的同一件事（意思一样就算）。没有就 null
+  function findByText(text) {
+    var n = norm(text);
+    if (!n) return null;
+    var hit = null;
+    Store.todosOf().forEach(function (t) {
+      if (!hit && norm(t.text) === n) hit = t;
+    });
+    return hit;
+  }
+
   // 比较两件事是不是同一件：忽略空格、标点、“了”，以及英文里常见的 the / my / a
   function norm(s) {
     return String(s).toLowerCase()
@@ -294,6 +347,9 @@ var Tasks = (function () {
   return {
     init: init,
     addMany: addMany,
+    addOne: addOne,
+    addSubItems: addSubItems,
+    findByText: findByText,
     recordDone: recordDone,
     takeBack: takeBack,
     replaceWith: replaceWith,

@@ -530,6 +530,27 @@ li:hover .mini-btn, .mini-btn:focus-visible { opacity: .75; }
 .quick-replies { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 3px 2px; }
 .quick-replies .chip { background: var(--butter); }
 
+/* 意图分流给的小按钮：拆小一点 / 聊聊今天 / 放进清单
+   v3：跟着 .msg--ai .msg-bubble 一样的半透明玻璃小药丸，不用旧的木板色 */
+.msg-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 3px 2px; }
+.msg-action {
+  border: var(--pill-border);
+  cursor: pointer;
+  font-size: 12px;
+  padding: 3px 11px 4px;
+  color: var(--text);
+  background: var(--pill-bg);
+  border-radius: var(--r-pill);
+  transition: transform .1s steps(1), background .2s;
+}
+.msg-action:hover { transform: translateY(-2px); background: var(--cream); }
+.msg-action.is-done { opacity: .65; cursor: default; transform: none; background: transparent; }
+
+/* 大任务下面的小步骤（子项）：缩进排着，字小一点 */
+.todo .sub-tasks { list-style: none; margin: 2px 0 0 20px; padding: 0; border-left: 2px solid var(--wood-light); }
+.todo .sub-tasks li { padding: 5px 4px; gap: 9px; }
+.todo .sub-tasks .text { font-size: 13px; color: var(--ink-soft); }
+
 .todo li.is-done .split { visibility: hidden; }
 .mini-btn.split { font-size: 15px; }
 .pixel-btn.is-listening { --frame: #8e3a33; background: #c4574d; animation: listening 1s steps(2) infinite; }  /* 正在听：红色 */

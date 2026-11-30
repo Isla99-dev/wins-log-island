@@ -112,8 +112,11 @@ var AIMode = (function () {
   function tiredToday() { try { return localStorage.getItem(TIRED_KEY) === Store.dayKey(); } catch (e) { return false; } }
 
   function toReply(r) {
-    if (r.safety) return { reply: "", safety: true, plan: null };
-    var out = { reply: r.reply, plan: null, safety: false, fallback: !!r.fallback };
+    if (r.safety) return { reply: "", safety: true, plan: null, intent: "mine" };
+    var out = { reply: r.reply, plan: null, safety: false, fallback: !!r.fallback, intent: r.intent || "mine" };
+    // intent=todo：用户明确说要做某件事。这件事由网页直接放进今日清单（js/ai/intent.js），
+    // 所以这里只带一句鼓励，不带清单、不带步骤、不带下一小步。
+    if (out.intent === "todo") return out;
     if (r.wins.length) out.plan = { mode: "done", items: r.wins.map(function (w) { return { text: w.text, note: w.note }; }) };
     // 拆了任务：显示步骤卡片（「换更小的」作用在第一步上）；没拆：显示「下一小步」卡片
     if (r.steps.length) out.steps = { items: r.steps, smaller: r.smaller_step };

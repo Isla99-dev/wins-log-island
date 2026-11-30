@@ -44,6 +44,24 @@ var Chat = (function () {
       });
       wrap.appendChild(qr);
     }
+    // 意图分流给的小按钮（拆小一点 / 聊聊今天 / 放进清单）
+    if (msg.actions && msg.actions.length) {
+      var ac = document.createElement("div");
+      ac.className = "msg-actions";
+      msg.actions.forEach(function (a) {
+        var b = document.createElement("button");
+        b.type = "button";
+        b.className = "msg-action";
+        b.textContent = a.label;
+        b.addEventListener("click", function () {
+          var r = AIIntent.act(a, msg, I18n.lang());
+          if (r) { b.textContent = r.label; b.disabled = true; b.classList.add("is-done"); }
+        });
+        ac.appendChild(b);
+      });
+      wrap.appendChild(ac);
+    }
+    if (msg.intent) wrap.dataset.intent = msg.intent; // 这一句走了哪条线（调试和截图核对用）
     log.appendChild(wrap);
     return wrap;
   }
@@ -342,6 +360,10 @@ var Chat = (function () {
         if (res.nextStep) msg.nextStep = { text: res.nextStep.text, smaller: res.nextStep.smaller || null, added: false };
         if (res.quickReplies && res.quickReplies.length) msg.quickReplies = res.quickReplies;
         if (res.flow) msg.flow = res.flow;
+        if (res.intent) msg.intent = res.intent; // AI 说的意图：todo / mine
+        // 意图分流（js/ai/intent.js）：intent=todo 直接把事情放进今日清单并给两个小按钮；
+        // intent=mine 照常挖 Wins，助手问「要不要放进清单」时给一个按钮。
+        if (typeof AIIntent !== "undefined") AIIntent.onReply(msg, text, I18n.lang());
         return msg;
       })
       .catch(function () {

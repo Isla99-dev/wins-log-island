@@ -188,8 +188,10 @@ var Store = (function () {
       return all.sort(function (a, b) { return a.doneAt - b.doneAt; });
     },
 
-    addTask: function (text) {
+    // 加一件今天要做的事。parentId 给了就挂在别的任务下面（小步骤 / 子项）
+    addTask: function (text, parentId) {
       var task = { id: newId(), text: String(text).slice(0, 200), createdAt: Date.now(), doneAt: null };
+      if (parentId) task.parentId = parentId;
       getDay().tasks.push(task);
       save();
       return task;
