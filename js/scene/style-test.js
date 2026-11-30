@@ -1382,14 +1382,17 @@ var StyleTest = (function () {
     PLOTS.forEach(function (p, i) {
       var kind = p.k, rot = p.s === 'N' ? Math.PI : 0;
       var wall = WALLS[i % WALLS.length], roof = ROOFS[i % ROOFS.length];
+      // 细节分层：离镜头远的房子不堆小零件（老虎窗、窗下花箱、百叶），
+      // 近的房子零件齐全 —— 这样一眼能看出前后层次，而不是整片复制粘贴
+      var dl = detailLevel(p.x, p.z);
       var o = {
         x: p.x, z: p.z, rot: rot + rr(-.05, .05),
         w: kind === 'cinema' ? 6.6 : 4.8, d: kind === 'cinema' ? 4.6 : 4.0,
         h: kind === 'cinema' ? 4.4 : 3.0 + (i % 3) * .55, rise: 1.3,
         wall: wall, roof: roof, door: DOORS[i % DOORS.length],
         porchW: kind === 'cinema' ? 3.4 : 2.6, rows: kind === 'cinema' ? [1.8, 3.8] : [1.6],
-        dormer: kind !== 'cinema' && i % 3 === 0, dormerX: rr(-1, 1),
-        windowBox: i % 2 === 0, shutters: i % 3 === 1, shutter: i % 2 ? MT.shutter : MT.shutterSage
+        dormer: kind !== 'cinema' && dl >= 1 && i % 3 === 0, dormerX: rr(-1, 1),
+        windowBox: dl >= 1 && i % 2 === 0, shutters: dl >= 2 && i % 3 === 1, shutter: i % 2 ? MT.shutter : MT.shutterSage
       };
       var b = house(o);
       n++;
@@ -1439,7 +1442,7 @@ var StyleTest = (function () {
           addMesh(b, new T.PlaneGeometry(1.1, 1.6), stdMat(null, { map: mkTex(texSign(['今晚开演'], '#f0e6d2', '#a8564a', 256, 320), 1, 1), rough: .85 }), px2, 1.7, 2.36);
         });
       }
-      buildHouseYard(p.x, p.z, kind === 'cinema' ? 9.8 : 7.4, i % 2 ? 'hedge' : 'picket', p.s, HS);
+      buildHouseYard(p.x, p.z, kind === 'cinema' ? 9.8 : 7.4, i % 2 ? 'hedge' : 'picket', p.s, HS, i, detailLevel(p.x, p.z));
     });
     // 留空的那一格做成小绿地：树、长椅、路灯，别再堆零碎物件
     [[-48, -46]].forEach(function (p, gi) {
@@ -1480,10 +1483,11 @@ var StyleTest = (function () {
   }
   // 房子的院子：栅栏或树篱 + 信箱 + 花坛（+ 晾衣绳 / 菜圃）
   // 房子的院子：整圈围住（栅栏或树篱），对着街的那边留一个门
-  function buildHouseYard(cx, cz, w, kind, side, S) {
+  function buildHouseYard(cx, cz, w, kind, side, S, seed, detail) {
     var g = new T.Group();
     g.position.set(cx, 0, cz); g.scale.setScalar(S || 1); scene.add(g);
     var half = w / 2, dep = w / 2;   // 院子是正方形：宽 = 房子占地 ×1.5~2
+    var hw = (w > 9 ? 3.3 : 2.4), hd = (w > 9 ? 2.3 : 2.0);   // 房子占地的一半
     var z0 = -dep, z1 = dep;
     var gateZ = side === 'N' ? z0 : z1;
     var posts = [], rails = [], hedge = [];
@@ -1514,25 +1518,146 @@ var StyleTest = (function () {
     line(half, z0, half, z1, false);
     if (kind === 'hedge') g.add(mergeMesh(hedge, MT.leaf));
     else { g.add(mergeMesh(posts, MT.fenceWhite)); g.add(mergeMesh(rails, MT.fenceWhite)); }
-    // 信箱（门口）
-    var mb = new T.Group(); mb.position.set(half - .8, 0, gateZ + (side === 'N' ? .8 : -.8)); g.add(mb);
-    addMesh(mb, new T.BoxGeometry(.08, .8, .08), MT.wood, 0, .4, 0);
-    addMesh(mb, new T.BoxGeometry(.34, .26, .44), MT.mailbox, 0, .92, 0);
-    addMesh(mb, new T.CylinderGeometry(.17, .17, .44, 10, 1, false, 0, Math.PI), MT.mailbox, 0, 1.05, 0)
-      .rotation.set(0, -Math.PI / 2, Math.PI / 2);
-    contactShadow(g, mb.position.x, mb.position.z, .4, { opacity: .4 });
-    // 花坛（院子一角）
-    var bed = new T.Group(); bed.position.set(-half + .9, 0, side === 'N' ? -dep + 1.6 : dep - 1.6); g.add(bed);
-    addMesh(bed, new T.BoxGeometry(1.0, .2, .6), MT.stone, 0, .1, 0);
-    addMesh(bed, new T.BoxGeometry(.84, .06, .46), MT.soil, 0, .18, 0);
-    var blooms = [];
-    for (var f = 0; f < 20; f++) blooms.push(xform(new T.SphereGeometry(.055, 6, 5), rr(-.34, .34), .27, rr(-.16, .16), 0, 0, 0, 1, .8, 1));
-    bed.add(mergeMesh(blooms, MT.flower));
-    contactShadow(g, bed.position.x, bed.position.z, .7, { opacity: .4 });
+    // —— 院子里的生活细节 ——
+    // 每家摆的东西不一样（不然一眼就看出是复制粘贴）；
+    // 离默认机位越远的房子东西越少，画面因此有前中后三层
+    seed = seed || 0;
+    detail = detail == null ? 2 : detail;
+    var POOL = ['barrel', 'bench', 'swing', 'laundry', 'pump', 'firewood', 'pots', 'tree', 'mailbox', 'bed', 'ladder', 'crates', 'birdhouse'];
+    var chosen = [];
+    for (var q = 0; q <= detail + 1; q++) {
+      var key = POOL[(seed * 3 + q * 4) % POOL.length];
+      if (chosen.indexOf(key) < 0) chosen.push(key);
+    }
+    // 摆放位置：房子四周的窄带（避开房子本体，也避开大门正中间）
+    var sx = hw + .68, sz = hd + .58;
+    var SLOTS = [
+      [-sx, -sz], [sx, -sz], [-sx, 0], [sx, 0],
+      [-sx, sz * 1.05], [sx, sz * 1.05], [-1.55, -sz], [1.55, -sz]
+    ];
+    for (var ci = 0; ci < chosen.length; ci++) {
+      var sl = SLOTS[(seed * 2 + ci * 3) % SLOTS.length];
+      var px = sl[0], pz = sl[1];
+      var ang = seed * 1.9 + ci * 2.3;
+      var prop = chosen[ci];
+      if (prop === 'barrel') {
+        var pb = new T.Group(); pb.position.set(px, 0, pz); pb.rotation.y = ang; g.add(pb);
+        addMesh(pb, new T.CylinderGeometry(.34, .3, .62, 12), MT.wood, 0, .31, 0);
+        addMesh(pb, new T.TorusGeometry(.345, .035, 5, 14), MT.metal, 0, .47, 0).rotation.x = Math.PI / 2;
+        addMesh(pb, new T.BoxGeometry(.44, .36, .44), MT.crate, .45, .18, .1).rotation.y = .42;
+        contactShadow(g, px, pz, .75, { opacity: .4 });
+      } else if (prop === 'bench') {
+        var pbe = new T.Group(); pbe.position.set(px, 0, pz); pbe.rotation.y = ang + .5; g.add(pbe);
+        addMesh(pbe, new T.BoxGeometry(1.5, .1, .44), MT.wood, 0, .46, 0);
+        addMesh(pbe, new T.BoxGeometry(1.5, .42, .09), MT.wood, 0, .68, -.2);
+        addMesh(pbe, new T.BoxGeometry(.1, .46, .4), MT.woodDark, -.62, .23, 0);
+        addMesh(pbe, new T.BoxGeometry(.1, .46, .4), MT.woodDark, .62, .23, 0);
+        contactShadow(g, px, pz, .85, { opacity: .38 });
+      } else if (prop === 'swing') {
+        var psw = new T.Group(); psw.position.set(px, 0, pz); psw.rotation.y = ang; g.add(psw);
+        addMesh(psw, new T.CylinderGeometry(.07, .07, 1.9, 8), MT.woodDark, -.6, .95, 0);
+        addMesh(psw, new T.CylinderGeometry(.07, .07, 1.9, 8), MT.woodDark, .6, .95, 0);
+        addMesh(psw, new T.BoxGeometry(1.3, .08, .08), MT.woodDark, 0, 1.85, 0);
+        addMesh(psw, new T.BoxGeometry(.44, .07, .16), MT.wood, 0, .62, 0);
+        addMesh(psw, new T.CylinderGeometry(.012, .012, .42, 5), MT.metal, -.18, .86, 0);
+        addMesh(psw, new T.CylinderGeometry(.012, .012, .42, 5), MT.metal, .18, .86, 0);
+        contactShadow(g, px, pz, .8, { opacity: .35 });
+      } else if (prop === 'laundry') {
+        var pla = new T.Group(); pla.position.set(px, 0, pz); pla.rotation.y = ang; g.add(pla);
+        addMesh(pla, new T.CylinderGeometry(.055, .055, 1.7, 7), MT.wood, -.85, .85, 0);
+        addMesh(pla, new T.CylinderGeometry(.055, .055, 1.7, 7), MT.wood, .85, .85, 0);
+        addMesh(pla, new T.BoxGeometry(1.7, .03, .03), MT.metal, 0, 1.62, 0);
+        var cloths = [];
+        for (var c3 = 0; c3 < 3; c3++) {
+          cloths.push(xform(new T.BoxGeometry(.3, .46, .02), -.5 + c3 * .5, 1.38, 0, 0, 0, 0));
+        }
+        pla.add(mergeMesh(cloths, MT.trim));
+        contactShadow(g, px, pz, .8, { opacity: .32 });
+      } else if (prop === 'pump') {
+        var ppu = new T.Group(); ppu.position.set(px, 0, pz); ppu.rotation.y = ang; g.add(ppu);
+        addMesh(ppu, new T.CylinderGeometry(.16, .2, .95, 10), MT.stoneDark, 0, .47, 0);
+        addMesh(ppu, new T.BoxGeometry(.5, .09, .09), MT.metal, .18, .92, 0);
+        addMesh(ppu, new T.BoxGeometry(.3, .09, .09), MT.metal, .35, .78, 0);
+        addMesh(ppu, new T.BoxGeometry(.44, .3, .44), MT.wood, 0, .15, 0);
+        contactShadow(g, px, pz, .5, { opacity: .38 });
+      } else if (prop === 'firewood') {
+        var pfw = new T.Group(); pfw.position.set(px, 0, pz); pfw.rotation.y = ang; g.add(pfw);
+        var logs = [];
+        for (var l1 = 0; l1 < 5; l1++) {
+          logs.push(xform(new T.CylinderGeometry(.1, .1, .72, 7), -.3 + l1 * .15, .11 + (l1 % 2) * .19, 0, 0, 0, Math.PI / 2));
+        }
+        logs.push(xform(new T.CylinderGeometry(.1, .1, .72, 7), -.22, .3, .06, 0, 0, Math.PI / 2));
+        pfw.add(mergeMesh(logs, MT.bark));
+        contactShadow(g, px, pz, .6, { opacity: .4 });
+      } else if (prop === 'pots') {
+        var ppo = new T.Group(); ppo.position.set(px, 0, pz); g.add(ppo);
+        for (var t1 = 0; t1 < 3; t1++) {
+          var pot = new T.Group();
+          pot.position.set(t1 * .42 - .42, 0, (t1 % 2) * .34 - .17);
+          ppo.add(pot);
+          addMesh(pot, new T.CylinderGeometry(.19, .14, .3, 10), MT.doorRed, 0, .15, 0);
+          addMesh(pot, new T.SphereGeometry(.14, 7, 6), MT.flower, 0, .38, 0);
+        }
+        contactShadow(g, px, pz, .7, { opacity: .38 });
+      } else if (prop === 'tree') {
+        var ptr = new T.Group(); ptr.position.set(px, 0, pz); g.add(ptr);
+        addMesh(ptr, new T.CylinderGeometry(.13, .17, 1.4, 8), MT.bark, 0, .7, 0);
+        var canopy = [];
+        canopy.push(xform(new T.SphereGeometry(.78, 9, 7), 0, 1.85, 0, 0, 0, 0, 1, .82, 1));
+        canopy.push(xform(new T.SphereGeometry(.55, 8, 6), .44, 1.5, .14, 0, 0, 0));
+        canopy.push(xform(new T.SphereGeometry(.5, 8, 6), -.38, 1.58, -.2, 0, 0, 0));
+        ptr.add(mergeMesh(canopy, MT.leafRound));
+        contactShadow(g, px, pz, 1.15, { opacity: .42 });
+      } else if (prop === 'mailbox') {
+        var mb = new T.Group(); mb.position.set(px, 0, pz); mb.rotation.y = ang; g.add(mb);
+        addMesh(mb, new T.BoxGeometry(.08, .8, .08), MT.wood, 0, .4, 0);
+        addMesh(mb, new T.BoxGeometry(.34, .26, .44), MT.mailbox, 0, .92, 0);
+        addMesh(mb, new T.CylinderGeometry(.17, .17, .44, 10, 1, false, 0, Math.PI), MT.mailbox, 0, 1.05, 0)
+          .rotation.set(0, -Math.PI / 2, Math.PI / 2);
+        contactShadow(g, px, pz, .4, { opacity: .4 });
+      } else if (prop === 'ladder') {
+        var pld = new T.Group(); pld.position.set(px, 0, pz); pld.rotation.y = ang; g.add(pld);
+        var rails2 = [];
+        rails2.push(xform(new T.BoxGeometry(.07, 2.1, .07), -.22, 1.0, 0, 0, 0, .18));
+        rails2.push(xform(new T.BoxGeometry(.07, 2.1, .07), .22, 1.0, 0, 0, 0, -.18));
+        for (var r2 = 0; r2 < 6; r2++) {
+          rails2.push(xform(new T.BoxGeometry(.46, .05, .05), 0, .35 + r2 * .32, 0, 0, 0, 0));
+        }
+        pld.add(mergeMesh(rails2, MT.wood));
+        contactShadow(g, px, pz, .55, { opacity: .38 });
+      } else if (prop === 'crates') {
+        var pcr = new T.Group(); pcr.position.set(px, 0, pz); pcr.rotation.y = ang; g.add(pcr);
+        addMesh(pcr, new T.BoxGeometry(.52, .42, .52), MT.crate, 0, .21, 0);
+        addMesh(pcr, new T.BoxGeometry(.46, .36, .46), MT.crate, .08, .6, .04).rotation.y = .3;
+        addMesh(pcr, new T.BoxGeometry(.4, .3, .4), MT.crate, -.06, .93, -.02).rotation.y = -.24;
+        contactShadow(g, px, pz, .6, { opacity: .4 });
+      } else if (prop === 'birdhouse') {
+        var pbh = new T.Group(); pbh.position.set(px, 0, pz); g.add(pbh);
+        addMesh(pbh, new T.CylinderGeometry(.05, .05, 1.5, 7), MT.woodDark, 0, .75, 0);
+        addMesh(pbh, new T.BoxGeometry(.34, .34, .3), MT.wood, 0, 1.6, 0);
+        addMesh(pbh, new T.ConeGeometry(.3, .22, 4), MT.roofDeep, 0, 1.85, 0).rotation.y = .78;
+        addMesh(pbh, new T.CylinderGeometry(.06, .06, .08, 8), MT.woodDark, 0, 1.58, .16).rotation.x = Math.PI / 2;
+        contactShadow(g, px, pz, .35, { opacity: .35 });
+      } else {
+        var bed = new T.Group(); bed.position.set(px, 0, pz); g.add(bed);
+        addMesh(bed, new T.BoxGeometry(1.0, .2, .6), MT.stone, 0, .1, 0);
+        addMesh(bed, new T.BoxGeometry(.84, .06, .46), MT.soil, 0, .18, 0);
+        var blooms = [];
+        for (var f = 0; f < 20; f++) blooms.push(xform(new T.SphereGeometry(.055, 6, 5), rr(-.34, .34), .27, rr(-.16, .16), 0, 0, 0, 1, .8, 1));
+        bed.add(mergeMesh(blooms, MT.flower));
+        contactShadow(g, px, pz, .7, { opacity: .4 });
+      }
+    }
     return g;
   }
 
   /* ==================== 场景：零碎物件 ==================== */
+  // 细节分层：默认机位在岛的东南上方，越靠西北的房子离镜头越远，细节就该越少
+  var CAM_HOME = { x: 18, z: 60 };
+  function detailLevel(x, z) {
+    var d = Math.hypot(x - CAM_HOME.x, z - CAM_HOME.z);
+    return d < 102 ? 2 : (d < 122 ? 1 : 0);
+  }
   function buildProps() {
     var g = new T.Group(); scene.add(g);
     // 干草堆（谷仓旁边）
@@ -2498,7 +2623,7 @@ var StyleTest = (function () {
     MT.soil = stdMat(null, { map: mkTex(texSoil(), 3, 3), rough: .95 });
     MT.flower = stdMat(0xd28a95, { rough: .85 });
     MT.flower2 = stdMat(0xd8c9a6, { rough: .85 });
-    MT.flowerPetal = [stdMat(0xd6cf9e, { rough: .85, emissive: 0x7a5a28, ei: .4 }), stdMat(0xc7a0a6, { rough: .85, emissive: 0x6e4a50, ei: .4 }), stdMat(0xb9ab7f, { rough: .85, emissive: 0x5f5734, ei: .4 })];
+    MT.flowerPetal = [stdMat(0xd6cf9e, { rough: .85, emissive: 0x6f6636, ei: .4 }), stdMat(0xc7a0a6, { rough: .85, emissive: 0x6e4a50, ei: .4 }), stdMat(0xb9ab7f, { rough: .85, emissive: 0x5f5734, ei: .4 })];
     MT.leaf = stdMat(PAL.leaf, { rough: .9 });
     MT.leafRound = stdMat(null, { map: mkTex(texLeaf(PAL.leaf, PAL.leafDark, PAL.leafLight), 2, 2), rough: .93 });
     MT.leafPine = stdMat(null, { map: mkTex(texLeaf(PAL.pine, '#2f4529', '#597348'), 2, 2), rough: .95 });
