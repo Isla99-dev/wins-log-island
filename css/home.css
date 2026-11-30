@@ -147,7 +147,8 @@ body.layout-portrait.on-island .topbar { top: calc(12px + env(safe-area-inset-to
 body.layout-portrait .brand-sub { display: none; }
 body.layout-portrait.on-island .brand { padding: 7px 12px; }
 body.layout-portrait.on-island .brand h1 { font-size: 16px; }
-body.layout-portrait .i3-status { top: calc(62px + env(safe-area-inset-top, 0px)); left: 12px; transform: none; padding: 6px 10px; }
+/* 竖屏：状态条挪到右上角 —— 左边那个位置是抽屉头部「回小岛」按钮的，挤在一起会把按钮盖住 */
+body.layout-portrait .i3-status { top: calc(62px + env(safe-area-inset-top, 0px)); left: auto; right: 12px; transform: none; padding: 6px 10px; }
 body.layout-portrait .i3-status span { padding: 0 10px; }
 body.layout-portrait .i3-panel { border-radius: 20px 20px 0 0; padding-left: 12px; padding-right: 12px; }
 body.layout-portrait .i3-peek { flex-direction: column; align-items: stretch; height: auto; gap: 6px; padding-bottom: 4px; }
