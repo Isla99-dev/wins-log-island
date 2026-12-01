@@ -775,6 +775,27 @@ var StyleTest = (function () {
     h += 0.18 * Math.sin(x * .043 - .7) * Math.sin(z * .037 + 2.2);
     return h;
   }
+  // 6 块田的世界坐标（fields 组最后搬到 88,-30，这里直接写世界坐标）
+  var FIELD_W = [
+    { x: 72, z: -39 }, { x: 88, z: -39 }, { x: 104, z: -39 },
+    { x: 72, z: -21 }, { x: 88, z: -21 }, { x: 104, z: -21 }
+  ];
+  var FIELD_HALF = 6.2;     // 田面半宽（和 buildFields 里的 W/2 一致）
+  var FIELD_DIG = .22;      // 草皮在田底下沉多少
+  var FIELD_TOP = .12;      // 田面比「四周草地」低多少（相对挖下去后的地面）
+  // 草皮往田那一块沉下去，田面才能真的比草地低 —— 不是浮在草上的一块板。
+  // 挖出来的坡正好被四周的土埂挡住，从外面看只是一圈微微下凹的地。
+  function fieldDig(x, z) {
+    var d = 0;
+    for (var i = 0; i < FIELD_W.length; i++) {
+      var F = FIELD_W[i];
+      var qx = Math.abs(x - F.x) - FIELD_HALF, qz = Math.abs(z - F.z) - FIELD_HALF;
+      var out = Math.max(qx, qz);
+      if (out <= 0) return FIELD_DIG;
+      if (out < 3.2) { var v = FIELD_DIG * (1 - sstep(0, 3.2, out)); if (v > d) d = v; }
+    }
+    return d;
+  }
   function terrainJS(x, z) {
     var h = baseHeight(x, z);
     // 小河：从丘陵下来，沿着谷往海里走
@@ -817,7 +838,8 @@ var StyleTest = (function () {
     // 靠海岸：从山脚一路降到岸边，然后是一圈平的沙滩（高度归 0）
     var a = Math.atan2(z, x), rr = Math.hypot(x, z), cr = coastR(a);
     var k = 1 - sstep(cr * .74, cr * .94, rr);
-    return h * k;
+    // 农田那一块草皮往里沉 —— 田面才真的低于草地
+    return h * k - fieldDig(x, z);
   }
   // 各分区平地的海拔，在建高度场之前先算好
   function initPads() {
@@ -1965,8 +1987,11 @@ var StyleTest = (function () {
     var W = 12.4, D = 12.4;
     var wheatGround = stdMat(null, { map: mkTex(texWheatGround(), 3, 3), rough: .93 });
     FIELDS.forEach(function (f) {
-      // 田面比四周的土埂略低，作物从土里长出来（不是浮在坡上的一张纸）
-      var soil = addMesh(g, new T.BoxGeometry(W, .09, D), f.type === 'wheat' ? wheatGround : MT.soil, f.x, .045, f.z, { cast: false });
+      // 田面比四周的草地低一点（草皮在田底下沉过），作物从土里长出来 ——
+      // 不是浮在草上的一块板，也不是半截埋在土里。
+      // 这些 y 都是「相对该处地面」的偏移：顶点着色器会自动把物体抬到坡面高度。
+      var TOP = FIELD_TOP;
+      var soil = addMesh(g, new T.BoxGeometry(W, .09, D), f.type === 'wheat' ? wheatGround : MT.soil, f.x, TOP - .045, f.z, { cast: false });
       soil.receiveShadow = true;
       // 木框 + 土埂：围着田的四边，把田和草皮分开
       var berm = [];
@@ -1974,7 +1999,8 @@ var StyleTest = (function () {
       [[fx0, fz0, fx1, fz0], [fx0, fz1, fx1, fz1], [fx0, fz0, fx0, fz1], [fx1, fz0, fx1, fz1]].forEach(function (e) {
         var len = Math.hypot(e[2] - e[0], e[3] - e[1]);
         var ang = Math.atan2(e[2] - e[0], e[3] - e[1]);
-        berm.push(xform(new T.BoxGeometry(.34, .42, len), (e[0] + e[2]) / 2, .06, (e[1] + e[3]) / 2, 0, ang, 0));
+        // 土埂：下端埋进挖下去的土里，上端比四周草地高 0.2
+        berm.push(xform(new T.BoxGeometry(.34, .70, len), (e[0] + e[2]) / 2, .05, (e[1] + e[3]) / 2, 0, ang, 0));
       });
       g.add(mergeMesh(berm, MT.soil));
       if (f.type === 'wheat') {
@@ -1988,9 +2014,9 @@ var StyleTest = (function () {
             var z = f.z - D / 2 + .6 + r * (D - 1.2) / 14 + rr(-.16, .16);
             var h = rr(1.2, 1.75), a = rr(-.16, .16);
             var p = new T.PlaneGeometry(.72, h); p.translate(0, h / 2, 0);
-            xform(p, x, .08, z, 0, a, 0); geos.push(p);
+            xform(p, x, TOP - .01, z, 0, a, 0); geos.push(p);
             var p2 = new T.PlaneGeometry(.72, h); p2.translate(0, h / 2, 0);
-            xform(p2, x, .08, z, 0, a + Math.PI / 2, 0); geos.push(p2);
+            xform(p2, x, TOP - .01, z, 0, a + Math.PI / 2, 0); geos.push(p2);
           }
         }
         g.add(mergeMesh(geos, mat, { cast: true, receive: false }));
@@ -1999,8 +2025,8 @@ var StyleTest = (function () {
         for (var i2 = 0; i2 < 54; i2++) {
           var x2 = f.x + rr(-W / 2 + .5, W / 2 - .5), z2 = f.z + rr(-D / 2 + .5, D / 2 - .5);
           var hh = rr(.7, 1.1);
-          stems.push(xform(new T.CylinderGeometry(.035, .05, hh, 5), x2, hh / 2 + .08, z2));
-          if (i2 % 2 === 0) buds.push(xform(new T.SphereGeometry(.22, 7, 6), x2, hh + .1, z2, 0, 0, 0, 1, 1.15, .95));
+          stems.push(xform(new T.CylinderGeometry(.035, .05, hh, 5), x2, hh / 2 + TOP - .01, z2));
+          if (i2 % 2 === 0) buds.push(xform(new T.SphereGeometry(.22, 7, 6), x2, hh + TOP + .01, z2, 0, 0, 0, 1, 1.15, .95));
         }
         g.add(mergeMesh(stems, MT.veg));
         g.add(mergeMesh(buds, MT.cotton));
@@ -2008,8 +2034,8 @@ var StyleTest = (function () {
         var leaves = [], roots = [];
         for (var i3 = 0; i3 < 150; i3++) {
           var x3 = f.x + rr(-W / 2 + .4, W / 2 - .4), z3 = f.z + rr(-D / 2 + .4, D / 2 - .4);
-          leaves.push(xform(new T.ConeGeometry(.13, .36, 5), x3, .26, z3));
-          roots.push(xform(new T.CylinderGeometry(.05, .07, .17, 6), x3, .16, z3));
+          leaves.push(xform(new T.ConeGeometry(.13, .36, 5), x3, .26 + TOP - .01, z3));
+          roots.push(xform(new T.CylinderGeometry(.05, .07, .17, 6), x3, .16 + TOP - .01, z3));
         }
         g.add(mergeMesh(leaves, MT.veg));
         g.add(mergeMesh(roots, MT.carrot));
