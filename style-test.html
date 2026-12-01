@@ -12,7 +12,8 @@
 <canvas id="st-cv"></canvas>
 
 <div class="st-hud">
-  <section class="glass st-panel">
+  <button class="glass st-toggle" id="st-toggle" aria-expanded="false" aria-controls="st-panel" data-i18n="st.panelToggle">风格面板</button>
+  <section class="glass st-panel" id="st-panel" hidden>
     <header class="st-head">
       <div class="st-headtext">
         <h1 class="st-title" data-i18n="st.title">风格试验 · 美式小镇</h1>
@@ -28,6 +29,14 @@
         <button class="st-pill" data-preset="morning" data-ico="sun" data-i18n="st.preset.morning">清晨</button>
         <button class="st-pill" data-preset="dusk" data-ico="sunset" data-i18n="st.preset.dusk">黄昏</button>
         <button class="st-pill" data-preset="night" data-ico="moon" data-i18n="st.preset.night">雪夜</button>
+      </div>
+    </div>
+
+    <div class="st-field">
+      <span class="st-lab" data-i18n="st.view">视角</span>
+      <div class="st-seg" id="st-views" role="group" data-i18n-aria="st.viewAria">
+        <button class="st-pill is-on" data-view="town" data-i18n="st.view.town">小镇</button>
+        <button class="st-pill" data-view="all" data-i18n="st.view.all">全景</button>
       </div>
     </div>
 

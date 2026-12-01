@@ -463,7 +463,7 @@ var StyleTest = (function () {
     afternoon: {
       sun: { color: 0xfff1dc, intensity: 1.8, pos: [19, 24, 13] },
       hemi: { sky: 0xcfe2f2, ground: 0xbfae90, intensity: .42 },
-      sky: { top: 0x5b93d4, mid: 0xa9c9e4, bot: 0xcfd9df },
+      sky: { top: 0x5b93d4, mid: 0xa9c9e4, bot: 0xbdd3e1 },
       fog: {
         color: 0xc2ced9, near: 70, far: 230,
         // 三层雾：近处清 → 中景一层薄雾 → 远景浓雾把海和天吃掉
@@ -483,7 +483,7 @@ var StyleTest = (function () {
     morning: {
       sun: { color: 0xf4e0ea, intensity: 1.5, pos: [-34, 11, 26] },
       hemi: { sky: 0xc4dcf7, ground: 0xacb0ba, intensity: .56 },
-      sky: { top: 0x679ad6, mid: 0xb7d2ea, bot: 0xdcd5e2 },
+      sky: { top: 0x679ad6, mid: 0xb7d2ea, bot: 0xc9d9ea },
       fog: {
         color: 0xbbd0e6, near: 70, far: 230,
         layers: [
@@ -538,6 +538,7 @@ var StyleTest = (function () {
   var sun, hemi, skyMat, starMat, fog;
   var snowPoints = null, snowPos = null, snowFall = null;
   var person = null, cat = null, catFrames = null, catState = { name: 'sit', until: 0 };
+  var catHome = { x: -33, z: -19 };      // 小猫在镇子里溜达的窝
   var villagers = [], puffs = [], drops = [], cows = [], hens = [];
   var smokeTex = null;                          // 烟的贴图（共用一张）
   var smokeCol = new T.Color(0xffffff), smokeTarget = new T.Color(0xffffff);
@@ -552,15 +553,24 @@ var StyleTest = (function () {
   var VW = 1, VH = 1;
   var theta = .3, phi = PHI_DEF, dist = 115;
   // 俯角锁 55°–65°（phi 是仰角，所以 90°-phi 才是俯角）
-  var PHI_MIN = .44, PHI_MAX = .61, PHI_DEF = .55;     // 俯角 55°–65°
+  // phi 是相机的仰角（不是俯角）：0.12 ≈ 7°，几乎平视着站在街上；
+  // 0.62 ≈ 35° 才是俯瞰。镇子机位要能压到很低，所以下限放开了。
+  var PHI_MIN = .12, PHI_MAX = .62, PHI_DEF = .55;
   var THETA_MIN = .08, THETA_MAX = .52;                 // 水平只留一点点余量
   // 最远只能拉到「整座岛占满屏宽 80%」，再远就看不见岛了
+  // 镜头：竖屏必须用广角。竖着 + 24° 长焦 = 只能看到窄窄一条，
+  // 镇子摆不下、地面全是空白。24° 是给「俯瞰整座岛」用的。
+  function fovFor() {
+    var a = VW / VH;
+    return a < .8 ? 50 : (a < 1.2 ? 44 : 38);
+  }
   var FOV_DEG = 24;
   function maxDist() {
     var a = VW / VH;
-    var tanH = Math.tan(FOV_DEG * Math.PI / 360) * a;
+    var tanH = Math.tan(fovFor() * Math.PI / 360) * a;
     return (ISLAND_R * 1.12) / (0.8 * Math.max(.02, tanH));
   }
+  var DIST_MIN = 38;      // 最近：看得清人物和作物
   var tgt = new T.Vector3(0, 1.4, 0);
   var curPreset = 'afternoon', curQual = 'high';
   var ready = false;      // init() 全部跑完（最后一步 frameScene 会摆相机，得等它结束）
@@ -637,6 +647,9 @@ var StyleTest = (function () {
     }
     if (person) Chibi.setBrightness(c.chibi);
     if (cat) cat.mat.color.setScalar(.35 + .65 * c.chibi);
+    for (var cli = 0; cli < cloudMats.length; cli++) {
+      cloudMats[cli].color.copy(c.fogColor).lerp(MIST_WHITE, c.mist > .2 ? .82 : .6);
+    }
     for (var v = 0; v < villagers.length; v++) Chibi.setBrightness(c.chibi);
   }
 
@@ -673,25 +686,33 @@ var StyleTest = (function () {
     return ISLAND_R * r;
   }
   // 地形：几座山坡 + 一条通往海的小河谷 + 一个小池塘
+  // 山只留在北边远山和岛缘。主岛主体必须近乎平坦（坡度 < 2°），
+  // 镇子、广场、农田才摆得平 —— 原来那座西北大坡（h=26）正压在镇子底下，
+  // 房子底面跟着坡扭成弧形，就是「被挤歪」的元凶。
   var HILLS = [
-    { x: -78, z: -70, r: 36, h: 26 },    // 西北大坡（小镇在坡脚）
-    { x: 44, z: -106, r: 32, h: 22 },    // 北边丘陵（谷仓和工厂在坡脚）
-    { x: 114, z: 34, r: 27, h: 15 },     // 东边缓坡（农田）
-    { x: -48, z: 96, r: 25, h: 13 },     // 南边小坡（小屋一带）
-    { x: 2, z: 4, r: 26, h: 1.2 }        // 岛心几乎平，广场摆得下
+    { x: -34, z: -152, r: 58, h: 20 },   // 北边远山（镇子的背景）
+    { x: 62, z: -146, r: 52, h: 17 },
+    { x: -168, z: -96, r: 50, h: 15 },
+    { x: 168, z: -44, r: 46, h: 12 },     // 东侧岛缘
+    { x: -132, z: 122, r: 44, h: 10 },   // 西南岛缘
+    { x: 2, z: 4, r: 30, h: .8 }         // 岛心几乎平，广场摆得下
   ];
-  // 各分区要一块平地：房子不会歪，山丘之间也分得开，岛形就清楚了
-  var PADS = [
-    { x: -38, z: 52, r: 21 },     // 小屋
-    { x: 24, z: -62, r: 19 },     // 谷仓
-    { x: 88, z: -30, r: 27 },     // 农田
-    { x: 92, z: 26, r: 25 },      // 牧场
-    { x: -70, z: -58, r: 29 },    // 小镇
-    { x: 66, z: -92, r: 29 },     // 工厂
-    { x: -100, z: 34, r: 25 },    // 云雾居民区
-    { x: 0, z: 0, r: 19 },        // 广场 + 市场
-    { x: -110, z: -14, r: 21 },   // 果园
-    { x: 16, z: 108, r: 22 }      // 码头
+  // 每栋建筑、每块农田底下都要一块「平台」。
+  // 平台内部完全水平（一点斜都没有），到边缘用一段陡坎收口 ——
+  // 那道坎就是台阶 / 矮挡土墙该出现的位置，不该慢慢塌成一个坡。
+  // 原来的 PADS 是圆形 + 平滑过渡，平台核心只有半径的 45%，
+  // 十四米一栋的房子大半都骑在过渡带上，底面自然被拧成弧形。
+  var PLATFORMS = [
+    { key: 'town',  x: -49, z: -40, rx: 29, rz: 22, edge: 3.4 },   // 小镇（整块街区的台地）
+    { key: 'plaza', x: 0, z: 0, rx: 22, rz: 22, edge: 3.0, link: 'town' },  // 广场 + 市场（跟小镇同高）
+    { key: 'farm',  x: 88, z: -30, rx: 26, rz: 19, edge: 3.0 },    // 农田
+    { key: 'past',  x: 92, z: 26, rx: 20, rz: 18, edge: 3.0 },     // 牧场
+    { key: 'cabin', x: -38, z: 52, rx: 15, rz: 15, edge: 2.6, link: 'town' },  // 小屋
+    { key: 'barn',  x: 24, z: -62, rx: 15, rz: 15, edge: 2.6 },    // 谷仓
+    { key: 'fact',  x: 66, z: -92, rx: 22, rz: 20, edge: 3.0 },    // 工厂
+    { key: 'mist',  x: -100, z: 34, rx: 19, rz: 19, edge: 2.8 },   // 云雾居民区
+    { key: 'orch',  x: -110, z: -14, rx: 17, rz: 17, edge: 2.8 },  // 果园
+    { key: 'dock',  x: 16, z: 108, rx: 19, rz: 19, edge: 2.6 }     // 码头
   ];
   // 小池塘：南边一块地上的水塘。
   // 池底是平的，四周是一圈斜坡岸，水面正好压在岸坡上。
@@ -749,8 +770,9 @@ var StyleTest = (function () {
       var H = HILLS[i], dx = x - H.x, dz = z - H.z;
       h += H.h * Math.exp(-(dx * dx + dz * dz) / (2 * H.r * H.r));
     }
-    h += 2.0 * Math.sin(x * .019 + 1.1) * Math.cos(z * .017 - .4);
-    h += 1.0 * Math.sin(x * .043 - .7) * Math.sin(z * .037 + 2.2);
+    // 主体的起伏压到 2° 以内：原来这两项叠加能到 5°，任何放在上面的东西都会歪
+    h += 0.42 * Math.sin(x * .019 + 1.1) * Math.cos(z * .017 - .4);
+    h += 0.18 * Math.sin(x * .043 - .7) * Math.sin(z * .037 + 2.2);
     return h;
   }
   function terrainJS(x, z) {
@@ -758,11 +780,7 @@ var StyleTest = (function () {
     // 小河：从丘陵下来，沿着谷往海里走
     h -= 4.6 * Math.exp(-Math.pow(riverDist(x, z), 2) / (2 * 8.5 * 8.5)) * (x * .009 + .55);
     // 各分区的平地：把那块地压平，房子不会歪
-    for (var pd = 0; pd < PADS.length; pd++) {
-      var P = PADS[pd];
-      var d2 = Math.hypot(x - P.x, z - P.z);
-      if (d2 < P.r) h = lerp(h, P.level, 1 - sstep(P.r * .45, P.r, d2));
-    }
+    for (var pd = 0; pd < 0; pd++) { }
     // 小池塘：平底 → 一圈斜坡岸 → 岸顶比水面高一点 → 再接回原地形
     // 池子范围内完全由「池子自己」决定（对称、半径上只有一条高度曲线），
     // 所以水面那一圈是一条干净的等高线，不会出现地面和水面等高的横带
@@ -775,6 +793,27 @@ var StyleTest = (function () {
       var bowl = lerp(POND.floor, POND.waterY + POND.bank, u);
       h = lerp(h, bowl, 1 - sstep(pRim, pRim * 1.85, pr));
     }
+    // 平台：内部完全水平，边缘一段陡坎收口（台阶 / 矮挡土墙的位置）
+    // 第一遍：只要被任何一个平台完全盖住，就直接用那个平台的高度（不再看别的平台的过渡带）
+    var inside = null;
+    for (var pa = 0; pa < PLATFORMS.length; pa++) {
+      var PA = PLATFORMS[pa];
+      if (Math.abs(x - PA.x) <= PA.rx && Math.abs(z - PA.z) <= PA.rz) { inside = PA; break; }
+    }
+    if (inside) {
+      h = inside.level;
+    } else {
+      // 第二遍：平台外侧那一圈过渡带（这里是台阶 / 矮挡土墙该出现的地方）
+      for (var pfi = 0; pfi < PLATFORMS.length; pfi++) {
+        var PF = PLATFORMS[pfi];
+        var qx = Math.abs(x - PF.x) - PF.rx, qz = Math.abs(z - PF.z) - PF.rz;
+        var dOut = Math.max(qx, qz);
+        if (dOut < PF.edge) {
+          var tt = sstep(.18, 1, dOut / PF.edge);
+          h = lerp(PF.level, h, tt);
+        }
+      }
+    }
     // 靠海岸：从山脚一路降到岸边，然后是一圈平的沙滩（高度归 0）
     var a = Math.atan2(z, x), rr = Math.hypot(x, z), cr = coastR(a);
     var k = 1 - sstep(cr * .74, cr * .94, rr);
@@ -782,7 +821,18 @@ var StyleTest = (function () {
   }
   // 各分区平地的海拔，在建高度场之前先算好
   function initPads() {
-    for (var i = 0; i < PADS.length; i++) PADS[i].level = baseHeight(PADS[i].x, PADS[i].z);
+    // 平台高度 = 平台中心的原始地形高度（山已经挪远了，这几个高度彼此很接近）
+    var byKey = {};
+    for (var i = 0; i < PLATFORMS.length; i++) {
+      var P = PLATFORMS[i];
+      P.level = baseHeight(P.x, P.z);
+      byKey[P.key] = P;
+    }
+    // 连在一起的地方必须是同一个高度，否则路中间会多出一道坎
+    for (var j = 0; j < PLATFORMS.length; j++) {
+      var P2 = PLATFORMS[j];
+      if (P2.link && byKey[P2.link]) P2.level = byKey[P2.link].level;
+    }
   }
   // 地面的真实高度：岛上 = 地形；岸外 = 崖壁 + 水下缓坡
   // 岛有「厚度」就是这么来的：草坡到岸线之后不是直接消失，而是一面土石断崖落进海里
@@ -892,6 +942,7 @@ var StyleTest = (function () {
   }
   // 给材质挂上补丁。o.noGround = 地面自己不动（草地要自己算光照，用 CPU 改顶点）；
   // o.noFog = 不要三层雾。
+  var windU = [], windT = 0;
   function patchMat(mat, o) {
     o = o || {};
     var tag = (o.noGround ? 'G' : 'N') + (o.noFog ? 'F' : 'V');
@@ -907,6 +958,18 @@ var StyleTest = (function () {
         sh.vertexShader = GLSL_GH + '\n' + sh.vertexShader;
         sh.uniforms.wlHeight = { value: heightTex };
         sh.uniforms.wlHRange = { value: HRANGE };
+      }
+      if (o.wind && sh.vertexShader.indexOf('#include <begin_vertex>') >= 0) {
+        // 风吹：越往上摆得越多，每根麦子相位还不一样
+        sh.vertexShader = 'uniform float uWindT;\n' + sh.vertexShader;
+        sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>',
+          '#include <begin_vertex>\n' +
+          'float wlW = sin(uWindT * 1.6 + position.x * 0.62 + position.z * 0.44) * 0.055 +\n' +
+          '            sin(uWindT * 2.7 + position.x * 0.23 - position.z * 0.19) * 0.03;\n' +
+          'transformed.x += wlW * position.y;\n' +
+          'transformed.z += wlW * 0.65 * position.y;');
+        sh.uniforms.uWindT = { value: 0 };
+        windU.push(sh.uniforms);
       }
       if (!o.noFog && sh.fragmentShader.indexOf('#include <fog_fragment>') >= 0) {
         sh.fragmentShader = sh.fragmentShader.replace('#include <fog_fragment>', FOG3_FRAG);
@@ -941,7 +1004,7 @@ var StyleTest = (function () {
     if (o.flat) m.flatShading = true;
     if (o.alphaTest) { m.alphaTest = o.alphaTest; m.transparent = false; }
     // 每个材质都挂上补丁：自动贴坡 + 三层雾
-    patchMat(m, { noGround: o.noGround });
+    patchMat(m, { noGround: o.noGround, wind: o.wind });
     return m;
   }
   function lampMat(k) {
@@ -1182,6 +1245,46 @@ var StyleTest = (function () {
     return g;
   }
 
+  /* ==================== 建筑底面测量（倾角 / 缝隙） ====================
+     「房子被挤歪」到底歪在哪：不是模型歪了（模型一直是水平的），
+     是它脚下的地在斜 —— 底面跟着地形一起被拧成弧形，墙也跟着歪。
+     所以这里量两件事：
+       1) 底面最大倾角：房子四角底下那片地的最大坡度（度）
+       2) 与地面的最大缝隙：四角地形高差 —— 如果房子是刚体的，
+          最高的那个角会浮起来、最低的会埋进去，差多少
+     ================================================================ */
+  var BLDG = [];
+  function planeTiltDeg(hs, hw, hd) {
+    // 四角高度拟合一个平面，取最大坡度（度）
+    var a = (hs[0] + hs[3] - hs[1] - hs[2]) / (4 * Math.max(.01, hw));   // x 方向坡度
+    var b = (hs[1] + hs[3] - hs[0] - hs[2]) / (4 * Math.max(.01, hd));   // z 方向坡度
+    return Math.atan(Math.hypot(a, b)) * 180 / Math.PI;
+  }
+  function tiltReport() {
+    var rows = [];
+    for (var i = 0; i < BLDG.length; i++) {
+      var b = BLDG[i];
+      var x = b.x, z = b.z, c = Math.cos(b.rot), s = Math.sin(b.rot);
+      var hw = b.w / 2, hd = b.d / 2;
+      var cs = [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]];
+      var hs = [];
+      for (var k = 0; k < 4; k++) {
+        hs.push(heightAt(x + cs[k][0] * c + cs[k][1] * s, z - cs[k][0] * s + cs[k][1] * c));
+      }
+      var mx = Math.max.apply(null, hs), mn = Math.min.apply(null, hs);
+      var avg = (mx + mn) / 2;
+      rows.push({
+        name: b.name, x: +x.toFixed(1), z: +z.toFixed(1),
+        tilt: +planeTiltDeg(hs, hw, hd).toFixed(2),          // 底面最大倾角（度）
+        gap: +Math.max(mx - avg, avg - mn).toFixed(3),      // 与地面的最大缝隙（米）
+        drop: +(mx - mn).toFixed(3)                          // 四角地形高差（米）
+      });
+    }
+    var mxT = 0, mxG = 0;
+    for (var j = 0; j < rows.length; j++) { mxT = Math.max(mxT, rows[j].tilt); mxG = Math.max(mxG, rows[j].gap); }
+    return { rows: rows, maxTilt: +mxT.toFixed(2), maxGap: +mxG.toFixed(3), count: rows.length };
+  }
+
   /* ==================== 场景：地面 / 路 / 广场 ==================== */
   // 草地的大面积深浅色斑：用顶点色乘在贴图上（贴图管细节，顶点色管大块冷暖变化）
   function tintGround(geo, warm, cool, freq) {
@@ -1410,6 +1513,39 @@ var StyleTest = (function () {
     seaGeo.setAttribute('normal', new T.BufferAttribute(sNrm, 3));
     var sm = addMesh(g, seaGeo, sea, 0, 0, 0, { cast: false });
     sm.renderOrder = 1;   // 海先画，沙滩后画
+    // ---- 大海：岛往四周看，先看到海，再看到天 ----
+    // 以前地面往下看全是天空球的「地平线以下」那一段，颜色是一块平灰，
+    // 岛就浮在一片灰里。现在铺一张一直延伸到天边的海，
+    // 远海被三层雾吃掉，就成了「海天一线」。
+    var OR = 1500, ON = 72, ORING = 10;
+    var ov = [], oc = [], oi = [];
+    for (var oj = 0; oj <= ORING; oj++) {
+      var ot = oj / ORING, orr = Math.pow(ot, 2.4) * OR;
+      for (var oi2 = 0; oi2 <= ON; oi2++) {
+        var oa = oi2 / ON * Math.PI * 2;
+        ov.push(Math.cos(oa) * orr, SEA_Y - .08, Math.sin(oa) * orr);
+        var ok2 = clamp(orr / 820, 0, 1);
+        oc.push(lerp(.30, .07, ok2), lerp(.52, .17, ok2), lerp(.58, .28, ok2));
+      }
+    }
+    function ovi(j, i) { return j * (ON + 1) + i; }
+    for (var oj2 = 0; oj2 < ORING; oj2++) {
+      for (var oi3 = 0; oi3 < ON; oi3++) {
+        var o0 = ovi(oj2, oi3), o1 = ovi(oj2, oi3 + 1), o2 = ovi(oj2 + 1, oi3), o3 = ovi(oj2 + 1, oi3 + 1);
+        oi.push(o0, o1, o2, o1, o3, o2);
+      }
+    }
+    var oceanGeo = new T.BufferGeometry();
+    oceanGeo.setAttribute('position', new T.BufferAttribute(new Float32Array(ov), 3));
+    oceanGeo.setAttribute('color', new T.BufferAttribute(new Float32Array(oc), 3));
+    oceanGeo.setIndex(oi);
+    oceanGeo.computeVertexNormals();
+    var oceanMat = stdMat(null, { rough: .3, metal: .06, noGround: true });
+    oceanMat.vertexColors = true;
+    var ocean = addMesh(g, oceanGeo, oceanMat, 0, 0, 0, { cast: false });
+    ocean.renderOrder = 0;
+    ocean.receiveShadow = false;
+    oceanMat.depthWrite = false;
     sea.depthWrite = false;
     sm.receiveShadow = false;   // 海面是平面，接阴影会出现放射条纹
     seaMesh = sm;
@@ -1452,14 +1588,31 @@ var StyleTest = (function () {
     fm.renderOrder = 3;   // 压在海面之上
     fm.receiveShadow = false;
     // 礁石：几块石头戳在浅水里
-    var reef = [];
-    for (var rf = 0; rf < 11; rf++) {
+    // 礁石：以前是几个灰不溜秋的多面体球，看着像掉在海上的塑料块。
+    // 现在压扁、磨圆、加暖色，顶上盖一点苔藓色。
+    var reef = [], reefCol = [];
+    for (var rf = 0; rf < 13; rf++) {
       var ra2 = rr(0, 6.28), rr2 = coastR(ra2) + rr(3, 17);
-      reef.push(xform(new T.IcosahedronGeometry(rr(1.2, 3.4), 0),
-        Math.cos(ra2) * rr2, SEA_Y + rr(.5, 1.8), Math.sin(ra2) * rr2, rr(0, 3), rr(0, 3), rr(0, 3), 1, .7, 1));
+      var rgeo = xform(new T.IcosahedronGeometry(rr(1.1, 3.0), 1),
+        Math.cos(ra2) * rr2, SEA_Y + rr(.2, 1.1), Math.sin(ra2) * rr2,
+        rr(0, 3), rr(0, 3), rr(0, 3), 1, rr(.45, .68), rr(.8, 1.1));
+      var n3 = rgeo.attributes.position.count;
+      var cs = new Float32Array(n3 * 3);
+      for (var rc = 0; rc < n3; rc++) {
+        var yy = rgeo.attributes.position.getY(rc);
+        var up = clamp((yy - SEA_Y) / 2.2, 0, 1);
+        var tone = rr(.86, 1.08);
+        cs[rc * 3] = lerp(.62, .40, up) * tone;
+        cs[rc * 3 + 1] = lerp(.58, .46, up) * tone;
+        cs[rc * 3 + 2] = lerp(.50, .33, up) * tone;
+      }
+      rgeo.setAttribute('color', new T.BufferAttribute(cs, 3));
+      reef.push(rgeo);
     }
     if (reef.length) {
-      var rm = mergeMesh(reef, MT.rock, { cast: false });
+      var reefMat = stdMat(null, { map: mkTex(texStone(), 2, 2), rough: .95, noGround: true });
+      reefMat.vertexColors = true;
+      var rm = mergeMesh(reef, reefMat, { cast: false });
       rm.position.y = 0;
       g.add(rm);
     }
@@ -1593,9 +1746,8 @@ var StyleTest = (function () {
     seg(-64, 6, -100, 34, 2.8);
     seg(-64, 6, -110, -14, 2.8);
     seg(-64, 6, -60, -8, 2.4);
-    // —— 西北：小镇 ——
-    seg(-19, -19, -44, -30, 3.0);
-    seg(-44, -30, -70, -58, 3.0);
+    // —— 西北：小镇（镇子搬到广场西边，路短一截）——
+    seg(-19, -19, -14, -19, 3.0);
     // —— 小镇内部街道（跟着小镇一起搬走）——
     var gTown = new T.Group(); g.add(gTown);
     seg(-84, -39, -22, -39, 2.4, gTown);
@@ -1813,11 +1965,21 @@ var StyleTest = (function () {
     var W = 12.4, D = 12.4;
     var wheatGround = stdMat(null, { map: mkTex(texWheatGround(), 3, 3), rough: .93 });
     FIELDS.forEach(function (f) {
+      // 田面比四周的土埂略低，作物从土里长出来（不是浮在坡上的一张纸）
       var soil = addMesh(g, new T.BoxGeometry(W, .09, D), f.type === 'wheat' ? wheatGround : MT.soil, f.x, .045, f.z, { cast: false });
       soil.receiveShadow = true;
+      // 木框 + 土埂：围着田的四边，把田和草皮分开
+      var berm = [];
+      var fx0 = f.x - W / 2 - .5, fx1 = f.x + W / 2 + .5, fz0 = f.z - D / 2 - .5, fz1 = f.z + D / 2 + .5;
+      [[fx0, fz0, fx1, fz0], [fx0, fz1, fx1, fz1], [fx0, fz0, fx0, fz1], [fx1, fz0, fx1, fz1]].forEach(function (e) {
+        var len = Math.hypot(e[2] - e[0], e[3] - e[1]);
+        var ang = Math.atan2(e[2] - e[0], e[3] - e[1]);
+        berm.push(xform(new T.BoxGeometry(.34, .42, len), (e[0] + e[2]) / 2, .06, (e[1] + e[3]) / 2, 0, ang, 0));
+      });
+      g.add(mergeMesh(berm, MT.soil));
       if (f.type === 'wheat') {
         // 麦秆是竖着的片，正午光照下来本来就暗，给一点自发光才看得出是麦子
-        var mat = stdMat(null, { map: mkTex(texWheat(), 1, 1), side: T.DoubleSide, alphaTest: .4, rough: .9, emissive: 0xa29572, ei: .26 });
+        var mat = stdMat(null, { map: mkTex(texWheat(), 1, 1), side: T.DoubleSide, alphaTest: .4, rough: .9, emissive: 0xa29572, ei: .26, wind: true });
         mat.map.wrapS = mat.map.wrapT = T.ClampToEdgeWrapping;
         var geos = [];
         for (var r = 0; r < 15; r++) {
@@ -1853,6 +2015,71 @@ var StyleTest = (function () {
         g.add(mergeMesh(roots, MT.carrot));
       }
     });
+    return g;
+  }
+
+  // 镇子和广场之间那块空地：补一个小绿地 —— 一棵树丛、几张长椅、花丛。
+  // 以前这里是「什么都没有的草」，第一屏看着就是一大片空。
+  function buildTownGreen() {
+    var g = new T.Group(); scene.add(g);
+    var CX = -26, CZ = -6;
+    var BARK = [], LEAF = [], FLOW = [[], [], []];
+    function rnd2() { return rr(-1, 1); }
+    // 一小片果树林：高低胖瘦都不一样，不是一排一样的球
+    var spots = [[-8, -4], [-4, 2], [1, -3], [6, 3], [-2, 8], [9, -7], [-11, 5], [4, -10]];
+    for (var i = 0; i < spots.length; i++) {
+      var x = CX + spots[i][0] + rnd2(), z = CZ + spots[i][1] + rnd2();
+      var s = rr(.85, 1.45);
+      var th = 1.8 * s;
+      BARK.push(xform(new T.CylinderGeometry(.12 * s, .22 * s, th, 7), x, th / 2, z));
+      var nb = 9 + Math.floor(rr(0, 5));
+      for (var k = 0; k < nb; k++) {
+        var a = rr(0, 6.28), rad = rr(.1, .8) * s;
+        var hh = (k / nb) * 1.4 * s;
+        var r = rr(.38, .72) * s * (1 - hh / (3 * s));
+        LEAF.push(xform(new T.IcosahedronGeometry(r, 1),
+          x + Math.cos(a) * rad, th - .1 * s + hh, z + Math.sin(a) * rad, 0, 0, 0, 1, .84, 1));
+      }
+    }
+    g.add(mergeMesh(BARK, MT.bark));
+    g.add(mergeMesh(LEAF, MT.leafRound));
+    // 花丛：成团，不均匀撒
+    for (var f = 0; f < 7; f++) {
+      var fx = CX + rr(-13, 13), fz = CZ + rr(-11, 11);
+      for (var q = 0; q < 5 + Math.floor(rr(0, 6)); q++) {
+        var gx = fx + rr(-1.1, 1.1), gz = fz + rr(-1.1, 1.1);
+        var t3 = FLOW[q % 3];
+        t3.push(xform(new T.IcosahedronGeometry(rr(.1, .17), 0), gx, .22 + rr(0, .12), gz, 0, 0, 0, 1, .8, 1));
+      }
+    }
+    g.add(mergeMesh(FLOW[0], MT.flowerPetal[2], { cast: false }));
+    g.add(mergeMesh(FLOW[1], MT.flowerPetal[1], { cast: false }));
+    g.add(mergeMesh(FLOW[2], MT.flowerPetal[0], { cast: false }));
+    // 长椅 + 灯柱 + 矮树篱，围着绿地一圈
+    var benches = [], lamps = [], hedge = [];
+    var bl = [[CX - 9, CZ + 6, 0], [CX + 7, CZ - 5, 1.2], [CX - 3, CZ + 10, .4]];
+    for (var bi = 0; bi < bl.length; bi++) {
+      var bx = bl[bi][0], bz = bl[bi][1], ba = bl[bi][2];
+      var bx2 = Math.cos(ba) * .95, bz2 = -Math.sin(ba) * .95;
+      benches.push(xform(new T.BoxGeometry(1.9, .12, .5), bx, .62, bz, 0, ba, 0));
+      benches.push(xform(new T.BoxGeometry(.12, .5, .45), bx - bx2, .3, bz - bz2, 0, ba, 0));
+      benches.push(xform(new T.BoxGeometry(.12, .5, .45), bx + bx2, .3, bz + bz2, 0, ba, 0));
+      contactShadow(g, bx, bz, 1.1, { opacity: .45 });
+    }
+    for (var li = 0; li < 3; li++) {
+      var lx = CX + [-12, 3, 11][li], lz = CZ + [1, 11, -11][li];
+      lamps.push(xform(new T.CylinderGeometry(.07, .09, 3.4, 7), lx, 1.7, lz));
+      lamps.push(xform(new T.SphereGeometry(.26, 8, 6), lx, 3.5, lz));
+      contactShadow(g, lx, lz, .5, { opacity: .4 });
+    }
+    for (var hi = 0; hi < 26; hi++) {
+      var hx = CX + rr(-14, 14), hz = CZ + rr(-12, 12);
+      if (Math.hypot(hx - CX, hz - CZ) < 4.5) continue;
+      hedge.push(xform(new T.SphereGeometry(rr(.3, .46), 7, 6), hx, .3, hz, 0, 0, 0, 1, .8, .8));
+    }
+    g.add(mergeMesh(benches, MT.deck));
+    g.add(mergeMesh(lamps, MT.metal));
+    g.add(mergeMesh(hedge, MT.leafRound));
     return g;
   }
 
@@ -2025,13 +2252,14 @@ var StyleTest = (function () {
     var DOORS = [MT.doorRed, MT.doorGreen, MT.doorBlue, MT.door];
     var n = 0;
     PLOTS.forEach(function (p, i) {
+      BLDG.push({ x: p.x, z: p.z, rot: p.s === 'N' ? Math.PI : 0, w: 0, d: 0, kind: 'house' });
       var kind = p.k, rot = p.s === 'N' ? Math.PI : 0;
       var wall = WALLS[i % WALLS.length], roof = ROOFS[i % ROOFS.length];
       // 细节分层：离镜头远的房子不堆小零件（老虎窗、窗下花箱、百叶），
       // 近的房子零件齐全 —— 这样一眼能看出前后层次，而不是整片复制粘贴
       var dl = detailLevel(p.x, p.z);
       var o = {
-        x: p.x, z: p.z, rot: rot + rr(-.05, .05),
+        x: p.x, z: p.z, rot: rot,   // 朝向严格跟着街道走，不再随机歪
         w: kind === 'cinema' ? 6.6 : 4.8, d: kind === 'cinema' ? 4.6 : 4.0,
         h: kind === 'cinema' ? 4.4 : 3.0 + (i % 3) * .55, rise: 1.3,
         wall: wall, roof: roof, door: DOORS[i % DOORS.length],
@@ -2040,6 +2268,9 @@ var StyleTest = (function () {
         windowBox: dl >= 1 && i % 2 === 0, shutters: dl >= 2 && i % 3 === 1, shutter: i % 2 ? MT.shutter : MT.shutterSage
       };
       var b = house(o);
+      BLDG[BLDG.length - 1].w = (kind === 'cinema' ? 6.6 : 4.8) * HS;
+      BLDG[BLDG.length - 1].d = (kind === 'cinema' ? 4.6 : 4.0) * HS;
+      BLDG[BLDG.length - 1].name = '小屋#' + n + '(' + kind + ')';
       n++;
       if (kind === 'bakery') {
         // 遮阳棚（红白条纹）
@@ -2426,7 +2657,7 @@ var StyleTest = (function () {
     }
     // 各分区留给建筑和路的空地
     function blocked(x, z) {
-      if (x > -98 && x < -44 && z > -88 && z < -38) return true;   // 小镇
+      if (x > -80 && x < -18 && z > -64 && z < -16) return true;   // 小镇（搬过来之后的街区）
       if (x > 56 && x < 122 && z > -56 && z < -6) return true;       // 农田
       if (x > 0 && x < 48 && z > -86 && z < -44) return true;        // 谷仓
       if (x > 62 && x < 128 && z > 2 && z < 48) return true;         // 鸡舍 + 牛棚
@@ -2455,7 +2686,8 @@ var StyleTest = (function () {
       [84, -116, 10], [-46, -116, 10], [16, 122, 10], [-52, 124, 10], [110, 84, 9],
       // 岛内：几片小林子，把空地断开
       [-62, -100, 8], [-40, -102, 7], [-16, -98, 7], [-78, -10, 7], [-56, 16, 7],
-      [18, -12, 6], [-14, 24, 6], [46, 54, 7], [22, 68, 7], [-30, -6, 6]
+      [18, -12, 6], [-14, 24, 6], [46, 54, 7], [22, 68, 7], [-30, -6, 6],
+      [-88, -76, 6], [-16, -74, 6], [-92, -34, 6], [-6, -36, 5]
     ];
     CLUSTERS.forEach(function (c) {
       // 岛心保留成片的树林；到了外圈（草坡）就改成灌木丛 ——
@@ -3188,17 +3420,18 @@ var StyleTest = (function () {
       // 站在小木屋门前，别被屋顶挡住
       person = Chibi.create({ glasses: true });
       person.root.scale.setScalar(2.99);      // 比原来放大 1.3 倍
-      var px = -33, pz = 47;                          // 站在小屋门前
+      var px = -46, pz = -19;                         // 站在镇子主街上（默认机位一眼能看见）
       person.root.position.set(px, heightAt(px, pz), pz);
       person.root.rotation.y = 1.1;
       scene.add(person.root);
       contactShadow(scene, px, pz, 1.4, { opacity: .5 });
       footGlow(scene, px, pz, 1.35, 0xfff1d8);   // 脚下圆环：奶油白（原来偏橙）
       // 岛民：同样的画风（同一套 chibi），衣服换成低饱和色板
+      // 路线走在镇子的街上：默认机位一眼要能看到人
       var routes = [
-        [[0, 22], [0, 11], [-22, 11], [-22, -30], [-22, 11], [0, 11], [0, 22]],
-        [[2, -12], [20, -12], [20, -36], [6, -36], [6, -12], [2, -12]],
-        [[0, 11], [40, 11], [56, 11], [40, 11], [0, 11]]
+        [[-70, -19], [-55, -19], [-40, -19], [-25, -19], [-40, -19], [-55, -19], [-70, -19]],
+        [[-15, -33], [-15, -45], [-15, -57], [-15, -45], [-15, -33]],
+        [[-15, -19], [0, -12], [12, 4], [0, 12], [-15, -19]]
       ];
       for (var i = 0; i < 3; i++) {
         var av = Chibi.create({ glasses: true, palette: VILLAGER_PAL[i] });
@@ -3221,7 +3454,8 @@ var StyleTest = (function () {
   }
   function makeCat() {
     if (!catFrames) return;
-    var catG = new T.Group(); catG.position.set(-43, heightAt(-43, 54), 54); scene.add(catG);
+    var catG = new T.Group(); catG.position.set(-33, heightAt(-33, -19), -19); scene.add(catG);
+    catHome = { x: -33, z: -19 };
     var card = new T.Group(); catG.add(card);
     var geo = new T.PlaneGeometry(1, 1); geo.translate(0, .5, 0);
     var m = new T.MeshBasicMaterial({ transparent: true, alphaTest: .35, side: T.DoubleSide });
@@ -3234,7 +3468,7 @@ var StyleTest = (function () {
       t.encoding = T.sRGBEncoding; t.anisotropy = 4;
       texs[k] = t;
     });
-    cat = { g: catG, card: card, plane: plane, mat: m, blob: blob, texs: texs, h: .84 };
+    cat = { g: catG, card: card, plane: plane, mat: m, blob: blob, texs: texs, h: .84, t: 0 };
     setCatFrame('sit');
   }
   function setCatFrame(name) {
@@ -3291,6 +3525,24 @@ var StyleTest = (function () {
   }
 
   /* ==================== 天空 ==================== */
+  // 远处的云：托住岛的轮廓，也给天空一点层次
+  var cloudMats = [], cloudMeshes = [];
+  function buildClouds() {
+    var g = new T.Group(); scene.add(g);
+    var tex = mkTex(texCloud(), 1, 1);
+    for (var i = 0; i < 8; i++) {
+      var a = rrT(0, 6.28), r = rrT(700, 1350);
+      // 用 Sprite：永远正对相机，不会侧过去变成一条竖线。
+      // 尺寸和距离都压住了 —— 之前一块云能糊住半边天，看着像天空脏了。
+      var m = new T.SpriteMaterial({ map: tex, transparent: true, opacity: rrT(.3, .5), depthWrite: false, fog: false });
+      var mesh = new T.Sprite(m);
+      mesh.scale.set(rrT(150, 280), rrT(55, 105), 1);
+      mesh.position.set(Math.cos(a) * r, rrT(70, 190), Math.sin(a) * r);
+      mesh.renderOrder = 3;
+      g.add(mesh);
+      cloudMats.push(m); cloudMeshes.push(mesh);
+    }
+  }
   function buildSky() {
     var geo = new T.SphereGeometry(1400, 32, 20);
     skyMat = new T.ShaderMaterial({
@@ -3375,6 +3627,8 @@ var StyleTest = (function () {
 
   /* ==================== 相机 ==================== */
   function updateCam() {
+    var fv = fovFor();
+    if (Math.abs(cam.fov - fv) > .01) { cam.fov = fv; cam.updateProjectionMatrix(); }
     var sp = Math.sin(phi), cp = Math.cos(phi);
     cam.position.set(tgt.x + Math.sin(theta) * cp * dist, tgt.y + sp * dist, tgt.z + Math.cos(theta) * cp * dist);
     cam.lookAt(tgt);
@@ -3389,21 +3643,48 @@ var StyleTest = (function () {
       sun.shadow.camera.updateProjectionMatrix();
     }
   }
-  function frameScene() {
-    // 竖屏和横屏取景不一样：竖屏按「岛占满屏宽」来，横屏稍微退一点
+  // —— 默认机位：站在镇子主街上，不是一上来就俯瞰整座岛 ——
+  var TOWN_VIEW = { t: [-42, 4.2, -38], th: .34, ph: .15 };
+  // 画面里要横跨多宽（世界单位）。竖屏窄 → 只框住街口两三栋；
+  // 横屏宽 → 框住五六栋，街面和房子填满画面，不留大片空白。
+  function townWidth() {
     var a = VW / VH;
-    var k = a < .75 ? 1.0 : (a < 1.2 ? .95 : .9);
-    dist = maxDist() * k;
-    phi = PHI_DEF; theta = .3; tgt.set(0, 1.4, 0);
-    dist = Math.min(dist, maxDist());
-    if (curView && VIEWS[curView]) applyView(curView);
+    return a < .8 ? 26 : (a < 1.2 ? 42 : 58);
+  }
+  function townDist() {
+    var a = VW / VH;
+    var hh = Math.atan(Math.tan(fovFor() * Math.PI / 360) * a);
+    return (townWidth() / 2) / Math.max(.02, Math.tan(hh));
+  }
+  function applyTown() {
+    curView = 'town';
+    tgt.set(TOWN_VIEW.t[0], TOWN_VIEW.t[1], TOWN_VIEW.t[2]);
+    theta = clamp(TOWN_VIEW.th, THETA_MIN, THETA_MAX);
+    phi = clamp(TOWN_VIEW.ph, PHI_MIN, PHI_MAX);
+    dist = clamp(townDist(), DIST_MIN, maxDist());
     updateCam();
   }
+  function frameScene() {
+    if (curView && VIEWS[curView] && curView !== 'town') applyView(curView);
+    else applyTown();
+    updateCam();
+  }
+  // —— 开场推近：从远一点的地方用 1.5 秒推到镇子，缓入缓出。用户一碰就停 ——
+  var intro = { on: false, t0: 0, from: 0, to: 0 };
+  function startIntro() {
+    intro.to = townDist();
+    intro.from = clamp(intro.to * 1.95, DIST_MIN, maxDist());
+    intro.t0 = performance.now();
+    intro.on = true;
+    dist = intro.from;
+    updateCam();
+  }
+  function stopIntro() { intro.on = false; }
   // 固定机位（截图和演示用）。d = 0 表示「刚好把整座岛放进画面」
   var VIEWS = {
+    town:     { t: [-42, 4.2, -38], d: 0, th: .34, ph: .15 },
     all:      { t: [0, 1.4, 0], d: 0, th: .30, ph: .55 },
     center:   { t: [-14, 1.4, 8], d: 250, th: .34, ph: .55 },
-    town:     { t: [-70, 1.4, -56], d: 230, th: .30, ph: .55 },
     farm:     { t: [88, 1.4, -30], d: 250, th: .34, ph: .55 },
     locked:   { t: [-100, 1.4, 34], d: 220, th: .30, ph: .55 },
     coast:    { t: [16, 1.4, 118], d: 240, th: .34, ph: .55 },
@@ -3414,6 +3695,7 @@ var StyleTest = (function () {
   function applyView(name) {
     var v = VIEWS[name];
     if (!v) return;
+    if (name === 'town') { applyTown(); return; }
     curView = name;
     // 画面越窄，同样距离能装下的东西越少，竖屏要拉远一点
     var a = VW / VH;
@@ -3422,7 +3704,7 @@ var StyleTest = (function () {
     dist = v.d ? v.d * k : maxDist() * .98;
     theta = clamp(v.th, THETA_MIN, THETA_MAX);
     phi = clamp(v.ph, PHI_MIN, PHI_MAX);
-    dist = clamp(dist, 45, maxDist());
+    dist = clamp(dist, DIST_MIN, maxDist());
     updateCam();
   }
 
@@ -3443,7 +3725,7 @@ var StyleTest = (function () {
       ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (ptrs.size === 2) {
         var m = mid();
-        dist = clamp(dist0 * pinch0 / Math.max(1, m.d), 45, maxDist());
+        dist = clamp(dist0 * pinch0 / Math.max(1, m.d), DIST_MIN, maxDist());
         panCam(m.x - mid0.x, m.y - mid0.y);
         mid0 = m; updateCam(); return;
       }
@@ -3476,7 +3758,7 @@ var StyleTest = (function () {
     cv.addEventListener('pointercancel', endPtr);
     cv.addEventListener('wheel', function (e) {
       e.preventDefault();
-      dist = clamp(dist * (1 + clamp(e.deltaY, -80, 80) * .0016), 45, maxDist());
+      dist = clamp(dist * (1 + clamp(e.deltaY, -80, 80) * .0016), DIST_MIN, maxDist());
       updateCam();
     }, { passive: false });
   }
@@ -3635,6 +3917,7 @@ var StyleTest = (function () {
 
     // ---- 场景 ----
     initPads();              // 先算好各分区平地的高度
+    initPads();
     buildHeightField();      // 再把地形高度烘成贴图，后面所有东西都要贴坡
     buildSky();
     buildStars();
@@ -3654,6 +3937,7 @@ var StyleTest = (function () {
     var gTrees = buildTrees();
     var gFarm = buildFarm();
     var gOrchard = buildOrchard();
+    buildTownGreen();         // 镇子和广场之间的小绿地
     buildMarket();            // 广场旁的市场
     buildPond();              // 小池塘
     buildNotice();            // 广场上的布告栏
@@ -3676,16 +3960,18 @@ var StyleTest = (function () {
     ZONES.fields = moveTo(gFields, 28, -55, 88, -30);
     ZONES.farm = moveTo(gFarm, 29, -24, 92, 26);
     if (gProps.userData.farm) ZONES.farmProps = moveTo(gProps.userData.farm, 28, -29, 92, 26);
-    ZONES.houses = moveTo(gHouses, -55, -32, -70, -58);
+    ZONES.houses = moveTo(gHouses, -55, -32, -48, -40);   // 镇子搬到广场西边，和广场连成一片
+    for (var bi = 0; bi < BLDG.length; bi++) { BLDG[bi].x += 7; BLDG[bi].z += -8; }
     ZONES.factories = moveTo(gFactories, 6, -78, 66, -92);
     ZONES.locked = moveTo(gLocked, -64, 39, -100, 34);
     ZONES.orchard = moveTo(gOrchard, 37, 62, -110, -14);
     ZONES.coast = gCoast;      // 码头和灯塔直接建在世界坐标上，不用搬
-    if (gPaths.userData.town) gPaths.userData.town.position.set(-15, 0, -26);  // 小镇街道跟着搬
+    if (gPaths.userData.town) gPaths.userData.town.position.set(7, 0, -8);  // 小镇街道跟着搬
     window.__ZONES = ZONES;
     // 分区位置：广场在正中心，小屋在中心偏南，农田在东，仓库谷仓工厂在北边/东北，
     // 西边是罩着云雾的居民区，南边是码头和灯塔。
 
+    buildClouds();
     buildComposer();
     buildSnowfall(QUAL.high.snow);
 
@@ -3697,6 +3983,9 @@ var StyleTest = (function () {
     frameScene();
 
     bindControls();
+    // 开场推近（用户一碰就停；?nointro=1 可跳过，方便截图）
+    if (new URLSearchParams(location.search).get('nointro') !== '1') startIntro();
+    else stopIntro();
 
     // 界面
     var q = new URLSearchParams(location.search);
@@ -3721,6 +4010,28 @@ var StyleTest = (function () {
         document.querySelectorAll('[data-q]').forEach(function (x) { x.classList.toggle('is-on', x === b); });
       });
     });
+    // 开场动画不拦截操作：任何一次按下/触摸都立刻停
+    document.addEventListener('pointerdown', stopIntro, true);
+    document.addEventListener('touchstart', stopIntro, true);
+    document.addEventListener('wheel', stopIntro, true);
+    // 视角按钮：小镇 / 全景
+    document.querySelectorAll('[data-view]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        stopIntro();
+        applyView(b.dataset.view);
+        document.querySelectorAll('[data-view]').forEach(function (x) { x.classList.toggle('is-on', x === b); });
+      });
+    });
+    // 面板折叠 / 展开
+    var tgBtn = document.getElementById('st-toggle'), pn = document.getElementById('st-panel');
+    if (tgBtn && pn) {
+      tgBtn.addEventListener('click', function () {
+        var open = pn.hasAttribute('hidden');
+        if (open) pn.removeAttribute('hidden'); else pn.setAttribute('hidden', '');
+        tgBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        tgBtn.classList.toggle('is-open', open);
+      });
+    }
     var langBtn = document.getElementById('st-lang');
     if (langBtn) langBtn.addEventListener('click', function () { I18n.set(I18n.isEn() ? 'zh' : 'en'); });
 
@@ -3742,6 +4053,17 @@ var StyleTest = (function () {
           mixC(FROMC, TOC, CUR, ease(transT));
           pushC(CUR);
         }
+        // 开场推近
+        if (intro.on) {
+          var ik = clamp((now - intro.t0) / 1500, 0, 1);
+          var ie = ik < .5 ? 4 * ik * ik * ik : 1 - Math.pow(-2 * ik + 2, 3) / 2;
+          dist = lerp(intro.from, intro.to, ie);
+          if (ik >= 1) intro.on = false;
+          updateCam();
+        }
+        // 风
+        windT += dt;
+        for (var wui = 0; wui < windU.length; wui++) windU[wui].uWindT.value = windT;
         // 我的小人
         if (person) person.update({ state: 'stand', now: now, dt: dt });
         // 太阳跟着视点走，阴影才有内容
@@ -3792,6 +4114,15 @@ var StyleTest = (function () {
           }
           cat.card.rotation.y = Math.atan2(cam.position.x - cat.g.position.x, cam.position.z - cat.g.position.z);
         }
+        // 小猫在镇子里慢慢溜达
+        if (cat) {
+          cat.t += dt * .22;
+          var cx2 = catHome.x + Math.sin(cat.t) * 7.5;
+          var cz2 = catHome.z + Math.cos(cat.t * .74) * 4.2;
+          cat.g.position.x = cx2;
+          cat.g.position.z = cz2;
+          cat.g.position.y = heightAt(cx2, cz2);
+        }
         // 牛在牧场里慢慢走
         for (var c = 0; c < cows.length; c++) {
           var cw = cows[c]; cw.t += dt * .25;
@@ -3822,9 +4153,9 @@ var StyleTest = (function () {
             t * .78 + Math.sin(t * 3.1 + p.seed) * t * .36,
             1.5 + t * 2.8 + p.gy,
             Math.cos(t * 2.3 + p.seed) * t * .26);
-          p.sp.scale.set(.44 + t * .88, 1.05 + t * 2.4, 1);
+          p.sp.scale.set(.78 + t * 1.45, 1.0 + t * 2.1, 1);
           var fi = t < .12 ? t / .12 : 1;
-          p.mat.opacity = fi * Math.pow(Math.sin(Math.PI * Math.min(1, t)), .55) * .9;
+          p.mat.opacity = fi * Math.pow(Math.sin(Math.PI * Math.min(1, t)), .55) * .78;
           p.mat.color.copy(smokeCol);
         }
         // 喷泉流水
@@ -3996,6 +4327,8 @@ var StyleTest = (function () {
       scene.traverse(function (o) { if (o.name === name) { o.visible = !!visible; n++; } });
       return n;
     },
+    // 每栋建筑底面的倾角和与地面的缝隙
+    tiltReport: function () { return tiltReport(); },
     // 性能自检：网格数 / 三角形 / 贴图数量
     stats: function () {
       var meshes = 0, tris = 0, list = [];
