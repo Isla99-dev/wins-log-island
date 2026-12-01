@@ -1,0 +1,46 @@
+/*
+ * 风格试验页（style-test.html）：温馨美式小镇
+ * 独立页面，只在 style-test 分支用，不影响正式的 index.html。
+ * 面板沿用 v3 玻璃质感规范（css/glass-tokens.css，数值原样用）。
+ */
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;overflow:hidden;background:#1b2534;
+  font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,-apple-system,"Segoe UI",sans-serif;
+  -webkit-text-size-adjust:100%;color:var(--text)}
+#st-cv{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+#st-cv.is-drag{cursor:grabbing}
+
+.st-hud{position:fixed;inset:0;pointer-events:none;
+  padding:var(--edge);display:flex;flex-direction:column;gap:var(--gap);align-items:flex-start}
+.st-panel{pointer-events:auto;padding:16px 18px;width:min(360px,100%);
+  display:flex;flex-direction:column;gap:13px}
+.st-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.st-headtext{min-width:0}
+.st-title{margin:0;font-size:15px;font-weight:700;line-height:1.4}
+.st-sub{margin:3px 0 0;font-size:11.5px;line-height:1.5;color:var(--text-2)}
+.st-lang{flex:none;border:var(--pill-border);background:var(--pill-bg);color:var(--text);
+  border-radius:var(--r-pill);padding:5px 12px;font:inherit;font-size:12px;cursor:pointer}
+.st-lang:hover{background:rgba(255,255,255,.8)}
+
+.st-field{display:flex;align-items:center;gap:10px}
+.st-lab{flex:none;font-size:12px;color:var(--text-2)}
+.st-seg{display:flex;gap:6px;flex-wrap:wrap}
+.st-pill{display:inline-flex;align-items:center;gap:6px;
+  border:var(--pill-border);background:var(--pill-bg);color:var(--text);
+  border-radius:var(--r-pill);padding:7px 14px;font:inherit;font-size:13px;cursor:pointer;
+  transition:background .18s,color .18s,border-color .18s}
+.st-pill .ico{opacity:.72}
+.st-pill:hover{background:rgba(255,255,255,.8)}
+.st-pill.is-on{background:var(--win-bg);color:var(--win-text);border-color:rgba(122,154,102,.6)}
+.st-pill.is-on .ico{opacity:1}
+
+.st-note{margin:0;font-size:11.5px;line-height:1.65;color:var(--text-2)}
+.st-hint{pointer-events:none;margin:0;margin-top:auto;padding:8px 15px;
+  border-radius:var(--r-pill);font-size:11.5px;color:var(--text-2)}
+
+@media (max-width:560px){
+  .st-hud{padding:14px;gap:10px}
+  .st-panel{width:100%;padding:13px 15px;gap:11px}
+  .st-title{font-size:14px}
+  .st-pill{padding:6px 11px;font-size:12.5px}
+}

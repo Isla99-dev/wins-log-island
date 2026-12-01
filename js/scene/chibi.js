@@ -171,11 +171,19 @@ var Chibi = (function () {
   var HAIR = "#2b2b33", HAIR_DARK = "#1c1c22", HAIR_SHINE = "#7a7a88", GLASSES = "#f4f1ea";
   var TEE = "#e3a072", TEE_DARK = "#c4825a", RIB = "#d4895c", PRINT = "#f6ead7", SHORTS = "#4a4752", SHOE = "#7a6458";
 
+  /* ================= 可选配色 =================
+   * create({ palette: {...} }) 能换一整套衣服和头发的颜色，用来做好几个穿着不同的岛民。
+   * 不传 palette 时用上面这些默认值，小人一点都不会变。
+   * 可选字段：skin / skinDark / hair / hairDark / hairShine / glasses / tee / teeDark / rib / print / shorts / shoe
+   */
+  function pick(pal, key, def) { return (pal && pal[key]) || def; }
+
   // T 恤上的印花：米白色的小圆圈、小波浪线、小星星，零散分布（可以无缝平铺）
-  function teePrint() {
+  function teePrint(base, print) {
+    base = base || TEE; print = print || PRINT;
     var c = document.createElement("canvas"); c.width = c.height = 512; var g = c.getContext("2d");
-    g.fillStyle = TEE; g.fillRect(0, 0, 512, 512);
-    g.strokeStyle = PRINT; g.fillStyle = PRINT; g.lineWidth = 9; g.lineCap = "round"; g.lineJoin = "round";
+    g.fillStyle = base; g.fillRect(0, 0, 512, 512);
+    g.strokeStyle = print; g.fillStyle = print; g.lineWidth = 9; g.lineCap = "round"; g.lineJoin = "round";
     var rnd = (function (a) { return function () { a = (a * 16807) % 2147483647; return a / 2147483647; }; })(7);
     function star(x, y, r) { g.beginPath(); for (var i = 0; i < 10; i++) { var a = i / 10 * Math.PI * 2 - Math.PI / 2, rr = i % 2 ? r * .45 : r; g.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); } g.closePath(); g.fill(); }
     function wave(x, y, w, rot) { g.save(); g.translate(x, y); g.rotate(rot); g.beginPath(); g.moveTo(-w / 2, 0); for (var k = 0; k <= 3; k++) g.quadraticCurveTo(-w / 2 + (k + .5) * w / 4, k % 2 ? 9 : -9, -w / 2 + (k + 1) * w / 4, 0); g.stroke(); g.restore(); }
@@ -228,6 +236,13 @@ var Chibi = (function () {
   function create(opts) {
     opts = opts || {};
     var T = THREE, R = .2;
+    // 配色：默认就是原来那套，传 palette 才换
+    var PAL = opts.palette || null;
+    var cSkin = pick(PAL, 'skin', SKIN), cSkinDark = pick(PAL, 'skinDark', SKIN_DARK);
+    var cHair = pick(PAL, 'hair', HAIR), cHairDark = pick(PAL, 'hairDark', HAIR_DARK), cHairShine = pick(PAL, 'hairShine', HAIR_SHINE);
+    var cGlasses = pick(PAL, 'glasses', GLASSES);
+    var cTee = pick(PAL, 'tee', TEE), cTeeDark = pick(PAL, 'teeDark', TEE_DARK), cRib = pick(PAL, 'rib', RIB), cPrint = pick(PAL, 'print', PRINT);
+    var cShorts = pick(PAL, 'shorts', SHORTS), cShoe = pick(PAL, 'shoe', SHOE);
     var root = new T.Group();
     var head = new T.Group(); head.position.y = .62; root.add(head);
     var OUT = outlineMat(.0045);
@@ -244,8 +259,8 @@ var Chibi = (function () {
       }
       geo.computeVertexNormals(); return geo;
     }
-    var SH = shadowTint(SKIN, SKIN_DARK);
-    var skinM = soft(new T.MeshToonMaterial({ color: new T.Color(SKIN) }), SH);
+    var SH = shadowTint(cSkin, cSkinDark);
+    var skinM = soft(new T.MeshToonMaterial({ color: new T.Color(cSkin) }), SH);
     var headGeo = shapeHead(new T.SphereGeometry(R, 64, 48), R);
     var headMesh = new T.Mesh(headGeo, skinM); head.add(headMesh);
     var hull = new T.Mesh(headGeo, OUT); headMesh.add(hull);
@@ -259,9 +274,9 @@ var Chibi = (function () {
     // 头上一点：a 是绕头的角度（0 = 正前方），t 是从头顶往下的角度，r 是离头中心多远（和头一样压扁）
     function sp(a, t, r) { return new T.Vector3(r * Math.sin(t) * Math.sin(a) * 1.1, r * Math.cos(t), r * Math.sin(t) * Math.cos(a) * .95); }
     function hang(a, y, r) { return new T.Vector3(r * Math.sin(a) * 1.1, y, r * Math.cos(a) * .95); } // 头下面垂着的点
-    var hairM = soft(new T.MeshToonMaterial({ color: new T.Color(HAIR) }), shadowTint(HAIR, HAIR_DARK));
-    var innerM = soft(new T.MeshToonMaterial({ color: new T.Color(HAIR_DARK), side: T.DoubleSide }), [.85, .85, .85]);
-    var shineM = soft(new T.MeshToonMaterial({ color: new T.Color(HAIR_SHINE) }), [.8, .8, .82]);
+    var hairM = soft(new T.MeshToonMaterial({ color: new T.Color(cHair) }), shadowTint(cHair, cHairDark));
+    var innerM = soft(new T.MeshToonMaterial({ color: new T.Color(cHairDark), side: T.DoubleSide }), [.85, .85, .85]);
+    var shineM = soft(new T.MeshToonMaterial({ color: new T.Color(cHairShine) }), [.8, .8, .82]);
     var HOUT = outlineMat(.0035);
     var hair = new T.Group(); head.add(hair);
     var locks = []; // 每一片都挂在自己的发根上，之后走路时可以弹簧摆动
@@ -323,7 +338,7 @@ var Chibi = (function () {
 
     // ================= 白色粗框眼镜 =================
     var glasses = new T.Group(); head.add(glasses);
-    var gM = soft(new T.MeshToonMaterial({ color: new T.Color(GLASSES) }), [.86, .86, .88]);
+    var gM = soft(new T.MeshToonMaterial({ color: new T.Color(cGlasses) }), [.86, .86, .88]);
     var GOUT = outlineMat(.003);
     function frameGeo(w, h, bar, r) {
       var sh = new T.Shape(); roundRectPath(sh, -w / 2, -h / 2, w, h, r);
@@ -344,11 +359,11 @@ var Chibi = (function () {
 
     // ================= 身体和衣服 =================
     var body = new T.Group(); root.add(body);
-    var printTex = teePrint();
-    var teeM = soft(new T.MeshToonMaterial({ map: printTex, side: T.DoubleSide }), shadowTint(TEE, TEE_DARK));
-    var ribM = soft(new T.MeshToonMaterial({ color: new T.Color(RIB) }), [.86, .84, .84]);
-    var shortsM = soft(new T.MeshToonMaterial({ color: new T.Color(SHORTS) }), [.78, .78, .8]);
-    var shoeM = soft(new T.MeshToonMaterial({ color: new T.Color(SHOE) }), [.8, .78, .78]);
+    var printTex = teePrint(cTee, cPrint);
+    var teeM = soft(new T.MeshToonMaterial({ map: printTex, side: T.DoubleSide }), shadowTint(cTee, cTeeDark));
+    var ribM = soft(new T.MeshToonMaterial({ color: new T.Color(cRib) }), [.86, .84, .84]);
+    var shortsM = soft(new T.MeshToonMaterial({ color: new T.Color(cShorts) }), [.78, .78, .8]);
+    var shoeM = soft(new T.MeshToonMaterial({ color: new T.Color(cShoe) }), [.8, .78, .78]);
     var BOUT = outlineMat(.0035), SOUT = outlineMat(.0025);
     function withOutline(mesh, o) { mesh.add(new T.Mesh(mesh.geometry, o || BOUT)); return mesh; }
     // 方方正正的宽松 T 恤：截面是圆角方形，从领口往下展开到肩膀，再直直地垂到过臀，下摆稍微张开
@@ -375,7 +390,7 @@ var Chibi = (function () {
       var sg = new T.CylinderGeometry(.056, .066, .12, 24, 1, true); sg.translate(0, -.055, 0);
       var su = sg.attributes.uv; for (var i = 0; i < su.count; i++) su.setXY(i, su.getX(i) * .9, su.getY(i) * .4);
       arm.add(withOutline(new T.Mesh(sg, teeM)));
-      var cuff = withOutline(new T.Mesh(new T.CylinderGeometry(.0665, .068, .02, 24, 1, true), soft(new T.MeshToonMaterial({ color: new T.Color(RIB), side: T.DoubleSide }), [.86, .84, .84])), SOUT); cuff.position.y = -.112; arm.add(cuff); // 袖口的罗纹
+      var cuff = withOutline(new T.Mesh(new T.CylinderGeometry(.0665, .068, .02, 24, 1, true), soft(new T.MeshToonMaterial({ color: new T.Color(cRib), side: T.DoubleSide }), [.86, .84, .84])), SOUT); cuff.position.y = -.112; arm.add(cuff); // 袖口的罗纹
       var fore = new T.Group(); fore.position.y = -.1; fore.rotation.z = -s * .5; arm.add(fore); // 前臂往下垂，比袖子更竖
       var f = withOutline(new T.Mesh(new T.CylinderGeometry(.021, .023, .09, 12), skinM), SOUT); f.position.y = -.04; fore.add(f);
       var hand = withOutline(new T.Mesh(new T.SphereGeometry(.031, 16, 12), skinM), SOUT); hand.position.y = -.092; hand.scale.set(.95, 1.05, .9); fore.add(hand);
