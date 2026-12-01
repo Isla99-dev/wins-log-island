@@ -477,58 +477,59 @@ var StyleTest = (function () {
           { near: 1.25, far: 4.6, amt: .8, col: 0xb9cbd8 }
         ]
       },
-      exposure: .7, bloom: .12, lamps: .06, snow: false, stars: 0, chibi: 1, smoke: 0xfff2e2, dew: false
+      exposure: .7, bloom: .12, lamps: .06, snow: false, stars: 0, chibi: 1, smoke: 0xfff2e2, dew: false, mist: .32
     },
-    // 清晨：冷粉蓝的柔光，太阳还低，空气里有点薄雾，草上有露水
+    // 清晨：整体偏冷，太阳压得很低（影子拉长），跟午后拉得开
     morning: {
-      sun: { color: 0xffe7e1, intensity: 1.62, pos: [-27, 15, 23] },
-      hemi: { sky: 0xd9e7f5, ground: 0xc7c1b2, intensity: .62 },
-      sky: { top: 0x8cb3dd, mid: 0xc9d9e9, bot: 0xe9e0dd },
+      sun: { color: 0xf4e0ea, intensity: 1.5, pos: [-34, 11, 26] },
+      hemi: { sky: 0xc4dcf7, ground: 0xacb0ba, intensity: .56 },
+      sky: { top: 0x679ad6, mid: 0xb7d2ea, bot: 0xdcd5e2 },
       fog: {
-        color: 0xd3dee9, near: 70, far: 230,
+        color: 0xbbd0e6, near: 70, far: 230,
         layers: [
-          { near: -.38, far: .56, amt: .19, col: 0xe5eff7 },
-          { near: .52, far: 1.35, amt: .38, col: 0xd3dee9 },
-          { near: 1.2, far: 4.4, amt: .76, col: 0xc9d9e6 }
+          { near: -.38, far: .56, amt: .19, col: 0xd7e9f8 },
+          { near: .52, far: 1.35, amt: .38, col: 0xbbd0e6 },
+          { near: 1.2, far: 4.4, amt: .76, col: 0xb0c8de }
         ]
       },
-      exposure: .78, bloom: .14, lamps: .02, snow: false, stars: 0, chibi: 1, smoke: 0xf0f4f8, dew: true
+      exposure: .75, bloom: .14, lamps: .02, snow: false, stars: 0, chibi: 1, smoke: 0xe6edf8, dew: true, mist: .3
     },
     // 黄昏：天空是暖粉橙的，但地面看得清、草还是绿的，
     // 阴影用偏紫蓝的补光填，别变成黑棕，整体别发黄
     dusk: {
-      sun: { color: 0xffd3bf, intensity: 1.74, pos: [-31, 9, 11] },
-      hemi: { sky: 0xa6b6e2, ground: 0x8285b0, intensity: .95 },
-      sky: { top: 0x3f5488, mid: 0xd08e92, bot: 0xf5cdb6 },
+      sun: { color: 0xffc088, intensity: 1.88, pos: [-31, 8, 11] },
+      hemi: { sky: 0x9bb0e6, ground: 0x7a79b6, intensity: .86 },
+      sky: { top: 0x2c4079, mid: 0xe07f63, bot: 0xffc98d },
       fog: {
-        color: 0xc4a09a, near: 52, far: 200,
+        color: 0xc4836a, near: 52, far: 200,
         layers: [
-          { near: -.33, far: .62, amt: .18, col: 0xf2c8b6 },
-          { near: .56, far: 1.42, amt: .42, col: 0xc4a09a },
-          { near: 1.26, far: 4.6, amt: .82, col: 0xd9ab98 }
+          { near: -.33, far: .62, amt: .18, col: 0xf9b28c },
+          { near: .56, far: 1.42, amt: .42, col: 0xc4836a },
+          { near: 1.26, far: 4.6, amt: .82, col: 0xe2946f }
         ]
       },
-      exposure: .78, bloom: .16, lamps: .55, snow: false, stars: .22, chibi: .9, smoke: 0xffc79a, dew: false
+      exposure: .8, bloom: .3, lamps: 1.3, snow: false, stars: .22, chibi: .9, smoke: 0xffc79a, dew: false, mist: .26
     },
-    // 雪夜：蓝紫色的夜，亮度是之前的 2 倍多，雪地是淡蓝白，窗灯暖黄
+    // 雪夜：深蓝到靛蓝的夜。环境光压得很低，靠月光把雪面拉出体积，
+    // 窗灯和路灯用暖黄，远景也看得到一点暖色。
     night: {
-      sun: { color: 0xbcd2ff, intensity: 1.15, pos: [-18, 26, -13] },
-      hemi: { sky: 0x6d8ad0, ground: 0x44537a, intensity: .95 },
-      sky: { top: 0x1a2748, mid: 0x2e4372, bot: 0x51689c },
+      sun: { color: 0xc3d3f0, intensity: .62, pos: [-30, 17, 16] },
+      hemi: { sky: 0x4d5e86, ground: 0x262e42, intensity: .52 },
+      sky: { top: 0x050916, mid: 0x0e1731, bot: 0x1d2949 },
       fog: {
-        color: 0x28365c, near: 45, far: 300,
+        color: 0x2a3a5e, near: 45, far: 300,
         layers: [
-          { near: -.35, far: .6, amt: .2, col: 0x3c5382 },
-          { near: .55, far: 1.4, amt: .46, col: 0x28365c },
-          { near: 1.25, far: 4.6, amt: .84, col: 0x3d5480 }
+          { near: -.35, far: .6, amt: .16, col: 0x3d5280 },
+          { near: .55, far: 1.4, amt: .38, col: 0x2a3a5e },
+          { near: 1.25, far: 4.6, amt: .78, col: 0x33456b }
         ]
       },
-      exposure: 1.3, bloom: .42, lamps: 1.4, snow: true, stars: 1, chibi: .78, smoke: 0xa8bde0, dew: false
+      exposure: .92, bloom: .5, lamps: 2.0, snow: true, stars: 1, chibi: .78, smoke: 0x8fa6cc, dew: false, mist: .05
     }
   };
   var QUAL = {
-    high: { pr: 2, shadow: 2048, bloom: true, shadows: true, snow: 2400, dof: true },
-    mid: { pr: 1.35, shadow: 1024, bloom: true, shadows: true, snow: 1200, dof: true },
+    high: { pr: 2, shadow: 2048, bloom: true, shadows: true, snow: 3400, dof: true },
+    mid: { pr: 1.35, shadow: 1024, bloom: true, shadows: true, snow: 1800, dof: true },
     low: { pr: 1, shadow: 512, bloom: false, shadows: false, snow: 400, dof: false }
   };
 
@@ -575,7 +576,8 @@ var StyleTest = (function () {
       skyTop: col(p.sky.top), skyMid: col(p.sky.mid), skyBot: col(p.sky.bot),
       fogColor: col(p.fog.color), fogNear: p.fog.near, fogFar: p.fog.far,
       fog3: p.fog.layers.map(function (L) { return { c: col(L.col), n: L.near, f: L.far, a: L.amt }; }),
-      exposure: p.exposure, bloom: p.bloom, lamps: p.lamps, chibi: p.chibi, dew: !!p.dew
+      exposure: p.exposure, bloom: p.bloom, lamps: p.lamps, chibi: p.chibi, dew: !!p.dew,
+      mist: p.mist == null ? .32 : p.mist
     };
   }
   function copyC(target, src) { // target 抄 src
@@ -588,6 +590,7 @@ var StyleTest = (function () {
       target.fog3[fi].n = src.fog3[fi].n; target.fog3[fi].f = src.fog3[fi].f; target.fog3[fi].a = src.fog3[fi].a;
     }
     target.exposure = src.exposure; target.bloom = src.bloom; target.lamps = src.lamps; target.chibi = src.chibi; target.dew = src.dew;
+    target.mist = src.mist;
   }
   function mixC(a, b, c, t) { // a=起点 b=终点 c=结果
     c.sunColor.copy(a.sunColor).lerp(b.sunColor, t); c.sunI = lerp(a.sunI, b.sunI, t); c.sunPos.copy(a.sunPos).lerp(b.sunPos, t);
@@ -602,6 +605,7 @@ var StyleTest = (function () {
     }
     c.exposure = lerp(a.exposure, b.exposure, t); c.bloom = lerp(a.bloom, b.bloom, t); c.lamps = lerp(a.lamps, b.lamps, t);
     c.chibi = lerp(a.chibi, b.chibi, t); c.dew = t < .5 ? a.dew : b.dew;
+    c.mist = lerp(a.mist, b.mist, t);
   }
   function copyOf(c) {
     return {
@@ -610,7 +614,7 @@ var StyleTest = (function () {
       skyTop: c.skyTop.clone(), skyMid: c.skyMid.clone(), skyBot: c.skyBot.clone(),
       fogColor: c.fogColor.clone(), fogNear: c.fogNear, fogFar: c.fogFar,
       fog3: c.fog3.map(function (L) { return { c: L.c.clone(), n: L.n, f: L.f, a: L.a }; }),
-      exposure: c.exposure, bloom: c.bloom, lamps: c.lamps, chibi: c.chibi, dew: c.dew
+      exposure: c.exposure, bloom: c.bloom, lamps: c.lamps, chibi: c.chibi, dew: c.dew, mist: c.mist
     };
   }
   function pushC(c) {
@@ -623,12 +627,12 @@ var StyleTest = (function () {
     outPass.uniforms.exposure.value = c.exposure;
     if (bloomPass) bloomPass.strength = c.bloom * DBG.bloom;
     for (var i = 0; i < lamps.length; i++) lamps[i].m.emissiveIntensity = lamps[i].k * c.lamps;
-    for (var gi = 0; gi < glows.length; gi++) glows[gi].opacity = glows[gi].userData.baseOpacity * (1 - c.lamps * .72);
+    for (var gi = 0; gi < glows.length; gi++) glows[gi].opacity = glows[gi].userData.baseOpacity * Math.max(0, 1 - c.lamps * .72);
     // 清晨的露水：草地反一点光，像刚浇过
     if (MT.grass) { MT.grass.roughness = c.dew ? .74 : .95; MT.grass.metalness = c.dew ? .04 : 0; }
     // 待解锁区的雾团：跟着当天的雾色走，别永远是一坨脏白
     for (var mi = 0; mi < mistMats.length; mi++) {
-      mistMats[mi].color.copy(c.fogColor).lerp(MIST_WHITE, .32);
+      mistMats[mi].color.copy(c.fogColor).lerp(MIST_WHITE, c.mist);
       mistMats[mi].opacity = mistMats[mi].userData.baseOpacity * DBG.mist;
     }
     if (person) Chibi.setBrightness(c.chibi);
@@ -941,7 +945,7 @@ var StyleTest = (function () {
     return m;
   }
   function lampMat(k) {
-    var m = stdMat(0x2b3446, { rough: .22, metal: .1, emissive: 0xffb56a, ei: 0 });
+    var m = stdMat(0x2b3446, { rough: .22, metal: .1, emissive: 0xffb454, ei: 0 });
     lamps.push({ m: m, k: k == null ? 2.8 : k });
     return m;
   }
@@ -1322,24 +1326,24 @@ var StyleTest = (function () {
     // 缓的地方（海湾）自然铺出一片沙滩，陡的地方（岬角）自然收成崖。
     // 沙地的颜色带 alpha：靠草地那头淡出，靠海里那头也淡出，两头都不留硬边。
     var bv = [], bu = [], bcol = [], bi = [];
-    var BR = 4;   // 沙滩径向分段
+    var BR = 2;   // 沙滩径向分段（3 行：内侧淡出 → 岸线最实）
     for (var bj = 0; bj <= BR; bj++) {
       for (var bi2 = 0; bi2 <= NA; bi2++) {
         var ba = bi2 / NA * Math.PI * 2;
         var bcr = coastR(ba);
-        // 从岸线往岛里找：地面还高于 +1.8 的最远处
+        // 从岸线往岛里找地面升过 +1.4 的地方，但最多只往里找 10 个单位。
+        // （以前是往里找 28% 的半径，平地一带会一直找不到，
+        //   沙滩网格就被拉成两块长长的三角形糊在草地上）
         var rA = bcr;
-        for (var s2 = 1; s2 <= 40; s2++) {
-          var rr2 = bcr * (1 - s2 / 40 * .28);
+        for (var s2 = 1; s2 <= 20; s2++) {
+          var rr2 = bcr - s2 * .5;
           var h2 = terrainJS(Math.cos(ba) * rr2, Math.sin(ba) * rr2);
-          if (h2 >= 1.8) { rA = rr2; break; }
+          if (h2 >= 1.4) { rA = rr2; break; }
         }
-        var rowR, rowY, rowA;
+        var rowR, rowA;
         if (bj === 0) { rowR = rA; rowA = 0; }
         else if (bj === 1) { rowR = lerp(rA, bcr, .55); rowA = .45; }
-        else if (bj === 2) { rowR = bcr; rowA = .92; }
-        else if (bj === 3) { rowR = bcr + 1.5; rowA = .78; }
-        else { rowR = bcr + 4.2; rowA = 0; }
+        else { rowR = bcr; rowA = .95; }
         var bx = Math.cos(ba) * rowR, bz = Math.sin(ba) * rowR;
         bv.push(bx, groundY(bx, bz) + .07, bz);
         bu.push(bi2 / NA * 30, bj * 3);
@@ -1409,6 +1413,44 @@ var StyleTest = (function () {
     sea.depthWrite = false;
     sm.receiveShadow = false;   // 海面是平面，接阴影会出现放射条纹
     seaMesh = sm;
+
+    // ---- 浪花：贴着岸边一圈细细的白浪 ----
+    // 以前沙滩有一圈透明渐变糊在水面上，远远看着毛茸茸的；
+    // 现在沙滩只到岸线为止，水面上的浪花单独一圈，边缘整整齐齐。
+    var fw = [], fu = [], fc = [], fi = [];
+    var FR = 3;
+    for (var fj = 0; fj <= FR; fj++) {
+      var ft = fj / FR;
+      for (var fk = 0; fk <= NA; fk++) {
+        var fa = fk / NA * Math.PI * 2;
+        var fcr = coastR(fa);
+        // 每一圈的宽窄和位置都带点噪声，浪才不像机器画的圈
+        var wob = 1 + .17 * Math.sin(fa * 7 + 1.3) + .1 * Math.sin(fa * 13 - .7);
+        var wr3 = lerp(fcr + .4, fcr + 3.6 * wob, ft);
+        fw.push(Math.cos(fa) * wr3, SEA_Y + .07, Math.sin(fa) * wr3);
+        fu.push(fk / NA * 26, ft);
+        var fal = (1 - ft) * .62 * (.55 + .45 * Math.sin(fa * 5 + .8));
+        fc.push(1, 1, 1, fal);
+      }
+    }
+    for (var fjj = 0; fjj < FR; fjj++) {
+      for (var fii = 0; fii < NA; fii++) {
+        var f0 = fii * (FR + 1) + fjj, f1 = f0 + 1;
+        var f2 = (fii + 1) * (FR + 1) + fjj, f3 = f2 + 1;
+        fi.push(f0, f2, f1, f1, f2, f3);   // 绕向要朝上
+      }
+    }
+    var foamGeo = new T.BufferGeometry();
+    foamGeo.setAttribute('position', new T.BufferAttribute(new Float32Array(fw), 3));
+    foamGeo.setAttribute('uv', new T.BufferAttribute(new Float32Array(fu), 2));
+    foamGeo.setAttribute('color', new T.BufferAttribute(new Float32Array(fc), 4));
+    foamGeo.setIndex(fi);
+    foamGeo.computeVertexNormals();
+    var foam = stdMat(0xeef4fa, { rough: .9, noGround: true, transparent: true });
+    foam.vertexColors = true;
+    var fm = addMesh(g, foamGeo, foam, 0, 0, 0, { cast: false });
+    fm.renderOrder = 3;   // 压在海面之上
+    fm.receiveShadow = false;
     // 礁石：几块石头戳在浅水里
     var reef = [];
     for (var rf = 0; rf < 11; rf++) {
@@ -1430,7 +1472,7 @@ var StyleTest = (function () {
     snowGeo.setAttribute('uv', new T.BufferAttribute(new Float32Array(uv), 2));
     snowGeo.setIndex(idx);
     snowGeo.computeVertexNormals();
-    var snowMat = stdMat(0xc6d2e6, { map: mkTex(texSnowGround(), 1, 1), rough: .95, noGround: true });
+    var snowMat = stdMat(0xd2dcec, { map: mkTex(texSnowGround(), 1, 1), rough: .95, noGround: true });
     snowMat.map.wrapS = snowMat.map.wrapT = T.RepeatWrapping;
     var sn = addMesh(g, snowGeo, snowMat, 0, 0, 0, { cast: false });
     sn.visible = false; snowMeshes.push(sn);
@@ -3204,11 +3246,16 @@ var StyleTest = (function () {
   }
 
   /* ==================== 飘雪 ==================== */
+  // 飘雪撒开的范围：跟着相机远近走。
+  // 以前固定撒在目标周围 42 个单位内，远景一看就是一小块方形白斑，
+  // 把广场那一带整个盖住了。
+  function snowSpread() { return 42 + dist * .055; }
   function buildSnowfall(count) {
     if (snowPoints) { scene.remove(snowPoints); snowPoints.geometry.dispose(); snowPoints.material.dispose(); snowPoints = null; }
     var pos = new Float32Array(count * 3), fall = new Float32Array(count);
+    var spr = snowSpread();
     for (var i = 0; i < count; i++) {
-      pos[i * 3] = rr(-42, 42); pos[i * 3 + 1] = rr(0, 26); pos[i * 3 + 2] = rr(-42, 42);
+      pos[i * 3] = rr(-spr, spr); pos[i * 3 + 1] = rr(0, 26); pos[i * 3 + 2] = rr(-spr, spr);
       fall[i] = rr(.7, 2.1);
     }
     var g = new T.BufferGeometry();
@@ -3580,7 +3627,7 @@ var StyleTest = (function () {
     MT.comb = stdMat(0xb5503f, { rough: .7 });
     MT.water = stdMat(PAL.water, { rough: .38, metal: .05, transparent: true, opacity: .92, noGround: true });
     MT.snow = stdMat(0xc2cfe4, { map: mkTex(texSnow(), 2, 2), rough: .93 });
-    MT.snowGround = stdMat(0xc6d2e6, { map: mkTex(texSnowGround(), 1, 1), rough: .95 });
+    MT.snowGround = stdMat(0xd2dcec, { map: mkTex(texSnowGround(), 1, 1), rough: .95 });
     MT.glass = lampMat(2.8);
     MT.lampGlass = lampMat(3.4);
     MT.bulb = lampMat(3.6);
@@ -3795,11 +3842,16 @@ var StyleTest = (function () {
         // 飘雪
         if (snowPoints && snowPoints.visible) {
           var p2 = snowPos.array;
+          var spr = snowSpread();
           for (var i = 0; i < snowFall.length; i++) {
             p2[i * 3 + 1] -= snowFall[i] * dt;
             p2[i * 3] += Math.sin(now * .0009 + i) * dt * .3;
             p2[i * 3 + 2] += Math.cos(now * .0007 + i * 1.7) * dt * .22;
-            if (p2[i * 3 + 1] < 0) { p2[i * 3 + 1] = 26; p2[i * 3] = tgt.x + rr(-42, 42); p2[i * 3 + 2] = tgt.z + rr(-42, 42); }
+            if (p2[i * 3 + 1] < 0) {
+              p2[i * 3 + 1] = 26;
+              p2[i * 3] = tgt.x + rr(-spr, spr);
+              p2[i * 3 + 2] = tgt.z + rr(-spr, spr);
+            }
           }
           snowPos.needsUpdate = true;
         }
