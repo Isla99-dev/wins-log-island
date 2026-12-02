@@ -560,7 +560,7 @@ var IslandV2 = (function () {
     STATS = { houses: 0, fruitTrees: 0, pines: 0, farms: 0, windmill: 0, backTrees: 0,
       bushes: 0, flowerClusters: 0, grassTufts: 0, grassClumps: 0, benches: 0, barrels: 0, crates: 0,
       clotheslines: 0, lampPosts: 0, signposts: 0, hayBales: 0, carts: 0, scarecrows: 0,
-      paths: 0, wornSoil: 0, windows: 0 };
+      paths: 0, wornSoil: 0, windows: 0, mailboxes: 0 };
     var R = A.rng(7);
     var FL = [A.PAL.flowerWhite, A.PAL.flowerYellow, A.PAL.flowerCoral, A.PAL.flowerBlue, A.PAL.flowerPink];
     var clusters = [];    // 花的团
