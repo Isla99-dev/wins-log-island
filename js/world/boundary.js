@@ -364,7 +364,8 @@ window.WorldBoundary = (function () {
       var gt = sd.gt;
       // 立柱
       var post = new T.CylinderGeometry(.07, .09, 1.55, 8);
-      post.translate(gt.x, .775, gt.z);
+      // 立柱放在牌子**后面**（往远离区域中心的方向挪 15cm），不然会从牌子正中间穿出来挡住字
+      post.translate(gt.x - sd.fx * .15, .775, gt.z - sd.fz * .15);
       posts.push(post);
       // 牌面（正反两面，字都是正的）
       var ang = Math.atan2(sd.fx, sd.fz);
