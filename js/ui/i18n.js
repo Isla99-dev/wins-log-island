@@ -529,6 +529,15 @@ var I18n = (function () {
       "st.note.night": "雪落下来，街灯和窗户把广场照暖。",
       "st.hint": "拖动旋转 · 滚轮或双指缩放 · 右键拖动平移",
       "st.sample.cap": "样品台 · 美术规格 v1",
+      "st.island.title": "新岛测试 · 海里的一座小岛",
+      "st.island.sub": "样品台的画风，铺成整座岛",
+      "st.island.cap": "新岛测试 · 第 1 步：扩岛 + 手机滑动",
+      "st.island.view": "机位",
+      "st.island.view.town": "小镇",
+      "st.island.view.near": "近景",
+      "st.island.view.far": "全景",
+      "st.island.note": "画风和样品台一模一样（色板、光照、草密度、镜头参数都没动），这一版只把岛放大、把手机滑动修好。",
+      "st.island.hint": "单指左右转 · 上下平移 · 双指捏合缩放",
       "footnote": "数据只保存在这台电脑的浏览器里"
     },
 
@@ -1046,6 +1055,15 @@ var I18n = (function () {
       "st.note.night": "Snow falls, and the lamps and windows keep the square warm.",
       "st.hint": "Drag to rotate · wheel or pinch to zoom · right-drag to pan",
       "st.sample.cap": "Sample bench · Art spec v1",
+      "st.island.title": "Island test · an island in the sea",
+      "st.island.sub": "The sample-bench look, spread over a whole island",
+      "st.island.cap": "Island test · Step 1: bigger island + mobile swipe",
+      "st.island.view": "Shot",
+      "st.island.view.town": "Town",
+      "st.island.view.near": "Close-up",
+      "st.island.view.far": "Wide",
+      "st.island.note": "Same look as the sample bench (palette, light, grass density, camera all untouched) — this round only grows the island and fixes the mobile swipe.",
+      "st.island.hint": "Drag sideways to turn · up/down to pan · pinch to zoom",
       "footnote": "Your data stays in this computer's browser"
     }
   };

@@ -1,0 +1,13 @@
+/*
+ * 新岛测试页（island-test.html）
+ * 面板和样品台页共用 css/style-test.css，这里只补新岛自己那几处。
+ */
+.st-sample-cap{left:16px;top:56px}
+
+/* 机位按钮：三个一排，手机上不换行 */
+#st-shots .st-pill{padding:7px 12px;font-size:12.5px}
+
+@media (max-width:560px){
+  #st-shots .st-pill{padding:6px 10px;font-size:12px}
+  .st-sample-cap{left:14px;top:52px;font-size:11.5px}
+}
