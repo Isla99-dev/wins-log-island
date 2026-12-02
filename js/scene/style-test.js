@@ -3844,6 +3844,14 @@ var StyleTest = (function () {
   /* ==================== 初始化 ==================== */
   function init() {
     cv = document.getElementById('st-cv');
+    // 样品台模式：?sample=1 —— 只摆样品，不建主场景
+    if (new URLSearchParams(location.search).get('sample') === '1') {
+      var hud = document.querySelector('.st-hud');
+      if (hud) hud.style.display = 'none';
+      var cap = document.getElementById('st-sample-cap');
+      if (cap) cap.hidden = false;
+      if (window.SampleBench) { SampleBench.start(cv); return; }
+    }
     renderer = new T.WebGLRenderer({ canvas: cv, antialias: true, powerPreference: 'high-performance' });
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = T.PCFSoftShadowMap;

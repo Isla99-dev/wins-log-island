@@ -528,6 +528,7 @@ var I18n = (function () {
       "st.note.dusk": "太阳压到地平线，窗户开始亮起暖光。",
       "st.note.night": "雪落下来，街灯和窗户把广场照暖。",
       "st.hint": "拖动旋转 · 滚轮或双指缩放 · 右键拖动平移",
+      "st.sample.cap": "样品台 · 美术规格 v1",
       "footnote": "数据只保存在这台电脑的浏览器里"
     },
 
@@ -1044,6 +1045,7 @@ var I18n = (function () {
       "st.note.dusk": "The sun sits on the horizon and the windows start to glow.",
       "st.note.night": "Snow falls, and the lamps and windows keep the square warm.",
       "st.hint": "Drag to rotate · wheel or pinch to zoom · right-drag to pan",
+      "st.sample.cap": "Sample bench · Art spec v1",
       "footnote": "Your data stays in this computer's browser"
     }
   };
