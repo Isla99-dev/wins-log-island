@@ -16,10 +16,10 @@
     { id: 'town.house.8', name: { zh: '黄顶房二', en: 'House 9' }, x: -13.5, z: -26.0, rot: 0,        wall: 'wallButter', roof: 'roofBrick', door: 'doorRed' }      // 黄顶房二（北岔路尽头）
   ];;
   var FRUIT = [
-    { x: -18.0, z: -33.0 }, { x: -12.0, z: -37.5 }, { x: -21.5, z: -38.5 },
+    { x: -18.0, z: -33.0 }, { x: -8.6, z: -35.4 }, { x: -21.5, z: -38.5 },
     { x: -3.0, z: -34.5 }, { x: 2.5, z: -38.5 }, { x: -7.0, z: -42.0 }, { x: 7.0, z: -41.0 }
   ];;
-  var PINES = [{ x: -24.0, z: -33.0 }, { x: -14.0, z: -41.0 }];;
+  var PINES = [{ x: -24.0, z: -33.0 }, { x: -19.5, z: -40.0 }];;
   var PATHS = [
     // —— 主街：贯穿小镇中心，宽 4.4m（比上一版加宽）——
     { x1: -34.0, z1: 2.0, x2: 15.5, z2: -8.8, w: 4.4, main: 1 },
@@ -29,6 +29,7 @@
   var ZONE_PATHS = [
     { x1: -13.4, z1: -21.6, x2: -18.2, z2: -28.4, w: 2.4 },   // 小镇 → 果园
     { x1: -18.2, z1: -28.4, x2: -13.0, z2: -37.0, w: 2.4 },
+    { x1: -13.0, z1: -37.0, x2: -13.0, z2: -48.0, w: 2.4 },   // → 北门口（栅栏到这儿停）
     { x1: 15.5, z1: -8.8, x2: 21.5, z2: -11.8, w: 2.8 },     // 小镇 → 农田（到田头）
     { x1: 21.5, z1: -11.8, x2: 33.0, z2: -13.0, w: 2.6 },     // 围着农田绕
     { x1: 33.0, z1: -13.0, x2: 41.0, z2: -5.0, w: 2.6 },
@@ -37,7 +38,8 @@
     { x1: -31.2, z1: 1.4, x2: -32.0, z2: 10.0, w: 2.4 },      // 小镇 → 码头
     { x1: -32.0, z1: 10.0, x2: -31.0, z2: 22.0, w: 2.4 },
     { x1: -31.0, z1: 22.0, x2: -31.0, z2: 33.0, w: 2.4 },
-    { x1: -31.0, z1: 33.0, x2: -33.0, z2: 42.0, w: 2.4 }
+    { x1: -31.0, z1: 33.0, x2: -33.0, z2: 42.0, w: 2.4 },
+    { x1: -33.0, z1: 42.0, x2: -32.0, z2: 48.0, w: 2.4 }    // → 南门口（栅栏到这儿停）
   ];;
   var PLAZA = { x: -11.0, z: -3.0, w: 9.0, d: 8.0, rot: -.214 };
   var WINDMILL = { x: 22.0, z: 6.0 };
@@ -54,27 +56,23 @@
     H.cam = { t: [H.x, 1.6, H.z], d: 16, th: H.rot, ph: 0 };
   });
 
-  // 区域的进门落脚点：dir = 镜头朝哪，相机站在落点后面 d 米
-  var ENTRIES = [
-    { id: 'town.gate.east', name: { zh: '东口（往农田）', en: 'East Gate' }, type: 'gate',
-      x: 15.5, z: -8.8, dir: [1, 0], d: 14 },
-    { id: 'town.gate.south', name: { zh: '南口（往码头）', en: 'South Gate' }, type: 'gate',
-      x: -31.2, z: 1.4, dir: [-0.12, 1], d: 14 },
-    { id: 'town.gate.north', name: { zh: '北岔路（往果园）', en: 'North Road' }, type: 'gate',
-      x: -11.9, z: -6.9, dir: [0, -1], d: 14 }
-  ];
-
-  function entryAnchor(e) {
-    var dl = Math.hypot(e.dir[0], e.dir[1]);
-    var dx = e.dir[0] / dl, dz = e.dir[1] / dl;
+  // 区域的进门落脚点：直接取世界配置里的「门口」（路收到哪儿，脚步点就在哪儿）
+  // —— 门口是路线的落点，不是镇子内部的路起点：
+  //    东口的土路穿过农田区一直通到东边的栅栏，北口/南口的土路走到各自的栅栏为止。
+  var MYCFG = (window.World && window.World.regionById) ? window.World.regionById('town') : null;
+  var MYGATES = MYCFG ? (MYCFG.gates || []) : [];
+  var GATEANCHORS = MYGATES.map(function (g) {
+    var dv = g.dirv || [0, 0];
+    var dl = Math.hypot(dv[0], dv[1]) || 1;
+    var dx = dv[0] / dl, dz = dv[1] / dl;
     return {
-      id: e.id, region: 'town', type: e.type, name: e.name,
-      cam: { t: [e.x, 1.6, e.z], d: e.d, th: Math.atan2(-dx, -dz), ph: 0 },
-      player: { x: e.x, z: e.z, rot: Math.atan2(dx, dz) }
+      id: g.id, region: 'town', type: 'gate', name: g.name,
+      cam: { t: [g.x, 1.6, g.z], d: 14, th: Math.atan2(-dx, -dz), ph: 0 },
+      player: { x: g.x, z: g.z, rot: Math.atan2(dx, dz) }
     };
-  }
+  });
 
-  var ANCHORS = ENTRIES.map(entryAnchor).concat(HOUSES.map(function (H) {
+  var ANCHORS = GATEANCHORS.concat(HOUSES.map(function (H) {
     return { id: H.id, region: 'town', type: 'house', name: H.name, cam: H.cam, player: H.player };
   }));
 
@@ -698,6 +696,7 @@
             yOf: function (x, z) { return stageY(x, z); },
             castShadow: false
           });
+          if (window.WorldGrass) window.WorldGrass.merge(gf);
           // 第二层草：低矮圆头草团，只贴着墙根/栅栏脚/树下/路边（近景用原版造型，一个球都不少）
           var gfc = A.grassField({
             x0: -38, x1: 16, z0: -32, z1: 20,
@@ -707,6 +706,7 @@
             yOf: function (x, z) { return stageY(x, z); },
             castShadow: false
           });
+          if (window.WorldGrass) window.WorldGrass.merge(gfc);
           g.add(gfc);
           // 外圈草场：小镇那块归上面那两片，这里只管岛边上
           function outerAvoid(x, z) {
@@ -721,6 +721,7 @@
             yOf: function (x, z) { return stageY(x, z); },
             castShadow: false
           });
+          if (window.WorldGrass) window.WorldGrass.merge(gfo);
           g.add(gfo);
           var gfco = A.grassField({
             x0: -58, x1: 41.5, z0: -58, z1: 58,
@@ -730,6 +731,7 @@
             yOf: function (x, z) { return stageY(x, z); },
             castShadow: false
           });
+          if (window.WorldGrass) window.WorldGrass.merge(gfco);
           g.add(gfco);
           // 数量表收尾：灌木/花按实际摆放点算，草按实例数算
           STATS.bushes = bushPts.length;

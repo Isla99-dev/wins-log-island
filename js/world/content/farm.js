@@ -6,7 +6,8 @@
   var PATHS_FARM = [
     { x1: 41.5, z1: 6.0, x2: 64.0, z2: 9.0, w: 2.6 },
     { x1: 64.0, z1: 9.0, x2: 88.0, z2: 4.0, w: 2.6 },
-    { x1: 88.0, z1: 4.0, x2: 100.0, z2: 0.0, w: 2.6 }
+    { x1: 88.0, z1: 4.0, x2: 100.0, z2: 0.0, w: 2.6 },
+    { x1: 100.0, z1: 0.0, x2: 144.0, z2: 0.0, w: 2.6 }   // → 东门口（栅栏到这儿停）
   ];
   // 几棵零星的树（离路远一点，别压在路上）
   var TREES = [
@@ -21,12 +22,21 @@
   WorldContent.farm = {
     id: 'farm',
     data: { PATHS_FARM: PATHS_FARM, TREES: TREES },
-    anchors: [{
-      id: 'farm.gate.west', region: 'farm', type: 'gate',
-      name: { zh: '西口（回小镇）', en: 'West Gate' },
-      cam: { t: [44.0, 1.6, 6.6], d: 14, th: Math.PI / 2, ph: 0 },
-      player: { x: 44.0, z: 6.6, rot: -Math.PI / 2 }
-    }],
+    // 门口落脚点：直接取世界配置里的「门口」（和小镇同一套规矩）
+    anchors: (function () {
+      var cfg = (window.World && window.World.regionById) ? window.World.regionById('farm') : null;
+      var gs = cfg ? (cfg.gates || []) : [];
+      return gs.map(function (g) {
+        var dv = g.dirv || [0, 0];
+        var dl = Math.hypot(dv[0], dv[1]) || 1;
+        var dx = dv[0] / dl, dz = dv[1] / dl;
+        return {
+          id: g.id, region: 'farm', type: 'gate', name: g.name,
+          cam: { t: [g.x, 1.6, g.z], d: 14, th: Math.atan2(-dx, -dz), ph: 0 },
+          player: { x: g.x, z: g.z, rot: Math.atan2(dx, dz) }
+        };
+      });
+    })(),
     phases: [
       {
         name: 'road', target: 'main', build: function (B) {
@@ -39,8 +49,7 @@
             B.STATS.paths++;
             B.PATHS.push(P);
           });
-          // 路口一块路牌（从东边看进来就知道这是往农田的路）
-          B.signpostAt(g, 46.0, 7.6, -0.18, A.PAL.woodLight);
+          // 路口的路牌由「世界边界」统一建（门口那块牌子写着要去哪儿），这里不重复放
         }
       },
       {
@@ -57,18 +66,11 @@
             yOf: function (x, z) { return B.stageY(x, z); },
             castShadow: false
           });
+          if (window.WorldGrass) window.WorldGrass.merge(gf);
           g.add(gf);
-          var gfc = A.grassField({
-            x0: 41.5, x1: 144, z0: -58, z1: 58,
-            count: Q.get('clump') === '0' ? 0 : 320, seed: 1010,
-            density: B.grassClumpDensity, avoid: B.grassAvoid,
-            geoFn: B.clumpGeoLod, sMin: .62, sRange: .62,
-            yOf: function (x, z) { return B.stageY(x, z); },
-            castShadow: false
-          });
-          g.add(gfc);
+          // 这一轮只铺窄叶草：圆头草团是 6 个实例组，为了省 draw call 砍掉
+          //（农田区是空的，少这一层看不出来）
           gf.traverse(function (o) { if (o.isInstancedMesh) B.STATS.grassTufts += o.count; });
-          gfc.traverse(function (o) { if (o.isInstancedMesh) B.STATS.grassClumps += o.count; });
         }
       },
       {
@@ -88,7 +90,23 @@
             B.STATS.backTrees++;
           });
         }
-      }
-    ]
+      },
+      {
+        // 整区按材质合并：不然这一区的十几个树各自一两个网格，每个都是一次 draw call
+        name: 'merge', target: 'main', build: function (B) {
+          var A = B.A;
+          A.mergeByMaterial(B.gMain);
+          A.mergeByMaterial(B.gDetail);
+          // 贴地的东西（路面）不投影：看不出来，但在阴影通道里会再画一遍
+          [B.gMain, B.gDetail].forEach(function (gg) {
+            gg.traverse(function (o) {
+              if (!o.isMesh || o.isInstancedMesh) return;
+              if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+              var bb = o.geometry.boundingBox;
+              if (bb && (bb.max.y - bb.min.y) < .12 && bb.max.y < 1.2) o.castShadow = false;
+            });
+          });
+        }
+      },    ]
   };
 })();

@@ -572,6 +572,11 @@ var IslandV3 = (function () {
 
   function startWorld() {
     REGCFG = window.World ? window.World.Regions : [];
+    // 边界：先算出「哪些边要挡、哪些门要留口」，再交给 WorldBoundary 建
+    if (window.WorldBoundary) {
+      WorldBoundary.setContext({ scene: scene, T: T, A: A });
+      WorldBoundary.compute(REGCFG);
+    }
     WorldRegionsMgr.setContext({
       scene: scene, T: T, A: A, Q: Q, newRegionCtx: newRegionCtx, refreshPaths: refreshWorldData
     });
@@ -827,10 +832,15 @@ var IslandV3 = (function () {
     var cp = Math.cos(CAM.ph), sp = Math.sin(CAM.ph);
     // dodge 只是把相机挪开一点，不改用户的旋转角（拖动时手不会跟错）
     var th = CAM.th + (CAM.dodge || 0);
+    // 相机别跑到未开放区里去：目标点靠着边的时候把相机拉近（至少 MINCAM 米）
+    var d = CAM.d;
+    if (window.WorldBoundary && WorldBoundary.rects().length) {
+      d = Math.min(d, WorldBoundary.cameraDist(CAM.t, th, d, CAM.ph));
+    }
     cam.position.set(
-      CAM.t[0] + Math.sin(th) * cp * CAM.d,
-      CAM.t[1] + sp * CAM.d,
-      CAM.t[2] + Math.cos(th) * cp * CAM.d);
+      CAM.t[0] + Math.sin(th) * cp * d,
+      CAM.t[1] + sp * d,
+      CAM.t[2] + Math.cos(th) * cp * d);
     cam.lookAt(CAM.t[0], CAM.t[1], CAM.t[2]);
     // 移轴只在俯视全景时开：相机越平（人眼高度）越关掉
     if (tiltPass) {
@@ -970,6 +980,16 @@ var IslandV3 = (function () {
     if (DBG) console.log('T: world'); startWorld();
     if (DBG) console.log('T: land'); buildLand();
     if (DBG) console.log('T: sea'); buildSea();
+    // 边界（树墙 + 栅栏 + 木牌）和远景（草丘 + 树带 + 远山）
+    if (window.WorldBoundary) { if (DBG) console.log('T: boundary'); WorldBoundary.build(); }
+    if (window.WorldFar) {
+      if (DBG) console.log('T: far');
+      WorldFar.setContext({
+        scene: scene, T: T, A: A,
+        ctx: { landR: landR, stageY: stageY }
+      });
+      WorldFar.build();
+    }
     if (DBG) console.log('T: lights'); buildLights();
     buildComposer();
     updateCam();
@@ -1049,8 +1069,14 @@ var IslandV3 = (function () {
     var k = CAM.d * .0016;
     var nx = CAM.t[0] - (dxPx * rtX + dyPx * fwX) * k;
     var nz = CAM.t[2] - (dxPx * rtZ + dyPx * fwZ) * k;
-    CAM.t[0] = softLimit(nx, ISLE.x0, ISLE.x1);
-    CAM.t[2] = softLimit(nz, ISLE.z0, ISLE.z1);
+    // 边界是软的：越靠近未开放区走得越慢，到边界停住（不是硬弹回去）
+    if (window.WorldBoundary && WorldBoundary.rects().length) {
+      var lim = WorldBoundary.limitStep(CAM.t[0], CAM.t[2], nx, nz);
+      CAM.t[0] = lim.x; CAM.t[2] = lim.z;
+    } else {
+      CAM.t[0] = softLimit(nx, ISLE.x0, ISLE.x1);
+      CAM.t[2] = softLimit(nz, ISLE.z0, ISLE.z1);
+    }
   }
 
   function setupGestures() {
@@ -1267,6 +1293,14 @@ var IslandV3 = (function () {
       else if (which === 'far') { CAM.t = [0, EYE, 0]; CAM.d = ZOOM_FAR; CAM.th = .18; CAM.autoPitch = true; }
       // 「俯视平面图」：给分区示意图用
       // 开发用：正上方俯视当前区（玩家看不到，出分区图、核对布局用）
+      else if (which === 'planAll') {
+        var ob = WorldRegionsMgr.openedBounds();
+        var ox = ob ? (ob.x0 + ob.x1) / 2 : 0, oz = ob ? (ob.z0 + ob.z1) / 2 : 0;
+        var ow = ob ? Math.max(ob.x1 - ob.x0, ob.z1 - ob.z0) : 96;
+        scene.fog = null;
+        CAM.t = [ox, EYE, oz]; CAM.d = ow * 1.30; CAM.th = 0; CAM.ph = Math.PI / 2 - .002;
+        CAM.autoPitch = false; CAM.noTilt = true;
+      }
       else if (which === 'plan') {
         var cid = WorldRegionsMgr.current();
         var cp2 = cid ? WorldRegionsMgr.centerOf(World.regionById(cid)) : { x: 0, z: 0 };

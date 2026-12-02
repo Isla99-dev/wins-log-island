@@ -17,14 +17,20 @@ window.WorldRegionsMgr = (function () {
     cfg.forEach(function (c) { byId[c.id] = c; });
   }
   function centerOf(c) { return { x: c.cell[0] * World.CellSize, z: c.cell[1] * World.CellSize }; }
+  // 「镜头中心在哪个区」——用方形格子判断，不用圆。
+  // 格子是 96m 见方（半径 48），如果用圆判断，接缝沿线（除正中一点）会「不属于任何区」，
+  // 结果是细节层整层被关掉，跨区时画面会突然变糙。边界也是按方格做的，两边一致。
   function regionAt(x, z) {
+    var best = null, bestD = 1e9;
     for (var i = 0; i < cfg.length; i++) {
       var c = cfg[i];
       if (c.state !== 'open') continue;
       var p = centerOf(c);
-      if (Math.hypot(x - p.x, z - p.z) <= c.radius) return c;
+      if (Math.abs(x - p.x) > c.radius || Math.abs(z - p.z) > c.radius) continue;
+      var d = Math.hypot(x - p.x, z - p.z);
+      if (d < bestD) { bestD = d; best = c; }
     }
-    return null;
+    return best;
   }
   // 已开放区域的总包围盒（镜头能去的地方）
   function openedBounds() {
@@ -77,6 +83,7 @@ window.WorldRegionsMgr = (function () {
     b.rctx.g = (phase.target === 'detail') ? b.detail : b.main;
     var __t0 = (typeof performance !== 'undefined') ? performance.now() : 0;
     phase.build(b.rctx, b);
+    trimSmallShadows(b.rctx.g);
     // 构建耗时日志只在 ?t=1 时打（平时一行日志都不出）
     if (ctx.Q && ctx.Q.get('t') === '1' && typeof console !== 'undefined' && console.log) {
       console.log('T: phase ' + b.cfg.id + '/' + phase.name + ' ' + Math.round(((typeof performance !== 'undefined') ? performance.now() : 0) - __t0) + 'ms');
@@ -85,6 +92,27 @@ window.WorldRegionsMgr = (function () {
     if (ctx.refreshPaths) ctx.refreshPaths();
     if (b.phase >= content.phases.length) { b.state = 'ready'; queue.shift(); }
     return true;
+  }
+
+  // 小物件不投影。
+  // 阴影通道的 draw call 和主通道一样多（一半的量都花在阴影上），
+  // 而木桶、木箱、花盆这类 60cm 以下的小东西，影子只有几个像素，
+  // 画出来看不见、却实打实多占一次 draw call —— 直接不投影。
+  // 阈值 0.6m：比这更大的（长凳、路灯、稻草人、栅栏）影子看得出来，保留。
+  var SMALL_SHADOW = .6;
+  function trimSmallShadows(root) {
+    if (!root) return 0;
+    var n = 0;
+    root.traverse(function (o) {
+      if (!o.isMesh || !o.castShadow) return;
+      if (o.isInstancedMesh) return;
+      if (!o.geometry) return;
+      if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+      var bs = o.geometry.boundingSphere;
+      if (!bs) return;
+      if (bs.radius <= SMALL_SHADOW) { o.castShadow = false; n++; }
+    });
+    return n;
   }
 
   // 档位只管「细节层在不在」。

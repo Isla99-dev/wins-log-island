@@ -531,7 +531,7 @@ var I18n = (function () {
       "st.sample.cap": "样品台 · 美术规格 v1",
       "st.island.title": "新岛测试 · 区域世界",
       "st.island.sub": "一整块大陆 · 小镇整块搬进区域 · 旁边开一块农田",
-      "st.island.cap": "新岛测试 · 第 5 步：区域框架 + 小镇 + 农田",
+      "st.island.cap": "新岛测试 · 第 6 步：边界与接缝",
       "st.island.view": "机位",
       "st.island.view.town": "街景",
       "st.island.view.near": "近景",
@@ -539,6 +539,7 @@ var I18n = (function () {
       "st.island.view.plan": "俯视",
       "st.island.note": "画风还是样品台那一套（色板、光照、草密度一个数没动）。这一轮把岛改成一块连续的大陆：小镇整块搬进「小镇区」，东边开了一块还空着的「农田牧场区」，两个区之间是草地和一条土路。",
       "st.island.hint": "单指左右转 · 上下平移 · 双指捏合缩放",
+      "st.world.locked": "还没开放",
       "footnote": "数据只保存在这台电脑的浏览器里"
     },
 
@@ -1066,6 +1067,7 @@ var I18n = (function () {
       "st.island.view.plan": "Top-down",
       "st.island.note": "Same look as the sample bench (palette, light, grass density untouched). This round turns the island into one continuous landmass: the whole town moves into the Town region, an (still empty) Farm region opens to the east, and grass plus a dirt road connect the two.",
       "st.island.hint": "Drag sideways to turn · up/down to pan · pinch to zoom",
+      "st.world.locked": "Not open yet",
       "footnote": "Your data stays in this computer's browser"
     }
   };

@@ -50,21 +50,24 @@
 <script src="lib/ShaderPass.js"></script>
 <script src="lib/UnrealBloomPass.js"></script>
 <script src="js/ui/icons.js"></script>
-<script src="js/ui/i18n.js?v=5"></script>
+<script src="js/ui/i18n.js?v=6"></script>
 <script src="lib/SimplexNoise.js"></script>
 <script src="lib/SSAOShader.js"></script>
 <script src="lib/SSAOPass.js"></script>
 <script src="js/scene/art-spec.js"></script>
-<script src="js/world/regions.js?v=5"></script>
-<script src="js/world/anchors.js?v=5"></script>
-<script src="js/world/region.js?v=5"></script>
-<script src="js/world/content/town.js?v=5"></script>
-<script src="js/world/content/farm.js?v=5"></script>
+<script src="js/world/regions.js?v=6"></script>
+<script src="js/world/anchors.js?v=6"></script>
+<script src="js/world/region.js?v=6"></script>
+<script src="js/world/grass.js?v=1"></script>
+<script src="js/world/boundary.js?v=6"></script>
+<script src="js/world/far.js?v=6"></script>
+<script src="js/world/content/town.js?v=6"></script>
+<script src="js/world/content/farm.js?v=6"></script>
 <script>
 /* 第 5 步：默认跑「区域世界」v3；加 ?legacy=1 还能跑第 4 步那座单岛，方便对比 */
 (function () {
   var legacy = /[?&]legacy=1/.test(location.search);
-  document.write('<script src="js/scene/island-' + (legacy ? 'v2' : 'v3') + '.js?v=5"><\/script>');
+  document.write('<script src="js/scene/island-' + (legacy ? 'v2' : 'v3') + '.js?v=6"><\/script>');
 })();
 </script>
 <script>
