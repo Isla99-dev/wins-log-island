@@ -366,7 +366,14 @@ var IslandV2 = (function () {
   var HOUSES = [
     { x: -7.4, z: -2.6, rot: .38,  wall: 'wallCream',  roof: 'roofBrick', door: 'doorRed' },
     { x: 1.6, z: -4.6, rot: -.42, wall: 'wallButter', roof: 'roofSlate', door: 'doorTeal' },
-    { x: 8.6, z: -3.2, rot: -1.15, wall: 'wallPink', roof: 'roofMoss', door: 'doorMustard' }
+    { x: 8.6, z: -3.2, rot: -1.15, wall: 'wallPink', roof: 'roofMoss', door: 'doorMustard' },
+    // —— 第 3 步：街区往四面扩（原来的三栋位置一个字没动）——
+    { x: -17.0, z: -4.5, rot: 1.25, wall: 'wallMint',   roof: 'roofClay',  door: 'doorBlue' },
+    { x: -14.0, z: -11.5, rot: 2.40, wall: 'wallWhite',  roof: 'roofChoco', door: 'doorRed' },
+    { x: -7.0, z: -13.5, rot: 3.00, wall: 'wallBlue',   roof: 'roofBrick', door: 'doorMustard' },
+    { x: 3.0, z: -12.0, rot: 2.85, wall: 'wallCream',  roof: 'roofMoss',  door: 'doorTeal' },
+    { x: 10.0, z: -9.0, rot: -.85, wall: 'wallPink',   roof: 'roofSlate', door: 'doorBlue' },
+    { x: 17.5, z: -4.5, rot: -1.50, wall: 'wallButter', roof: 'roofBrick', door: 'doorRed' }
   ];
   var FRUIT = [
     { x: -13.2, z: -4.2 }, { x: -11.8, z: -6.6 }, { x: -14.2, z: -7.4 },
@@ -374,11 +381,24 @@ var IslandV2 = (function () {
   ];
   var PINES = [{ x: -9.5, z: -9.8 }, { x: -7.2, z: -10.6 }];
   var PATHS = [
-    { x1: -13.5, z1: 10.0, x2: -6.4, z2: 3.0, w: 2.9 },
-    { x1: -6.4, z1: 3.0, x2: 1.9, z2: -2.2, w: 2.5 },
-    { x1: -6.4, z1: 3.0, x2: -5.6, z2: -0.2, w: 2.2 },
-    { x1: 1.9, z1: -2.2, x2: 7.4, z2: 0.4, w: 2.2 }
+    // —— 主街（样品台原来那三段，路面加宽成「主街」）——
+    { x1: -14.5, z1: 11.0, x2: -6.4, z2: 3.0, w: 3.2 },
+    { x1: -6.4, z1: 3.0, x2: 1.9, z2: -2.2, w: 3.0 },
+    { x1: 1.9, z1: -2.2, x2: 7.4, z2: 0.4, w: 2.8 },
+    // 主街往东（去码头那侧）
+    { x1: 7.4, z1: 0.4, x2: 15.5, z2: 2.6, w: 2.6 },
+    // —— 岔路 ——
+    { x1: -6.4, z1: 3.0, x2: -12.0, z2: -1.0, w: 2.4 },     // 西北
+    { x1: -12.0, z1: -1.0, x2: -14.0, z2: -7.5, w: 2.2 },
+    { x1: 1.9, z1: -2.2, x2: 0.5, z2: -8.0, w: 2.2 },       // 正北
+    { x1: 0.5, z1: -8.0, x2: 3.0, z2: -12.0, w: 2.0 },
+    { x1: 7.4, z1: 0.4, x2: 12.5, z2: -4.0, w: 2.2 },      // 东北
+    { x1: 12.5, z1: -4.0, x2: 16.0, z2: -8.5, w: 2.0 },
+    { x1: 9.0, z1: 1.2, x2: 11.2, z2: 3.6, w: 2.2 },       // 通小广场
+    { x1: 15.5, z1: 2.6, x2: 17.2, z2: 6.6, w: 2.0 }       // 广场东侧小路
   ];
+  // 小广场：主街东段的南面。长椅沿广场边摆，中间留花坛
+  var PLAZA = { x: 11.6, z: 5.6, w: 9.4, d: 7.0, rot: .10 };
   var WINDMILL = { x: 11.4, z: -3.2 };
   var DENSE = [];       // 草丛密度：每个大东西周围加一圈
 
@@ -479,9 +499,10 @@ var IslandV2 = (function () {
       var pot = A.add(g, new T.CylinderGeometry(.26, .21, .36, 12), A.matFlat(0xc2704c, .93), 0, .18, 0);
       var p2 = L(-1.9, 3.0);
       pot.position.set(p2[0], .18, p2[1]);
-      // 路灯
+      // 路灯（只有靠近「最近」机位的那三栋需要能淡出，其余的合并掉省 draw call）
       var lp = L(2.1, 3.1);
-      var lamp = addThin(A.mergeByMaterial(A.lampPost({ h: 2.2 })), lp[0], lp[1], .24, true); gThin.add(lamp);
+      var lamp = addThin(A.mergeByMaterial(A.lampPost({ h: 2.2 })), lp[0], lp[1], .24, i < 3);
+      if (i < 3) gThin.add(lamp); else g.add(lamp);
       // 墙根：灌木 + 花
       var wallPts = [[-3.2, 1.4], [-3.3, -1.2], [1.5, 3.0], [3.2, -1.4], [-1.3, 2.9]];
       wallPts.forEach(function (p, k) {
@@ -521,6 +542,222 @@ var IslandV2 = (function () {
     sp.rotation.y = .5; gThin.add(sp);
     var sp2 = addThin(A.mergeByMaterial(A.signpost({ color: A.PAL.fence })), 2.6, .3, .22, true);
     sp2.rotation.y = -1.1; gThin.add(sp2);
+
+    /* ================= 小镇街区（第 3 步） =================
+       主街 + 三条岔路 + 一个小广场；房子沿街排布；
+       街边摆路灯、邮箱、长椅、花箱、木桶、木箱；
+       地块里的空当用花坛、灌木、小花、石头填满 ——
+       但草团仍然只贴墙根 / 路边 / 栅栏脚，开阔草坪不加密。 */
+
+    /* —— 邮箱（样品台里没有，自己搭一个：柱子 + 圆顶箱 + 小旗） —— */
+    function mailbox(x, z, rot, seed) {
+      var g2 = new T.Group();
+      var post = new T.BoxGeometry(.13, 1.02, .13);
+      A.add(g2, post, A.matFlat(A.PAL.woodDark, .9), 0, .51, 0);
+      var box = new T.BoxGeometry(.46, .32, .36);
+      A.add(g2, box, A.matFlat(A.PAL.doorRed, .82), 0, 1.16, 0);
+      var lid = new T.SphereGeometry(.24, 12, 8);
+      lid = A.xf(lid, 0, 1.30, 0, 0, 0, 0, 1, .52, .8);
+      A.add(g2, lid, A.matFlat(A.PAL.doorRed, .82), 0, 0, 0);
+      var flag = new T.BoxGeometry(.035, .22, .035);
+      A.add(g2, flag, A.matFlat(A.PAL.doorMustard, .85), .25, 1.30, 0);
+      g2.position.set(x, 0, z); g2.rotation.y = rot;
+      return g2;
+    }
+    /* —— 花箱（同样新搭：木箱 + 土 + 一排花） —— */
+    function flowerBox(x, z, rot, seed) {
+      var g2 = new T.Group();
+      var box = new T.BoxGeometry(1.25, .34, .42);
+      A.add(g2, box, A.matFlat(A.PAL.woodLight, .92), 0, .17, 0);
+      var soil = new T.BoxGeometry(1.10, .06, .30);
+      A.add(g2, soil, A.matFlat(A.PAL.soil, .98), 0, .33, 0);
+      var petals = [];
+      var RR2 = A.rng(seed || 5);
+      for (var i = 0; i < 11; i++) {
+        var px = -.48 + (i % 6) * .19, pz = (i < 6 ? -.07 : .08);
+        var s = new T.SphereGeometry(.075, 8, 6);
+        s = A.xf(s, px, .40 + RR2() * .05, pz, 0, RR2() * 3, 0, 1, .8, 1);
+        A.tintSolid(s, A.FLOWERS[i % 5]);
+        petals.push(s);
+      }
+      var pm = A.merge(petals, A.mat(0xffffff, { rough: .88, vertexColors: true }));
+      pm.castShadow = false; pm.receiveShadow = true;
+      g2.add(pm);
+      g2.position.set(x, 0, z); g2.rotation.y = rot;
+      return g2;
+    }
+    /* —— 小广场的石板地（石缝底 + 一格格圆石） —— */
+    function plazaPatch(o) {
+      var g2 = new T.Group();
+      var RR3 = A.rng(o.seed || 77);
+      var cols = [A.PAL.path, A.PAL.path2, A.PAL.path3, A.PAL.path4];
+      var cs = Math.cos(o.rot), sn = Math.sin(o.rot);
+      function P(lx, lz) { return [o.x + lx * cs + lz * sn, o.z - lx * sn + lz * cs]; }
+      var base = new T.PlaneGeometry(o.w, o.d);
+      base.rotateX(-Math.PI / 2); base.rotateY(o.rot);
+      base.translate(o.x, .015, o.z);
+      A.tintSolid(base, A.PAL.pathSeam);
+      g2.add(A.merge([base], A.mat(0xffffff, { rough: .94, vertexColors: true }), false));
+      var stones = [], step = .64;
+      for (var lx = -o.w / 2 + .32; lx < o.w / 2; lx += step) {
+        for (var lz = -o.d / 2 + .32; lz < o.d / 2; lz += step) {
+          var sw = step * (.40 + RR3() * .14);
+          var sg = new T.CylinderGeometry(sw * .62, sw * .58, .2, 8);
+          var pp = P(lx + (RR3() - .5) * .14, lz + (RR3() - .5) * .14);
+          sg = A.xf(sg, pp[0], -.05 + RR3() * .015, pp[1], 0, RR3() * 3, 0, 1, 1, .72 + RR3() * .45);
+          A.tintSolid(sg, cols[Math.floor(RR3() * cols.length)]);
+          stones.push(sg);
+        }
+      }
+      g2.add(A.merge(stones, A.mat(0xffffff, { rough: .93, vertexColors: true })));
+      return g2;
+    }
+
+    /* —— 主街 + 岔路：路灯隔一个放一个，两边轮流 —— */
+    function streetLamps(P, off0) {
+      var len = Math.hypot(P.x2 - P.x1, P.z2 - P.z1);
+      if (len < 2) return;
+      var n = Math.max(1, Math.round(len / 7.6));
+      var ux = (P.x2 - P.x1) / len, uz = (P.z2 - P.z1) / len;
+      var nx = -uz, nz = ux;
+      for (var i = 0; i <= n; i++) {
+        var side = (i + (off0 || 0)) % 2 ? 1 : -1;
+        var t = (i + .5) / (n + 1);
+        var px = P.x1 + (P.x2 - P.x1) * t + nx * (P.w / 2 + .45) * side;
+        var pz = P.z1 + (P.z2 - P.z1) * t + nz * (P.w / 2 + .45) * side;
+        // 路灯不做成「可半透明」的那种：那样每个都要单独一份材质，
+        // 合不到一起，draw call 会多出上百个。登记成挡脸物就行。
+        var lp = addThin(A.mergeByMaterial(A.lampPost({ h: 2.3 })), px, pz, .24, false);
+        g.add(lp);
+        DENSE.push({ x: px, z: pz, r: 1.5, w: .5 });
+        shadowAt(px, pz, .45, .28);
+      }
+    }
+    PATHS.forEach(function (P, i) { streetLamps(P, i); });
+
+    /* —— 广场：石板 + 中间花坛 + 四张长椅（另两个角留空 = 预留长椅位） —— */
+    var plaza = plazaPatch(PLAZA);
+    A.mergeByMaterial(plaza); g.add(plaza);
+    STATS.plaza = 1;
+    var pBed = A.wornSoil({ r: 2.3, n: 8, seed: 903, color: A.PAL.path4 });
+    pBed.position.set(PLAZA.x, .01, PLAZA.z); pBed.scale.set(1.25, 1, .72); g.add(pBed);
+    for (var pbi = 0; pbi < 36; pbi++) {
+      var pbx = PLAZA.x - 2.0 + (pbi % 6) * .80, pbz = PLAZA.z - 1.15 + Math.floor(pbi / 6) * .70;
+      clusters.push({ x: pbx, z: pbz, n: 5, c1: FL[pbi % 5], c2: FL[(pbi + 2) % 5], seed: 2400 + pbi });
+    }
+    [[-3.4, 2.6, 0], [3.4, 2.6, 0], [-3.4, -2.6, Math.PI], [3.4, -2.6, Math.PI]].forEach(function (b, i) {
+      var bx = PLAZA.x + b[0] * Math.cos(PLAZA.rot) - b[1] * Math.sin(PLAZA.rot);
+      var bz = PLAZA.z + b[0] * Math.sin(PLAZA.rot) + b[1] * Math.cos(PLAZA.rot);
+      var bn = A.mergeByMaterial(A.bench({ len: 2.3 }));
+      bn.position.set(bx, 0, bz); bn.rotation.y = b[2] + PLAZA.rot; g.add(bn);
+      addBlocker(bx, bz, .62);
+      DENSE.push({ x: bx, z: bz, r: 1.8, w: .5 });
+      shadowAt(bx, bz, 1.0, .3);
+    });
+    // 广场角落的灌木 + 两个预留长椅位的空地
+    [[-4.4, 3.2], [4.4, 3.2], [-4.4, -3.2], [4.4, -3.2], [-2.4, 3.4], [2.4, -3.4]].forEach(function (b, i) {
+      var bx = PLAZA.x + b[0] * Math.cos(PLAZA.rot) - b[1] * Math.sin(PLAZA.rot);
+      var bz = PLAZA.z + b[0] * Math.sin(PLAZA.rot) + b[1] * Math.cos(PLAZA.rot);
+      bushPts.push({ x: bx, z: bz });
+      DENSE.push({ x: bx, z: bz, r: 2.0, w: .55 });
+      shadowAt(bx, bz, 1.1, .34);
+    });
+    // 广场边的路牌
+    var sp3 = addThin(A.mergeByMaterial(A.signpost({ color: A.PAL.woodLight })), PLAZA.x - 4.2, PLAZA.z + 3.6, .22, true);
+    sp3.rotation.y = .8; gThin.add(sp3);
+
+    /* —— 每栋房子：门口的邮箱 + 窗下的花箱 + 院子的栅栏 —— */
+    HOUSES.forEach(function (H, i) {
+      var c = Math.cos(H.rot), s = Math.sin(H.rot);
+      function L(lx, lz) { return [H.x + lx * c + lz * s, H.z - lx * s + lz * c]; }
+      // 邮箱放在门侧（不放正中，免得挡住视线）
+      var mb = L(2.9, 3.2);
+      var mg = mailbox(mb[0], mb[1], H.rot + .5, 700 + i);
+      g.add(mg);
+      addBlocker(mb[0], mb[1], .26);
+      DENSE.push({ x: mb[0], z: mb[1], r: 1.3, w: .5 });
+      shadowAt(mb[0], mb[1], .45, .3);
+      // 窗下花箱（矮，不挡视线）
+      var fb = L(-1.6, 2.55);
+      g.add(flowerBox(fb[0], fb[1], H.rot, 800 + i));
+      DENSE.push({ x: fb[0], z: fb[1], r: 1.2, w: .5 });
+      // 院子栅栏：沿着房子侧边来一段
+      var fp = L(-4.4, 1.2);
+      var fen = A.fence({ len: 4.2, seed: 900 + i * 3 });
+      fen.position.set(fp[0], 0, fp[1]); fen.rotation.y = H.rot; g.add(fen);
+      DENSE.push({ x: fp[0], z: fp[1], r: 2.4, w: .55 });
+      // 栅栏角柱也算挡脸（不然整根横杆横在画面里）
+      [[-2.1, 0], [2.1, 0]].forEach(function (o2) {
+        var cp = L(-4.4 + o2[0], 1.2 + o2[1]);
+        BLOCKERS.push({ x: cp[0], z: cp[1], r: .2, obj: null });
+      });
+    });
+
+    /* —— 街边的杂物：木桶、木箱、干柴 —— */
+    [[-11.2, 1.4], [4.2, -5.6], [13.8, -2.2], [-13.0, -7.0], [6.8, 4.4], [16.2, 1.0]].forEach(function (b, i) {
+      var bar = A.mergeByMaterial(A.barrel({})); bar.position.set(b[0], 0, b[1]); bar.rotation.y = i; g.add(bar);
+      DENSE.push({ x: b[0], z: b[1], r: 1.3, w: .5 });
+      shadowAt(b[0], b[1], .5, .3);
+      var cr = A.mergeByMaterial(A.crate({ s: .6 })); cr.position.set(b[0] + .7, 0, b[1] - .5); cr.rotation.y = i * .7; g.add(cr);
+      addBlocker(b[0] + .7, b[1] - .5, .4);
+    });
+
+    /* —— 地块里的花坛：别让街坊之间留大片空草地 —— */
+    var BEDS = [
+      { x: -10.8, z: 6.2, r: 1.5 }, { x: -2.4, z: -6.6, r: 1.4 }, { x: 5.4, z: -5.4, r: 1.5 },
+      { x: -15.6, z: -7.8, r: 1.5 }, { x: 13.8, z: -7.4, r: 1.4 }, { x: -8.4, z: 12.6, r: 1.3 },
+      { x: 1.6, z: 15.4, r: 1.2 }, { x: 19.6, z: 2.4, r: 1.3 }, { x: -17.8, z: 1.6, r: 1.4 },
+      { x: 8.6, z: -14.0, r: 1.5 }, { x: -4.6, z: -16.0, r: 1.5 }
+    ];
+    BEDS.forEach(function (bd, i) {
+      var ws = A.wornSoil({ r: bd.r, n: 6, seed: 950 + i, color: A.PAL.path4 });
+      ws.position.set(bd.x, .008, bd.z); g.add(ws);
+      DENSE.push({ x: bd.x, z: bd.z, r: bd.r + .8, w: .55 });
+      shadowAt(bd.x, bd.z, bd.r * .9, .3);
+      // 花要铺满整块地，中间也种，不然就是一块光秃秃的泥
+      for (var k = 0; k < 11; k++) {
+        var a = k / 11 * 6.283 + i * .7, rr = bd.r * (.12 + (k % 4) * .27);
+        clusters.push({
+          x: bd.x + Math.cos(a) * rr, z: bd.z + Math.sin(a) * rr, n: 4 + (k % 3),
+          c1: FL[(i + k) % 5], c2: FL[(i + k + 2) % 5], seed: 2600 + i * 20 + k
+        });
+      }
+    });
+
+    /* —— 街坊之间别留空地：撒灌木和小花（但草团仍然只贴边） —— */
+    var RT2 = A.rng(8080);
+    var filled = 0, tries = 0;
+    while (filled < 58 && tries < 1200) {
+      tries++;
+      var fx2 = -20 + RT2() * 40, fz2 = -17 + RT2() * 34;
+      if (Math.hypot(fx2, fz2) > 21.5) continue;
+      if (grassAvoid(fx2, fz2)) continue;
+      var ok = true;
+      for (var hi = 0; hi < HOUSES.length; hi++) {
+        if (Math.hypot(fx2 - HOUSES[hi].x, fz2 - HOUSES[hi].z) < 4.8) { ok = false; break; }
+      }
+      if (!ok) continue;
+      filled++;
+      if (RT2() > .46) {
+        bushPts.push({ x: fx2, z: fz2 });
+        DENSE.push({ x: fx2, z: fz2, r: 1.9, w: .55 });
+        shadowAt(fx2, fz2, .9, .32);
+      } else {
+        clusters.push({
+          x: fx2, z: fz2, n: 4 + Math.floor(RT2() * 4),
+          c1: FL[Math.floor(RT2() * 5)], c2: FL[Math.floor(RT2() * 5)], seed: 2800 + filled
+        });
+      }
+    }
+    // 街坊北边再撒一批小石子
+    var peb3 = [], RP3 = A.rng(8180);
+    for (var p3 = 0; p3 < 90; p3++) {
+      var p3x = -19 + RP3() * 38, p3z = -17 + RP3() * 12;
+      if (Math.hypot(p3x, p3z) > 21) continue;
+      if (grassAvoid(p3x, p3z)) continue;
+      peb3.push(A.pebble(p3x, p3z, .05 + RP3() * .10, 9100 + p3));
+    }
+    if (peb3.length) g.add(A.merge(peb3, A.matFlat(0xbdb4a4, .95)));
 
     /* ================= 果树（7 棵，成两丛） ================= */
     FRUIT.forEach(function (T2, i) {
