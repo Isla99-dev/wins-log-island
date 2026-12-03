@@ -14,6 +14,7 @@
 
 <div class="st-hud">
   <button class="glass st-toggle" id="st-toggle" aria-expanded="false" aria-controls="st-panel" data-i18n="st.panelToggle">机位面板</button>
+  <button class="glass st-toggle" id="st-gdbg" aria-pressed="false">手势调试</button>
   <section class="glass st-panel" id="st-panel" hidden>
     <header class="st-head">
       <div class="st-headtext">
@@ -34,6 +35,8 @@
     </div>
 
     <p class="st-note" data-i18n="st.island.note">画风和样品台一模一样（色板、光照、草密度、镜头参数都没动），这一版只把岛放大、把手机滑动修好。</p>
+
+    <p class="st-note">手势对比：<b>?gesture=old</b> 用原来的手势，<b>?gesture=new</b>（默认）用新手势；<b>?collide=0</b> 关掉防穿模；<b>?gdbg=1</b> 直接打开手势调试面板。</p>
   </section>
 
   <p class="glass st-hint" data-i18n="st.island.hint">单指左右转 · 上下平移 · 双指捏合缩放</p>
@@ -59,6 +62,9 @@
 <script src="js/world/anchors.js?v=6"></script>
 <script src="js/world/region.js?v=6"></script>
 <script src="js/world/grass.js?v=1"></script>
+<script src="js/world/cammath.js?v=1"></script>
+<script src="js/world/collide.js?v=1"></script>
+<script src="js/world/gesture.js?v=1"></script>
 <script src="js/world/boundary.js?v=6"></script>
 <script src="js/world/far.js?v=6"></script>
 <script src="js/world/content/town.js?v=6"></script>
@@ -67,7 +73,7 @@
 /* 第 5 步：默认跑「区域世界」v3；加 ?legacy=1 还能跑第 4 步那座单岛，方便对比 */
 (function () {
   var legacy = /[?&]legacy=1/.test(location.search);
-  document.write('<script src="js/scene/island-' + (legacy ? 'v2' : 'v3') + '.js?v=6"><\/script>');
+  document.write('<script src="js/scene/island-' + (legacy ? 'v2' : 'v3') + '.js?v=7"><\/script>');
 })();
 </script>
 <script>
@@ -87,6 +93,16 @@
       tg.setAttribute('aria-expanded', open ? 'true' : 'false');
       tg.classList.toggle('is-open', open);
     });
+    // 手势调试开关（默认关）：点按钮开/关，或者用 ?gdbg=1 直接开
+    var gdbgBtn = document.getElementById('st-gdbg');
+    function gdbgSet(on) {
+      if (!window.WorldGesture) return false;
+      var v = WorldGesture.setDebug(on);
+      if (gdbgBtn) { gdbgBtn.setAttribute('aria-pressed', v ? 'true' : 'false'); gdbgBtn.classList.toggle('is-open', v); }
+      return v;
+    }
+    if (gdbgBtn) gdbgBtn.addEventListener('click', function () { gdbgSet(!gdbgBtn.classList.contains('is-open')); });
+    if (/[?&]gdbg=1/.test(location.search)) setTimeout(function () { gdbgSet(true); }, 300);
     var langBtn = document.getElementById('st-lang');
     if (langBtn) langBtn.addEventListener('click', function () { I18n.set(I18n.isEn() ? 'zh' : 'en'); });
     // 机位按钮

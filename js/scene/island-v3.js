@@ -792,6 +792,28 @@ var IslandV3 = (function () {
     return v;
   }
   var CAM = { t: [-1.0, EYE, -1.5], d: 28, th: .18, ph: 0, autoPitch: false, dodge: 0 };
+  /* —— 手势模式：?gesture=old 用原来的手势，?gesture=new（默认）用第 7 步的新手势 —— */
+  var GESTURE_MODE = (function () {
+    var m = 'new';
+    try {
+      var q = new URLSearchParams(location.search).get('gesture');
+      if (q === 'old' || q === 'new') m = q;
+    } catch (e) { }
+    return m;
+  })();
+  /* —— 防穿模开关：?collide=0 关掉（方便单独对比手势）—— */
+  var COLLIDE_ON = (function () {
+    try {
+      var q = new URLSearchParams(location.search).get('collide');
+      return !(q === '0' || q === 'off');
+    } catch (e) { return true; }
+  })();
+  /* —— 目标值：手指改的是它，真实镜头每帧平滑追它 —— */
+  var TGT = { th: CAM.th, x: CAM.t[0], z: CAM.t[2], d: CAM.d, y: CAM.t[1] };
+  function syncTarget() {
+    TGT.th = CAM.th; TGT.x = CAM.t[0]; TGT.z = CAM.t[2]; TGT.d = CAM.d; TGT.y = CAM.t[1];
+    if (window.WorldGesture) WorldGesture.setState(TGT);
+  }
   /* —— 开场机位：站在主街上的人眼视角 ——
      相机高 1.6m，站在主街中间，正对北排第一栋（红顶房）：
      房子大约占屏宽 1/3，街道往远处延伸，远处能看到树和一点海。
@@ -810,6 +832,7 @@ var IslandV3 = (function () {
     CAM.ph = 0; CAM.autoPitch = false;
     CAM.dodge = 0; dodgeWant = 0;
     updateCam();
+    syncTarget();
   }
   function openShot() {
     var aspect = cam ? cam.aspect : 1.5;
@@ -837,11 +860,24 @@ var IslandV3 = (function () {
     if (window.WorldBoundary && WorldBoundary.rects().length) {
       d = Math.min(d, WorldBoundary.cameraDist(CAM.t, th, d, CAM.ph));
     }
-    cam.position.set(
-      CAM.t[0] + Math.sin(th) * cp * d,
-      CAM.t[1] + sp * d,
-      CAM.t[2] + Math.cos(th) * cp * d);
+    var px = CAM.t[0] + Math.sin(th) * cp * d;
+    var py = CAM.t[1] + sp * d;
+    var pz = CAM.t[2] + Math.cos(th) * cp * d;
+    /* 防穿模：镜头当成一个小球，撞到东西贴着表面滑过去（不穿进去、不弹回） */
+    var col = null;
+    if (COLLIDE_ON && window.WorldCollide) {
+      var camR = window.WorldGesture ? WorldGesture.P.camRadius : .65;
+      var rr = WorldCollide.resolve(px, pz, py, camR);
+      px = rr.x; pz = rr.z;
+      if (rr.hit) col = { tag: rr.hit.tag, n: rr.n };
+    }
+    /* 镜头不能低于地面 */
+    var clear = window.WorldGesture ? WorldGesture.P.groundClear : .45;
+    var gy = stageY(px, pz) + clear;
+    if (py < gy) py = gy;
+    cam.position.set(px, py, pz);
     cam.lookAt(CAM.t[0], CAM.t[1], CAM.t[2]);
+    if (window.WorldGesture) WorldGesture.setCollide(col);
     // 移轴只在俯视全景时开：相机越平（人眼高度）越关掉
     if (tiltPass) {
       var q = Q.get('tilt');
@@ -868,6 +904,18 @@ var IslandV3 = (function () {
       });
     }
     BLOCKERS.push({ x: x, z: z, r: r, obj: fadeable ? obj : null });
+    /* 防穿模：能挡脸的物件自动登记成碰撞体（高度按实际高度量，
+       比镜头矮的（长椅、木桶）到上面去就没事） */
+    if (window.WorldCollide && obj) {
+      var top = 0;
+      obj.traverse(function (o) {
+        if (!o.isMesh || !o.geometry) return;
+        if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+        var bb = o.geometry.boundingBox;
+        if (bb && bb.max.y > top) top = bb.max.y;
+      });
+      WorldCollide.addCyl(x, z, Math.min(r, .30), top || 1.6, 'prop');
+    }
     return obj;
   }
   // 画面水平半视角（竖屏 38.4°/2，横屏 64.7°/2）
@@ -1001,7 +1049,10 @@ var IslandV3 = (function () {
 
     window.__bench = { scene: scene, cam: cam, renderer: renderer, composer: composer };
     clock = new T.Clock();
-    setupGestures();
+    /* 防穿模：碰撞体从布局数据生成（房子、树干、灯柱、栅栏、农田围栏……） */
+    if (window.WorldCollide) { try { WorldCollide.fromLayout(); } catch (e) { } }
+    if (GESTURE_MODE === 'old') setupGesturesOld();
+    else setupGesturesNew();
     var lastT = performance.now();
     var lastDodge = 0;
     function loop() {
@@ -1009,7 +1060,10 @@ var IslandV3 = (function () {
       var now = performance.now();
       var dt = Math.min(.05, (now - lastT) / 1000);
       lastT = now;
-      updateInertia(dt);
+      if (GESTURE_MODE === 'old') {
+        updateInertiaOld(dt);
+        legacyFeed(dt);
+      } else if (window.WorldGesture) WorldGesture.update(dt);
       // 区域：相机中心在哪个区，哪个区就是当前区（全细节）
       var curId = WorldRegionsMgr.update(CAM.t[0], CAM.t[2]);
       // 分帧加载：一帧只建一段
@@ -1079,8 +1133,10 @@ var IslandV3 = (function () {
     }
   }
 
-  function setupGestures() {
+  /* ---------- 旧手势（原样保留，?gesture=old 用它对比）---------- */
+  function setupGesturesOld() {
     var el = renderer.domElement;
+    if (window.WorldGesture) WorldGesture.setMode('old');
     el.style.touchAction = 'none';
     // 页面本身别滚、别橡皮筋：iOS 上页面一弹，整个画面就跟着晃
     document.documentElement.style.overscrollBehavior = 'none';
@@ -1174,8 +1230,67 @@ var IslandV3 = (function () {
     document.addEventListener('visibilitychange', function () { if (document.hidden) resetAll(); });
   }
 
-  // 惯性：松手后继续转 / 继续平移，转速带阻尼衰减
-  function updateInertia(dt) {
+  /* ---------- 新手势（第 7 步）----------
+     手指只改「目标值」，真实镜头每帧用按时间归一化的指数平滑追目标；
+     每帧转角/位移/缩放都有上限；松手有惯性（末几帧平均 + 限幅 + 固定衰减），
+     再次按下立刻打断。灵敏度按屏幕尺寸归一化。
+     逻辑全在 js/world/gesture.js 里，这里只把「镜头」和「边界」接给它。 */
+  function setupGesturesNew() {
+    if (!window.WorldGesture) return;
+    var el = renderer.domElement;
+    WorldGesture.bind({
+      /* 真实镜头的状态 */
+      state: function () { return { th: CAM.th, x: CAM.t[0], z: CAM.t[2], d: CAM.d }; },
+      /* 把真实镜头写到新位置 */
+      apply: function (R, T) {
+        var dChanged = Math.abs(R.d - CAM.d) > 1e-6;
+        CAM.th = R.th; CAM.t[0] = R.x; CAM.t[2] = R.z; CAM.d = R.d;
+        if (T) { TGT.th = T.th; TGT.x = T.x; TGT.z = T.z; TGT.d = T.d; }
+        /* 缩放带俯仰（俯视调试镜头 ph≈90° 时不动，免得一下跳成另一个机位） */
+        if (dChanged && CAM.ph < 1.0) CAM.autoPitch = true;
+        updateCam();
+      },
+      /* 未开放区的软边界：离边 14m 减速、到边停住、不弹回 */
+      limit: function (x0, z0, nx, nz) {
+        if (window.WorldBoundary && WorldBoundary.rects().length) {
+          return WorldBoundary.limitStep(x0, z0, nx, nz);
+        }
+        return { x: softLimit(nx, ISLE.x0, ISLE.x1), z: softLimit(nz, ISLE.z0, ISLE.z1) };
+      },
+      /* 缩放锚点：捏合中心（或屏幕中心）下面的世界位置，缩放前后不变 */
+      anchor: zoomAnchor,
+      minD: function () { return ZOOM_NEAR; },
+      maxD: function () { return ZOOM_FAR; },
+      size: function () { return { w: VW, h: VH }; }
+    });
+    WorldGesture.setMode('new');
+    WorldGesture.setState({ th: CAM.th, x: CAM.t[0], y: CAM.t[1], z: CAM.t[2], d: CAM.d });
+    WorldGesture.attach(el);
+  }
+
+  /* 缩放锚点：以屏幕上的某一点（捏合中心/屏幕中心）为基准缩放 ——
+     缩放前后，那个点下面的世界位置不变，所以画面不会「跳一下」。
+     做法：算出那个点的世界位置 W，再把目标点挪一点，让 W 在新距离下还落在同一个屏幕位置。 */
+  function zoomAnchor(T, dNew, sx, sy) {
+    if (!cam || !window.WorldCamMath) return null;
+    /* 几何算法在 js/world/cammath.js（自动测试脚本用同一份） */
+    return WorldCamMath.anchor({
+      th: T.th, x: T.x, y: T.y, z: T.z, d: T.d, dNew: dNew,
+      ph: CAM.ph, fov: cam.fov, vw: VW, vh: VH, sx: sx, sy: sy
+    });
+  }
+
+  /* 旧手势的状态喂给调试面板（?gesture=old&gdbg=1 时能看到旧手势的速度） */
+  var LEGACY_TH = 0;
+  function legacyFeed(dt) {
+    if (!window.WorldGesture) return;
+    var sp = Math.abs(CAM.th - LEGACY_TH) / Math.max(.001, dt);
+    LEGACY_TH = CAM.th;
+    WorldGesture.setLegacy({ th: CAM.th, x: CAM.t[0], z: CAM.t[2], d: CAM.d, rotSpeed: sp });
+  }
+
+  // 惯性：松手后继续转 / 继续平移，转速带阻尼衰减（旧手势）
+  function updateInertiaOld(dt) {
     if (gestureCount() > 0) {
       GEST.velTh *= .85; GEST.velD *= .85; GEST.velPx *= .85; GEST.velPy *= .85;
       return;
@@ -1273,6 +1388,7 @@ var IslandV3 = (function () {
       if (ph != null) { CAM.ph = ph; CAM.autoPitch = false; }
       CAM.dodge = 0; dodgeWant = 0;
       updateCam();
+      syncTarget();
     },
     // 缩放（带俯仰）：d 变化时俯角自动跟着走
     zoomTo: function (d) {
@@ -1280,6 +1396,7 @@ var IslandV3 = (function () {
       CAM.autoPitch = true;
       CAM.dodge = 0; dodgeWant = 0;
       updateCam();
+      syncTarget();
     },
     // 三个定妆机位：开场 / 最近 / 最远
     setShot: function (which) {
@@ -1309,6 +1426,7 @@ var IslandV3 = (function () {
       }
       CAM.dodge = 0; dodgeWant = 0;
       updateCam();
+      syncTarget();
     },
     zoom: function () {
       return {
@@ -1327,6 +1445,10 @@ var IslandV3 = (function () {
       }
       return out;
     },
+    // 手势调试信息：当前速度 / 目标与真实镜头的差 / 是否碰撞 / 帧间隔
+    gesture: function () { return window.WorldGesture ? WorldGesture.info() : null; },
+    // 碰撞体统计（防穿模用）
+    colliders: function () { return window.WorldCollide ? WorldCollide.stats() : null; },
     // 区域系统的调试口
     regions: function () { return WorldRegionsMgr.info(); },
     anchors: function () { return window.WorldAnchors ? window.WorldAnchors.list() : []; },
@@ -1338,6 +1460,7 @@ var IslandV3 = (function () {
       CAM.d = a.cam.d; CAM.th = a.cam.th; CAM.ph = a.cam.ph;
       CAM.autoPitch = false; CAM.dodge = 0; dodgeWant = 0;
       updateCam();
+      syncTarget();
       return a;
     },
     // 数量表：交付时逐条核对用户给的「数量与规模」
