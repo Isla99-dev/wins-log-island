@@ -376,7 +376,10 @@
     document.addEventListener("farm:change", function () { refresh(); });
     document.addEventListener("wins:change", function (e) {
       var d = e.detail || {}, type = d.type;
-      if (type === "complete") { if (window.CoinFX) CoinFX.complete(1); }
+      if (type === "complete") {
+        if (window.CoinFX) CoinFX.complete(1);
+        if (window.CharsV3) CharsV3.celebrate();     // 小人庆祝一下（只做动作，不改别的）
+      }
       else if (type === "undo" || type === "remove") { if (window.CoinFX) CoinFX.rollback(); }
       else refresh();
     });
@@ -403,6 +406,7 @@
     bindKeys();
     bindViewport();
     A.start(cv);
+    if (window.CharsV3 && CharsV3.start) CharsV3.start();   // M2：小人和猫（小镇区才有）
     showPage("tasks");
     refresh();
     var qpg = /[#&]page=(\w+)/.exec(location.hash);
@@ -416,7 +420,14 @@
     camInfo: function () {
       if (!A) return null;
       var c = A.cam(), z = A.zoom();
-      return { x: c.tgt[0], y: c.tgt[1], z: c.tgt[2], dist: c.dist, theta: c.theta, phi: c.phi, fov: z.fov, world: "v3" };
+      var out = { x: c.tgt[0], y: c.tgt[1], z: c.tgt[2], dist: c.dist, theta: c.theta, phi: c.phi, fov: z.fov, world: "v3" };
+      // 旧岛的 camInfo 里还有 me / meFace / cat（面板没用，是测试脚本和调试用的），
+      // 这里照旧给上，免得别的地方读到 undefined
+      if (window.CharsV3 && CharsV3.state) {
+        var st = CharsV3.state();
+        out.me = st.me; out.meFace = st.meFace; out.cat = st.cat;
+      }
+      return out;
     },
     desk: function () { return deskApi; },
     sprout: function () { },          // 种树是 M4 的事
@@ -429,6 +440,7 @@
   window.IslandBridge = {
     start: start,
     labelPoint: labelPoint,
+    charPoint: function () { return window.CharsV3 && CharsV3.headPoint ? CharsV3.headPoint() : null; },
     soon: soon
   };
 })();
