@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>M1 交付截图 · 面板接到新岛</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:#f3efe7; color:#2c2a26;
+         font:15px/1.7 "PingFang SC","Microsoft YaHei",system-ui,sans-serif; }
+  .wrap { max-width:1180px; margin:0 auto; padding:32px 20px 64px; }
+  h1 { font-size:22px; margin:0 0 6px; letter-spacing:.5px; }
+  .sub { color:#6f6a61; font-size:13px; margin-bottom:4px; }
+  .note { background:#fffaf0; border:1px solid #e7dcc4; border-radius:12px;
+          padding:12px 16px; margin:18px 0 26px; font-size:13px; color:#5a5449; }
+  .note code { background:#efe7d6; padding:1px 6px; border-radius:5px; font-size:12px;
+               word-break:break-all; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(330px,1fr)); gap:18px; }
+  .card { margin:0; background:#fff; border:1px solid #e6ded0; border-radius:14px; overflow:hidden;
+          box-shadow:0 1px 3px rgba(0,0,0,.05); }
+  .card figcaption { display:flex; flex-direction:column; gap:2px; padding:10px 14px;
+                     border-bottom:1px solid #efe9dd; font-size:13px; }
+  .card figcaption span { color:#9a948a; font-size:11px; }
+  .card .ph { aspect-ratio:3/2; display:flex; align-items:center; justify-content:center;
+              color:#b3ac9f; font-size:13px; background:#faf7f1; }
+  .card img { width:100%; display:block; cursor:zoom-in; background:#faf7f1; }
+  .bar { display:flex; gap:10px; align-items:center; margin-top:26px; flex-wrap:wrap; }
+  button { font:inherit; font-size:13px; padding:8px 16px; border-radius:9px; cursor:pointer;
+           border:1px solid #d9cfb8; background:#fff; color:#3a362f; }
+  button:hover { background:#f6f0e2; }
+  #lb { position:fixed; inset:0; background:rgba(24,22,19,.92); display:none; z-index:9;
+        align-items:center; justify-content:center; flex-direction:column; gap:12px; padding:18px; }
+  #lb.on { display:flex; }
+  #lb img { max-width:100%; max-height:82vh; box-shadow:0 8px 40px rgba(0,0,0,.5); }
+  #lb .row { display:flex; gap:10px; }
+  #lb a, #lb button { color:#fff; border-color:#5d564c; background:rgba(255,255,255,.08);
+                      text-decoration:none; padding:8px 16px; border-radius:9px; font-size:13px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>M1 交付截图 · 把面板接到新岛</h1>
+  <div class="sub">2026-12-03　分支 <code>merge-phase1</code>　新岛页面 <code>index-v3.html</code></div>
+
+  <div class="note">
+    <b>为什么图是 base64 内联：</b>这台机器上写 GitHub 的连接器只能写文本字节（用字节级探针验证过：它按 UTF-8 原样落盘），
+    二进制 PNG 直接推上去会变成一堆 base64 文本，点开是坏图；仓库的 App 也没有 Workflows 权限，走不了 Actions 代投。
+    所以每张图存成一个 <code>img-0N.js</code> 载荷，这个页面用普通 <code>&lt;script&gt;</code> 标签把它们还原成图片显示
+    —— 双击就能看，不用起服务。
+    <br>想要原始 PNG：<code>python3 -c "import base64,re;s=open('img-01.js').read();q=re.search(r'"([A-Za-z0-9+/=]+)"',s).group(1);open('01.png','wb').write(base64.b64decode(q))"</code>
+  </div>
+
+  <div class="grid">
+      <figure class="card" data-img="img-01.js" data-key="01-新岛-首页-面板与标签.png">
+        <figcaption><b>01-新岛-首页-面板与标签</b><span>124 KB · PNG</span></figcaption>
+        <div class="ph">载入中…</div>
+      </figure>
+      <figure class="card" data-img="img-02.js" data-key="02-新岛-商店页.png">
+        <figcaption><b>02-新岛-商店页</b><span>118 KB · PNG</span></figcaption>
+        <div class="ph">载入中…</div>
+      </figure>
+      <figure class="card" data-img="img-03.js" data-key="03-新岛-历史页.png">
+        <figcaption><b>03-新岛-历史页</b><span>116 KB · PNG</span></figcaption>
+        <div class="ph">载入中…</div>
+      </figure>
+      <figure class="card" data-img="img-04.js" data-key="04-新岛-助手页.png">
+        <figcaption><b>04-新岛-助手页</b><span>111 KB · PNG</span></figcaption>
+        <div class="ph">载入中…</div>
+      </figure>
+      <figure class="card" data-img="img-05.js" data-key="05-手机-完成一件-金币反馈.png">
+        <figcaption><b>05-手机-完成一件-金币反馈</b><span>124 KB · PNG</span></figcaption>
+        <div class="ph">载入中…</div>
+      </figure>
+      <figure class="card" data-img="img-06.js" data-key="05a-手机-首页-气泡标签.png">
+        <figcaption><b>05a-手机-首页-气泡标签</b><span>123 KB · PNG</span></figcaption>
+        <div class="ph">载入中…</div>
+      </figure>
+      <figure class="card" data-img="img-07.js" data-key="06-手机-金币已入账.png">
+        <figcaption><b>06-手机-金币已入账</b><span>122 KB · PNG</span></figcaption>
+        <div class="ph">载入中…</div>
+      </figure>
+      <figure class="card" data-img="img-08.js" data-key="07-对照-旧岛-首页.png">
+        <figcaption><b>07-对照-旧岛-首页</b><span>122 KB · PNG</span></figcaption>
+        <div class="ph">载入中…</div>
+      </figure>
+
+  </div>
+
+  <div class="bar">
+    <button id="save">把 8 张原图全存成 PNG</button>
+    <span style="color:#9a948a;font-size:12px">点图可放大；放大层里能单独下载</span>
+  </div>
+</div>
+
+<div id="lb">
+  <img id="lbimg" alt="">
+  <div class="row">
+    <a id="lblink" download>下载这张 PNG</a>
+    <button id="lbclose">关闭</button>
+  </div>
+</div>
+
+<script>
+  document.querySelectorAll('.card').forEach(function (card) {
+    var key = card.getAttribute('data-key');
+    var s = document.createElement('script');
+    s.src = card.getAttribute('data-img');
+    s.onload = function () {
+      var img = new Image();
+      img.src = 'data:image/png;base64,' + window.__M1IMG[key];
+      img.alt = key;
+      img.onclick = function () { openLb(img.src, key); };
+      card.querySelector('.ph').replaceWith(img);
+    };
+    document.body.appendChild(s);
+  });
+  function openLb(src, key) {
+    document.getElementById('lbimg').src = src;
+    var a = document.getElementById('lblink');
+    a.href = src; a.download = key;
+    document.getElementById('lb').classList.add('on');
+  }
+  document.getElementById('lbclose').onclick = function () {
+    document.getElementById('lb').classList.remove('on');
+  };
+  document.getElementById('lb').onclick = function (e) {
+    if (e.target.id === 'lb') document.getElementById('lb').classList.remove('on');
+  };
+  document.getElementById('save').onclick = function () {
+    Object.keys(window.__M1IMG || {}).forEach(function (k) {
+      var a = document.createElement('a');
+      a.href = 'data:image/png;base64,' + window.__M1IMG[k];
+      a.download = k;
+      document.body.appendChild(a); a.click();
+    });
+  };
+</script>
+</body>
+</html>
