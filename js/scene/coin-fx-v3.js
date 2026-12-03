@@ -67,6 +67,9 @@ window.CoinFX = (function () {
   }
   // 弹出位置：优先用岛上的落脚点标签，没有就用画面中央偏下
   function origin() {
+    // M2：小人在屏幕里 → 从小人头顶飞出；不在屏幕里 → 用 M1 的位置（岛上标签 / 画面中央偏下）
+    var ch = window.IslandBridge && IslandBridge.charPoint ? IslandBridge.charPoint() : null;
+    if (ch) return ch;
     var p = window.IslandBridge && IslandBridge.labelPoint ? IslandBridge.labelPoint() : null;
     if (p) return p;
     return { x: window.innerWidth / 2, y: window.innerHeight * 0.62 };

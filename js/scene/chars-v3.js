@@ -1,0 +1,704 @@
+/* M2：小人和猫接到新岛（只读复用 js/scene/chibi.js 和 js/scene/characters.js）
+ * ============================================================================
+ * 旧岛是怎么做的（island3d.js:1064-1080，只读参考）
+ *
+ *   小人：Chibi.create({ glasses: true }) —— 一个 Q 版 3D 人偶。
+ *         构造（约 120 个网格）：
+ *           头：压扁的球 + 1024×1024 手绘脸贴图（贴在球面正面一块）
+ *               + 头发（头盔壳 + 约 30 片自己生成的发片 strandGeo）+ 白色粗框眼镜（ExtrudeGeometry）
+ *           身体：T 恤（自造截面网格 teeGeo）+ 领口/下摆（圆环）+ 短裤（圆柱）
+ *           手臂：上臂（圆柱）+ 袖口 + 前臂（圆柱）+ 手（球），各是一个可转的 group
+ *           腿：裤管 + 小腿 + 圆头鞋，各是一个可转的 group
+ *           每个零件外面还套一层「背面放大」的描边网格（BackSide + 法线外扩）
+ *         比例：全高约 0.84 个世界单位（头大身子小，Q 版），旧岛整体缩放 1.15。
+ *         动画：av.update({ state, expr, rain, now, dt }) —— 不是骨骼动画，
+ *               是「分部件摆动」：手臂/腿的 group.rotation、rig / headPivot 的旋转、
+ *               body.scale.y 的呼吸、头发用一组弹簧（locks）延迟跟随。
+ *
+ *   猫：Characters.load() 用 canvas 画出 6 张 320×256 插画
+ *       （walk1~3 / sit / stretch / rub），做成永远面向镜头的立牌，换状态就是换贴图。
+ *
+ * 这一版（M2）做了什么
+ *   1. 上面两个模块一个字没改，只读复用。
+ *   2. draw call 是硬约束：整场 ≤210，小镇+农田区都建好时已经 180，只剩 30。
+ *      小人零件一百多个，直接接进来就爆。所以接进来之后按「动画分组」把同材质的零件
+ *      合成一个网格，颜色写进顶点色（vertexColors），一个动画组 = 1~3 个 draw call。
+ *   3. 小人和猫属于小镇区：玩家不在小镇区就隐藏（不产生浪费）。
+ *   4. 走路沿路：路网来自 WorldContent.town.data.PATHS，落脚点来自 WorldAnchors，
+ *      碰撞用 WorldCollide 的登记表（房子 / 栅栏 / 树干 / 信箱）。
+ */
+window.CharsV3 = (function () {
+  var T = window.THREE;
+
+  var S = {
+    scene: null, cam: null,
+    person: null, cat: null,
+    graph: null,
+    visible: false, inited: false,
+    lastT: 0
+  };
+
+  /* ==================== 小工具 ==================== */
+  function rnd(a, b) { return a + Math.random() * (b - a); }
+  function pick(arr) { return arr[(Math.random() * arr.length) | 0]; }
+  function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+
+  /* ==================== 材质 ====================
+     chibi.js 的 soft() 是私有的，这里照它的算法重写一份「顶点色版」：
+     颜色写进顶点，零件就能按颜色合进同一个网格（一个 draw call）。
+     BRIGHT 是全局亮度（夜里调暗），和 chibi.js 的是两份，各自控制自己那半边。 */
+  var BRIGHT = { value: 1 };
+  var RAMP = null;
+  function ramp() {
+    if (RAMP) return RAMP;
+    var d = new Uint8Array(256 * 3);
+    for (var i = 0; i < 256; i++) { d[i * 3] = d[i * 3 + 1] = d[i * 3 + 2] = i; }
+    RAMP = new T.DataTexture(d, 256, 1, T.RGBFormat);
+    RAMP.minFilter = RAMP.magFilter = T.LinearFilter;
+    RAMP.generateMipmaps = false; RAMP.needsUpdate = true;
+    return RAMP;
+  }
+  var SOFT = null;
+  function softVC() {
+    if (SOFT) return SOFT;
+    var m = new T.MeshToonMaterial({ color: 0xffffff, vertexColors: true, gradientMap: ramp(), side: T.DoubleSide });
+    m.onBeforeCompile = function (sh) {
+      sh.uniforms.uBright = BRIGHT;
+      sh.uniforms.uShadow = { value: new T.Vector3(.84, .82, .81) };
+      sh.fragmentShader = "uniform float uBright;\nuniform vec3 uShadow;\n" + sh.fragmentShader.replace(
+        "vec3 outgoingLight = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse + totalEmissiveRadiance;",
+        "float lum = dot(reflectedLight.directDiffuse, vec3(.3333)) / max(dot(diffuseColor.rgb, vec3(.3333)), .001);\n" +
+        "float k = smoothstep(.1, .26, lum);\n" +
+        "float rim = 1.0 - clamp(normalize(normal).z, 0.0, 1.0); k *= 1.0 - smoothstep(.3, .78, rim) * .85;\n" +
+        "vec3 outgoingLight = mix(diffuseColor.rgb * uShadow, diffuseColor.rgb, k) * uBright + totalEmissiveRadiance;");
+    };
+    m.customProgramCacheKey = function () { return "chars-v3-soft-vc"; };
+    SOFT = m;
+    return m;
+  }
+  var OUTLINE = null;
+  function outlineMat() {
+    if (OUTLINE) return OUTLINE;
+    var m = new T.MeshBasicMaterial({ color: new T.Color("#3a3440"), side: T.BackSide });
+    m.onBeforeCompile = function (sh) {
+      sh.vertexShader = sh.vertexShader.replace("#include <begin_vertex>",
+        "vec3 transformed = position + normal * 0.0032;");
+    };
+    m.customProgramCacheKey = function () { return "chars-v3-outline"; };
+    OUTLINE = m;
+    return m;
+  }
+  function isOutline(mat) {
+    return !!(mat && mat.isMeshBasicMaterial && mat.side === T.BackSide);
+  }
+
+  /* ==================== 合并 ====================
+     一个动画组（rig / body / 上臂 / 前臂 / 腿 / 头 / 头发 / 眼镜）里的零件，
+     按材质分桶合成一个网格：
+       · 有贴图的（T恤印花、脸）保持独立 —— 贴图不能塞进顶点色
+       · 半透明的（脸）保持独立 —— 要靠 renderOrder 和 depthWrite
+       · 描边的全部换成同一个材质，再合成一个
+       · 剩下的（皮肤 / 头发 / 鞋 / 短裤…）颜色写进顶点色，合成一个
+     合并时把每个零件相对本组的矩阵烘进顶点，合并出来的网格挂在本组下。 */
+  function relMatrix(o, root) {
+    var m = new T.Matrix4().copy(o.matrix);
+    var p = o.parent;
+    while (p && p !== root) { m.premultiply(p.matrix); p = p.parent; }
+    return m;
+  }
+  function prep(out, color) {
+    if (!out.attributes.normal) out.computeVertexNormals();
+    var n = out.attributes.position.count;
+    if (!out.attributes.uv) out.setAttribute("uv", new T.BufferAttribute(new Float32Array(n * 2), 2));
+    var col = new Float32Array(n * 3);
+    var c = color || { r: 1, g: 1, b: 1 };
+    for (var i = 0; i < n; i++) { col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; }
+    out.setAttribute("color", new T.BufferAttribute(col, 3));
+    ["tangent", "uv2", "uv3"].forEach(function (k) { if (out.attributes[k]) out.deleteAttribute(k); });
+    return out;
+  }
+  function mergeUnit(unit, skip, opt) {
+    opt = opt || {};
+    unit.updateMatrixWorld(true);
+    var groups = {}, order = [];
+    unit.traverse(function (o) {
+      if (!o.isMesh || o.isInstancedMesh) return;
+      if (!o.material || Array.isArray(o.material)) return;
+      var p = o.parent, bad = false;
+      while (p && p !== unit) {
+        if (skip.indexOf(p) >= 0) { bad = true; break; }   // 更深一级的动画组，别的组去合
+        if (p.visible === false) { bad = true; break; }     // 雨伞 / 水壶 / 游戏机：收起来的东西不动
+        p = p.parent;
+      }
+      if (bad) return;
+      var mat = o.material;
+      if (mat.transparent) return;                         // 脸：贴图 + 半透明，单独留着
+      if (opt.noOutline && isOutline(mat)) {                // 小零件不描边：省 draw call
+        if (o.parent) o.parent.remove(o);
+        return;
+      }
+      var kind = isOutline(mat) ? "outline" : (mat.map ? "map:" + mat.uuid : "vc");
+      if (!groups[kind]) { groups[kind] = { kind: kind, mat: mat, items: [] }; order.push(kind); }
+      groups[kind].items.push(o);
+    });
+    var made = 0;
+    order.forEach(function (key) {
+      var g = groups[key];
+      if (g.items.length < 2) return;                      // 就一个，没必要合
+      var geos = [], cast = false;
+      g.items.forEach(function (m) {
+        var geo = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+        geo.applyMatrix4(relMatrix(m, unit));          // 把零件摆到本组的位置上
+        var col = (g.kind === "vc") ? m.material.color : null;
+        geos.push(prep(geo, col));
+        if (m.castShadow) cast = true;
+      });
+      var merged = null;
+      try { merged = T.BufferGeometryUtils.mergeBufferGeometries(geos, false); } catch (e) { merged = null; }
+      geos.forEach(function (x) { x.dispose(); });
+      if (!merged) return;
+      var mat = g.kind === "outline" ? outlineMat() : (g.kind === "vc" ? softVC() : g.mat);
+      var mesh = new T.Mesh(merged, mat);
+      mesh.castShadow = g.kind === "outline" ? false : cast;
+      mesh.receiveShadow = g.kind === "outline" ? false : cast;
+      g.items.forEach(function (m) { if (m.parent) m.parent.remove(m); });
+      unit.add(mesh);
+      made++;
+    });
+    return made;
+  }
+  // 所有描边统一用一个材质（宽度取中间值），这样描边也能按组合成一个
+  function unifyOutline(root) {
+    root.traverse(function (o) {
+      if (o.isMesh && isOutline(o.material)) {
+        o.material = outlineMat();
+        o.castShadow = false;
+        o.receiveShadow = false;
+      }
+    });
+  }
+  function countMeshes(root) {
+    var n = 0;
+    root.traverse(function (o) { if (o.isMesh) n++; });
+    return n;
+  }
+  // 真正会进 draw call 的网格数（自己和祖先都得看得见）
+  function countVisible(root) {
+    var n = 0;
+    root.traverse(function (o) {
+      if (!o.isMesh) return;
+      var p = o, vis = true;
+      while (p) { if (!p.visible) { vis = false; break; } p = p.parent; }
+      if (vis) n++;
+    });
+    return n;
+  }
+
+  /* ==================== 小人 ==================== */
+  function buildPerson(scene) {
+    var av = window.Chibi.create({ glasses: true });
+    var headPivot = av.head.parent;
+    var a0 = av.arms[0], a1 = av.arms[1];
+    var before = countMeshes(av.root);
+    unifyOutline(av.root);
+    // chibi.js 里带着雨伞 / 浇水壶 / 游戏机 / 钓竿（陪伴、种田用的道具，M4/M5 才用得上）。
+    // 它们平时是 visible=false：画面里看不见，但 three.js 的阴影 pass 照样会把它们画进阴影贴图
+    // —— 白白吃掉十几个 draw call。这里直接把它们从角色上摘掉（chibi.js 一个字没改）。
+    var dropped = [];
+    av.rig.children.forEach(function (c) { if (c.isGroup && c.visible === false) dropped.push(c); });
+    dropped.forEach(function (c) { av.rig.remove(c); });
+    // 脖子挪进身体组（脖子不单独动，合进身体省一次 draw call）
+    if (av.body && av.rig.children.indexOf(av.neck) >= 0) av.body.add(av.neck);
+    // 脸是半透明的贴图球面：投影会投出一个方块，单独关掉
+    av.head.traverse(function (o) {
+      if (o.isMesh && o.material && o.material.transparent) o.castShadow = false;
+    });
+    // 动画组：每一个 group 是一个会独立转动的部件，组内零件可以合成一个网格
+    // —— 描边很细，前臂和鞋上的描边在岛的视距下看不出来，去掉省 draw call
+    var units = [
+      { g: av.body, skip: [a0.arm, a1.arm, av.legs[0], av.legs[1]] },  // 脖子 + T 恤 + 领口 + 下摆 + 短裤
+      { g: a0.arm, skip: [a0.fore] },                      // 上臂
+      { g: a0.fore, skip: [], noOutline: true },            // 前臂 + 手
+      { g: a1.arm, skip: [a1.fore] },
+      { g: a1.fore, skip: [], noOutline: true },
+      { g: av.legs[0], skip: [], noOutline: true },
+      { g: av.legs[1], skip: [], noOutline: true },
+      { g: av.head, skip: [] }                              // 头 + 头发 + 眼镜（脸半透明，单独留着）
+    ];
+    units.forEach(function (u) { mergeUnit(u.g, u.skip, u); });
+    var g = av.root;
+    g.scale.setScalar(2.0);                               // 新岛的房子 5m 高，人要 1.7m
+    g.traverse(function (o) { if (o.isMesh) { o.frustumCulled = true; o.castShadow = false; } });
+    // 影子：真正的影子每个零件都要在阴影 pass 里再画一遍（十几个 draw call）。
+    // 改成「一个站着的人的影子代理」：圆柱（身子）+ 球（头），
+    // 只投影、不画在画面里（colorWrite 关掉）。
+    // 两块几何体要合成一个网格：three.js 是按 geometry 的 group 算 draw call 的，
+    // 圆柱自带 3 个 group（侧面 / 上盖 / 下盖），分成两个网格摆就是 4 次 draw call，
+    // 合成一个（清掉 group）就只 1 次。
+    var proxy = new T.Group();
+    var pm = new T.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+    var torsoG = new T.CylinderGeometry(.17, .2, .52, 12);
+    torsoG.translate(0, .3, 0);
+    var headG = new T.SphereGeometry(.215, 12, 9);
+    headG.translate(0, .62, 0);
+    var proxyG = null;
+    try { proxyG = T.BufferGeometryUtils.mergeBufferGeometries([torsoG, headG], false); } catch (e) { proxyG = null; }
+    if (proxyG) {
+      var pm1 = new T.Mesh(proxyG, pm);
+      pm1.castShadow = true; pm1.receiveShadow = false;
+      proxy.add(pm1);
+    } else {
+      var torso = new T.Mesh(new T.CylinderGeometry(.17, .2, .52, 12, 1, true), pm);
+      torso.position.y = .3;
+      var headP = new T.Mesh(new T.SphereGeometry(.215, 12, 9), pm);
+      headP.position.y = .62;
+      proxy.add(torso); proxy.add(headP);
+    }
+    proxy.traverse(function (o) { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; } });
+    av.rig.add(proxy);
+    scene.add(g);
+    return {
+      av: av, g: g,
+      x: 0, z: 0, face: 0,
+      mode: "idle", path: [], wait: 1.5,
+      cheerUntil: 0, expr: null,
+      hairV: 0, hairX: 0, turnSway: 0, prevFace: 0, walkPhase: 0, lastDx: 0, lastDz: 1,
+      meshesBefore: before, meshesAfter: countMeshes(av.root)
+    };
+  }
+
+  /* ==================== 猫 ==================== */
+  var TEX = {};
+  function tex(img) {
+    if (!img) return null;
+    var t = TEX[img.__k || (img.__k = "c" + (Object.keys(TEX).length))];
+    if (!t) {
+      t = new T.CanvasTexture(img);
+      t.needsUpdate = true;
+      t.anisotropy = 4;
+      TEX[img.__k] = t;
+    }
+    return t;
+  }
+  function buildCat(scene, frames) {
+    var g = new T.Group();
+    scene.add(g);
+    var card = new T.Group(); g.add(card);
+    var planeG = new T.PlaneGeometry(1, 1); planeG.translate(0, .5, 0);
+    var m = new T.MeshBasicMaterial({ transparent: true, alphaTest: .35, side: T.DoubleSide });
+    var plane = new T.Mesh(planeG, m);
+    card.add(plane);
+    // 脚底下那团软影
+    var blob = new T.Mesh(new T.CircleGeometry(1, 20),
+      new T.MeshBasicMaterial({ color: 0x1b2133, transparent: true, opacity: .2, depthWrite: false }));
+    blob.rotation.x = -Math.PI / 2; blob.position.y = .02; blob.scale.set(.34, .16, 1);
+    g.add(blob);
+    var set = { g: g, card: card, plane: plane, m: m, blob: blob, frames: frames, cur: null };
+    return {
+      set: set, x: 0, z: 0, mode: "sit", path: [], wait: 1, timer: 0, state: "sit",
+      meshes: 3
+    };
+  }
+  function catFrame(cat, name) {
+    var s = cat.set, f = s.frames[name] || s.frames[Object.keys(s.frames)[0]];
+    if (!f) return;
+    if (s.cur !== f) {
+      s.cur = f;
+      s.m.map = tex(f.image);
+    }
+    var asp = (f.image && f.image.width ? f.image.width : 320) / (f.image && f.image.height ? f.image.height : 256);
+    s.plane.scale.set(CAT_H * asp, CAT_H, 1);
+  }
+
+  /* ==================== 路网 ====================
+     路：WorldContent.town.data.PATHS（主街 + 北岔路）。
+     落脚点：WorldAnchors 里 type=house 的房子 —— 房子的 player 点在院子里面（栅栏围着），
+     所以小人站到「离这栋房子最近的那一点路上」，不翻栅栏。
+     走路只沿路网走，不自由乱走。 */
+  var CAT_H = 0.78;
+  function buildGraph() {
+    var D = window.WorldContent && WorldContent.town && WorldContent.town.data;
+    if (!D || !D.PATHS || !D.PATHS.length) return null;
+    var nodes = [], segs = [];
+    function addNode(x, z) {
+      for (var i = 0; i < nodes.length; i++) {
+        if (Math.hypot(nodes[i].x - x, nodes[i].z - z) < .3) return nodes[i];
+      }
+      var n = { x: x, z: z, links: [] };
+      nodes.push(n);
+      return n;
+    }
+    function link(a, b) {
+      if (!a || !b || a === b) return;
+      for (var i = 0; i < a.links.length; i++) if (a.links[i].n === b) return;
+      var w = Math.hypot(a.x - b.x, a.z - b.z);
+      a.links.push({ n: b, w: w });
+      b.links.push({ n: a, w: w });
+    }
+    D.PATHS.forEach(function (P) {
+      var len = Math.hypot(P.x2 - P.x1, P.z2 - P.z1);
+      var n = Math.max(2, Math.round(len / 1.7));
+      var list = [], prev = null;
+      for (var i = 0; i <= n; i++) {
+        var t = i / n;
+        var nd = addNode(P.x1 + (P.x2 - P.x1) * t, P.z1 + (P.z2 - P.z1) * t);
+        if (prev) link(prev, nd);
+        prev = nd;
+        list.push(nd);
+      }
+      segs.push({ nodes: list, w: P.w || 2.4 });
+    });
+    // 两条路挨得近的地方连起来（路口）；中间有房子就断开
+    for (var a = 0; a < segs.length; a++) {
+      for (var b = a + 1; b < segs.length; b++) {
+        var lim = Math.min(5, (segs[a].w + segs[b].w) / 2 + 1.6);
+        var best = null, bd = lim;
+        segs[a].nodes.forEach(function (p) {
+          segs[b].nodes.forEach(function (q) {
+            var d = Math.hypot(p.x - q.x, p.z - q.z);
+            if (d < bd && clearLine(p.x, p.z, q.x, q.z)) { bd = d; best = [p, q]; }
+          });
+        });
+        if (best) link(best[0], best[1]);
+      }
+    }
+    // 房子的落脚点 → 路上最近的一点
+    var stops = [];
+    var anchors = (window.WorldAnchors && WorldAnchors.byRegion("town")) || [];
+    anchors.forEach(function (a) {
+      if (a.type !== "house" || !a.player) return;
+      var nd = nearestNode(nodes, a.player.x, a.player.z);
+      if (nd && stops.indexOf(nd) < 0) stops.push(nd);
+    });
+    if (!stops.length) stops = nodes.slice();
+    return { nodes: nodes, stops: stops };
+  }
+  function nearestNode(nodes, x, z) {
+    var best = null, bd = Infinity;
+    for (var i = 0; i < nodes.length; i++) {
+      var d = Math.hypot(nodes[i].x - x, nodes[i].z - z);
+      if (d < bd) { bd = d; best = nodes[i]; }
+    }
+    return best;
+  }
+  // 两点之间有没有东西挡着（用 WorldCollide 的登记表）
+  function clearLine(ax, az, bx, bz) {
+    if (!window.WorldCollide) return true;
+    var d = Math.hypot(bx - ax, bz - az);
+    var steps = Math.max(2, Math.ceil(d / .5));
+    for (var i = 1; i < steps; i++) {
+      var t = i / steps, x = ax + (bx - ax) * t, z = az + (bz - az) * t;
+      var r = WorldCollide.resolve(x, z, 1.0, .26);
+      if (Math.abs(r.x - x) > .03 || Math.abs(r.z - z) > .03) return false;
+    }
+    return true;
+  }
+  // Dijkstra：从小人现在这个点走到目标点
+  function findPath(from, to) {
+    if (!from || !to) return null;
+    if (from === to) return [];
+    var dist = {}, prev = {}, open = [from], done = {};
+    dist[key(from)] = 0;
+    while (open.length) {
+      var bi = 0;
+      for (var i = 1; i < open.length; i++) {
+        if (dist[key(open[i])] < dist[key(open[bi])]) bi = i;
+      }
+      var cur = open.splice(bi, 1)[0];
+      if (cur === to) break;
+      done[key(cur)] = 1;
+      for (var j = 0; j < cur.links.length; j++) {
+        var nx = cur.links[j].n, k = key(nx);
+        if (done[k]) continue;
+        var nd = dist[key(cur)] + cur.links[j].w;
+        if (dist[k] === undefined || nd < dist[k]) {
+          dist[k] = nd; prev[k] = cur;
+          if (open.indexOf(nx) < 0) open.push(nx);
+        }
+      }
+    }
+    if (dist[key(to)] === undefined) return null;
+    var out = [], c = to;
+    while (c && c !== from) { out.unshift(c); c = prev[key(c)]; }
+    return out;
+  }
+  function key(n) { return n.x.toFixed(2) + "," + n.z.toFixed(2); }
+
+  /* ==================== 行为 ==================== */
+  var SPEED = 1.05;      // 小人走路的速度（米/秒）
+  var CAT_SPEED = 1.25;
+  function planNext(P) {
+    var g = S.graph;
+    if (!g || !g.stops.length) return;
+    var from = nearestNode(g.nodes, P.x, P.z);
+    var to = null, tries = 0;
+    while (tries++ < 6) {
+      var c = pick(g.stops);
+      if (c !== from) { to = c; break; }
+    }
+    if (!to) to = pick(g.stops);
+    var p = findPath(from, to);
+    if (p && p.length) { P.path = p; P.mode = "walk"; }
+    else { P.mode = "idle"; P.wait = rnd(2, 5); }
+  }
+  function moveAlong(P, dt, speed) {
+    var tgt = P.path[0];
+    if (!tgt) { P.mode = "idle"; P.wait = rnd(2.5, 7); return false; }
+    var dx = tgt.x - P.x, dz = tgt.z - P.z;
+    var d = Math.hypot(dx, dz);
+    if (d < .14) { P.path.shift(); return true; }
+    var step = Math.min(d, speed * dt);
+    P.x += dx / d * step; P.z += dz / d * step;
+    P.lastDx = dx; P.lastDz = dz;
+    // 兜底：万一蹭到房子 / 栅栏 / 树干 / 信箱，挤出来（表里有登记的）
+    if (window.WorldCollide) {
+      var r = WorldCollide.resolve(P.x, P.z, 1.0, .3);
+      if (Math.abs(r.x - P.x) > .001 || Math.abs(r.z - P.z) > .001) { P.x = r.x; P.z = r.z; }
+    }
+    return true;
+  }
+  function faceTo(P) {
+    if (P.lastDx || P.lastDz) P.face = Math.atan2(P.lastDx, P.lastDz);
+    P.g.rotation.y = P.face;
+  }
+
+  /* ==================== 区域可见性 ==================== */
+  function inTown() {
+    if (!window.WorldRegionsMgr) return false;
+    var built = WorldRegionsMgr.builtIds();
+    if (built.indexOf("town") < 0) return false;
+    var cur = WorldRegionsMgr.current();
+    return cur === "town" || cur === null;
+  }
+  function applyVisibility(v) {
+    S.visible = v;
+    if (S.person) S.person.g.visible = v;
+    if (S.cat) S.cat.set.g.visible = v;
+  }
+
+  /* ==================== 每帧 ==================== */
+  function step(now) {
+    if (!S.person || !S.cat) return;
+    // dtReal 是真实经过的时间；动画用的 dt 钳一下（chibi 的弹簧不能太猛），
+    // 移动用 dtReal 分小步走 —— 这样 30fps / 60fps / 很低帧率下速度都一样，
+    // 也不会一步跨过障碍物。
+    var dtReal = Math.min(.5, Math.max(.001, (now - S.lastT) / 1000));
+    var dt = Math.min(.08, dtReal);
+    S.lastT = now;
+    var vis = inTown();
+    if (vis !== S.visible) {
+      applyVisibility(vis);
+      if (vis) {
+        // 回到小镇区：位置和路线重新对一次（防止传送回来时站在半路上卡住）
+        var g = S.graph;
+        if (g) {
+          var nd = nearestNode(g.nodes, S.person.x, S.person.z);
+          if (nd) { S.person.x = nd.x; S.person.z = nd.z; S.person.path = []; S.person.mode = "idle"; S.person.wait = rnd(.5, 2.5); }
+        }
+      }
+    }
+    if (!vis) return;
+    var P = S.person, C = S.cat;
+
+    /* --- 小人 --- */
+    if (P.mode === "cheer") {
+      if (now > P.cheerUntil) { P.mode = "idle"; P.wait = rnd(.6, 2); }
+    } else if (P.mode === "walk") {
+      var left = dtReal;
+      while (left > .0001 && P.mode === "walk") {
+        var st = Math.min(.05, left); left -= st;
+        moveAlong(P, st, SPEED);
+        if (!P.path.length) { P.mode = "idle"; P.wait = rnd(2.5, 7.5); }
+      }
+    } else {
+      P.wait -= dtReal;
+      if (P.wait <= 0) planNext(P);
+    }
+    P.g.position.set(P.x, 0, P.z);
+    faceTo(P);
+    var walking = P.mode === "walk";
+    var pstate = P.mode === "cheer" ? "wave" : (walking ? "walk" : "stand");
+    P.av.update({ state: pstate, expr: P.expr, now: now, dt: dt });
+    // 头发已经并进头的网格（省 draw call）：摆动改成整个头轻轻晃一下
+    if (walking) P.walkPhase += dt * 9;
+    var drive = walking ? (.05 + Math.cos(P.walkPhase * 2) * .025) : 0;
+    var dFace = P.face - (P.prevFace === undefined ? P.face : P.prevFace);
+    while (dFace > Math.PI) dFace -= Math.PI * 2;
+    while (dFace < -Math.PI) dFace += Math.PI * 2;
+    P.prevFace = P.face;
+    var turn = clamp(-dFace * 1.6, -.22, .22);
+    P.hairV += ((drive - P.hairX) * 60 - P.hairV * 9) * dt;
+    P.hairX += P.hairV * dt;
+    P.turnSway += (turn - P.turnSway) * Math.min(1, dt * 6);
+    if (P.av.head) { P.av.head.rotation.x = P.hairX; P.av.head.rotation.z = P.turnSway; }
+
+    /* --- 猫 --- */
+    if (C.mode === "walk") {
+      var cleft = dtReal;
+      while (cleft > .0001 && C.mode === "walk") {
+        var cst = Math.min(.05, cleft); cleft -= cst;
+        moveAlong(C, cst, CAT_SPEED);
+        if (!C.path.length) { C.mode = "sit"; C.wait = rnd(2, 6); }
+      }
+    } else {
+      C.wait -= dtReal;
+      if (C.wait <= 0) {
+        // 在小人附近找个点晃一圈
+        var g2 = S.graph;
+        if (g2 && g2.nodes.length) {
+          var near = null, tries = 0;
+          while (tries++ < 12 && !near) {
+            var cand = pick(g2.nodes);
+            if (Math.hypot(cand.x - P.x, cand.z - P.z) < 9) near = cand;
+          }
+          if (near) {
+            var from = nearestNode(g2.nodes, C.x, C.z);
+            var cp = findPath(from, near);
+            if (cp && cp.length) { C.path = cp; C.mode = "walk"; }
+            else { C.wait = rnd(2, 5); }
+          } else C.wait = rnd(2, 5);
+        }
+      }
+    }
+    C.set.g.position.set(C.x, 0, C.z);
+    // 猫是立牌：始终面向镜头
+    if (S.cam) C.set.card.rotation.y = Math.atan2(S.cam.position.x - C.x, S.cam.position.z - C.z);
+    // 状态：走的时候三张走姿轮播，停下来就蹲着（偶尔伸个懒腰）
+    if (C.mode === "walk") {
+      C.timer += dt;
+      var fr = "walk" + (1 + (Math.floor(C.timer * 7) % 3));
+      catFrame(C, fr);
+      C.state = "walk";
+    } else {
+      C.timer = 0;
+      C.state = "sit";
+      catFrame(C, "sit");
+    }
+  }
+
+  /* ==================== 对外接口 ==================== */
+  function headPoint() {
+    if (!S.person || !S.visible || !S.person.g.visible) return null;
+    if (!window.__bench || !window.__bench.cam) return null;
+    var cam = window.__bench.cam;
+    cam.updateMatrixWorld();
+    var v = new T.Vector3(S.person.x, 1.62, S.person.z);
+    v.project(cam);
+    if (v.z > 1 || v.x < -1 || v.x > 1 || v.y < -1 || v.y > 1) return null;
+    var cv = document.getElementById("island3d");
+    if (!cv) return null;
+    var r = cv.getBoundingClientRect();
+    if (!r.width || !r.height) return null;
+    return { x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height };
+  }
+  function celebrate() {
+    var P = S.person;
+    if (!P || !S.visible) return false;
+    P.mode = "cheer";
+    P.cheerUntil = performance.now() + 1900;
+    P.path = [];
+    P.expr = null;
+    return true;
+  }
+  function state() {
+    var P = S.person, C = S.cat;
+    return {
+      me: P ? (P.mode === "walk" ? "walk" : (P.mode === "cheer" ? "happy" : "stand")) : "none",
+      meFace: P ? P.face : 0,
+      cat: C ? C.mode : "none",
+      visible: S.visible,
+      x: P ? P.x : 0, z: P ? P.z : 0
+    };
+  }
+  function stats() {
+    var r = { personMeshes: 0, personRaw: 0, personCasters: 0, catMeshes: 0, nodes: 0, stops: 0, visible: S.visible };
+    if (S.person) {
+      r.personMeshes = countVisible(S.person.g);      // 会进 draw call 的网格
+      r.personRaw = S.person.meshesBefore;             // 合之前的零件数
+      var casters = 0;
+      S.person.g.traverse(function (o) { if (o.isMesh && o.castShadow && o.visible) casters++; });
+      r.personCasters = casters;                       // 阴影 pass 还要再画一遍这些
+    }
+    if (S.cat) r.catMeshes = countVisible(S.cat.set.g);
+    if (S.graph) { r.nodes = S.graph.nodes.length; r.stops = S.graph.stops.length; }
+    return r;
+  }
+
+  /* ==================== 启动 ==================== */
+  function start() {
+    if (S.inited) return;
+    S.inited = true;
+    // 等新岛把场景建好（island-v3.js 的 start() 里会挂 __bench）
+    var tries = 0;
+    (function wait() {
+      var bench = window.__bench;
+      if (bench && bench.scene && window.Chibi && window.Characters) {
+        S.scene = bench.scene;
+        S.cam = bench.cam;
+        S.graph = buildGraph();
+        S.person = buildPerson(S.scene);
+        // 出生点放在主街中间（路网上），不放在院子或房子里
+        if (S.graph && S.graph.nodes.length) {
+          var mid = S.graph.nodes[(S.graph.nodes.length * 0.35) | 0];
+          S.person.x = mid.x; S.person.z = mid.z;
+        }
+        // 猫：characters.js 画出 6 张图，加载完再建
+        window.Characters.load(function (frames) {
+          S.cat = buildCat(S.scene, frames && frames.cat ? frames.cat : {});
+          var g = S.graph;
+          if (g && g.nodes.length) {
+            var n = g.nodes[(g.nodes.length / 2) | 0];
+            S.cat.x = n.x + 1.2; S.cat.z = n.z + .8;
+          }
+          S.lastT = performance.now();
+          (function loop() {
+            requestAnimationFrame(loop);
+            step(performance.now());
+          })();
+        });
+        return;
+      }
+      if (tries++ < 300) requestAnimationFrame(wait);
+    })();
+  }
+
+  // 调试用：临时藏起小人 / 猫（量 draw call 时用）
+  function debugHide(who) {
+    if (S.person) S.person.g.visible = (who !== "person" && who !== "both");
+    if (S.cat) S.cat.set.g.visible = (who !== "cat" && who !== "both");
+    return true;
+  }
+  // 调试用：把小人 / 猫放到指定位置（拍照、排查用）
+  function debugPlace(x, z, face) {
+    var P = S.person;
+    if (!P) return null;
+    P.x = x; P.z = z;
+    if (face != null) { P.face = face; P.prevFace = face; }
+    P.path = []; P.mode = "idle"; P.wait = 4;
+    P.g.position.set(x, 0, z);
+    P.g.rotation.y = P.face;
+    return { x: x, z: z, face: P.face };
+  }
+  function debugCat(x, z) {
+    var C = S.cat;
+    if (!C) return null;
+    C.x = x; C.z = z; C.path = []; C.mode = "sit"; C.wait = 6;
+    C.set.g.position.set(x, 0, z);
+    return { x: x, z: z };
+  }
+  window.CharsV3 = {
+    start: start,
+    debugHide: debugHide,
+    debugPlace: debugPlace,
+    debugCat: debugCat,
+    celebrate: celebrate,
+    headPoint: headPoint,
+    state: state,
+    stats: stats,
+    setBrightness: function (v) {
+      BRIGHT.value = v;
+      if (window.Chibi && Chibi.setBrightness) Chibi.setBrightness(v);
+    }
+  };
+  return window.CharsV3;
+})();
