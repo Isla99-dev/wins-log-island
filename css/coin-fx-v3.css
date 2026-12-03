@@ -1,0 +1,65 @@
+/* 金币反馈（M1 · 新岛）：完成一件事的「+N 金币」和飞向状态条的金币
+/* 纯 HTML 动画层：不进 3D 场景、不吃帧率、不挡点击（整层 pointer-events: none） */
+
+.coinfx {
+  position: fixed; inset: 0; z-index: 45; pointer-events: none; overflow: hidden;
+  font-family: var(--font-pixel), var(--font-cute), sans-serif;
+}
+
+/* ---- 弹出来的「+N 金币」 ---- */
+.coinfx-pop {
+  position: absolute; left: 0; top: 0;
+  transform: translate(-50%, -50%);
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 5px 13px 5px 8px; border-radius: 999px;
+  background: rgba(255, 251, 244, .90);
+  border: 1px solid rgba(255, 255, 255, .82);
+  box-shadow: 0 6px 18px rgba(74, 58, 46, .22);
+  font-size: 14px; color: #a8644e; white-space: nowrap;
+  animation: coinfx-pop .78s cubic-bezier(.22, .9, .3, 1) forwards;
+}
+.coinfx-pop b { font-size: 15px; font-weight: 700; }
+.coinfx-ico {
+  width: 16px; height: 16px; border-radius: 50%; flex: none; position: relative;
+  background: radial-gradient(circle at 34% 28%, #fff0b8, #eab744 62%, #b9801f);
+  box-shadow: inset 0 0 0 1.5px rgba(122, 82, 20, .40);
+}
+.coinfx-ico::after {
+  content: ""; position: absolute; inset: 4px; border-radius: 50%;
+  border: 1.5px solid rgba(122, 82, 20, .48);
+}
+@keyframes coinfx-pop {
+  0%   { opacity: 0; transform: translate(-50%, -50%) scale(.72); }
+  16%  { opacity: 1; transform: translate(-50%, -62%) scale(1.06); }
+  30%  { opacity: 1; transform: translate(-50%, -68%) scale(1); }
+  72%  { opacity: 1; transform: translate(-50%, -100%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -132%) scale(.9); }
+}
+
+/* ---- 飞行的金币（位置用 JS 每帧写 transform） ---- */
+.coinfx-coin {
+  position: absolute; left: 0; top: 0; width: 22px; height: 22px;
+  margin: -11px 0 0 -11px; border-radius: 50%;
+  background: radial-gradient(circle at 34% 28%, #fff6cf, #f2c24c 58%, #b9801f);
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, .58), 0 4px 10px rgba(122, 82, 20, .34);
+  will-change: transform;
+}
+
+/* ---- 状态条上的金币数字：跳一下 / 回落时变一下色 ---- */
+.i3-status b#st-coins { display: inline-block; transform-origin: 50% 70%; }
+#st-coins.is-bump { animation: coinfx-bump .44s cubic-bezier(.2, 1.7, .4, 1); }
+#st-coins.is-down { color: #b0705c; }
+@keyframes coinfx-bump {
+  0%   { transform: scale(1); }
+  34%  { transform: scale(1.45); }
+  100% { transform: scale(1); }
+}
+
+/* 少动一点：只留数字，不做飞和弹 */
+@media (prefers-reduced-motion: reduce) {
+  .coinfx-pop { animation: coinfx-pop-reduce .5s ease-out forwards; }
+  #st-coins.is-bump { animation: none; }
+  @keyframes coinfx-pop-reduce {
+    0% { opacity: 0; } 20% { opacity: 1; } 80% { opacity: 1; } 100% { opacity: 0; }
+  }
+}
