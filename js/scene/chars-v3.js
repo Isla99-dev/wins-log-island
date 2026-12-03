@@ -1,31 +1,46 @@
 /* M2：小人和猫接到新岛（只读复用 js/scene/chibi.js 和 js/scene/characters.js）
  * ============================================================================
- * 旧岛是怎么做的（island3d.js:1064-1080，只读参考）
+ * 旧岛是怎么做的（island3d.js，只读参考）
  *
  *   小人：Chibi.create({ glasses: true }) —— 一个 Q 版 3D 人偶。
- *         构造（约 120 个网格）：
- *           头：压扁的球 + 1024×1024 手绘脸贴图（贴在球面正面一块）
- *               + 头发（头盔壳 + 约 30 片自己生成的发片 strandGeo）+ 白色粗框眼镜（ExtrudeGeometry）
- *           身体：T 恤（自造截面网格 teeGeo）+ 领口/下摆（圆环）+ 短裤（圆柱）
- *           手臂：上臂（圆柱）+ 袖口 + 前臂（圆柱）+ 手（球），各是一个可转的 group
- *           腿：裤管 + 小腿 + 圆头鞋，各是一个可转的 group
+ *         构造（120 多个网格）：
+ *           头：压扁的球 + 1024×1024 手绘脸贴图 + 头发（头盔壳 + 约 30 片自己生成的发片）
+ *               + 白色粗框眼镜（ExtrudeGeometry）
+ *           身体：T 恤（自造截面网格）+ 领口/下摆（圆环）+ 短裤（圆柱）+ 脖子
+ *           手臂：上臂 + 袖口 + 前臂 + 手（分两个可转的 group）
+ *           腿：裤管 + 小腿 + 圆头鞋（一个可转的 group）
  *           每个零件外面还套一层「背面放大」的描边网格（BackSide + 法线外扩）
- *         比例：全高约 0.84 个世界单位（头大身子小，Q 版），旧岛整体缩放 1.15。
- *         动画：av.update({ state, expr, rain, now, dt }) —— 不是骨骼动画，
+ *         比例：全高约 0.84 个世界单位，旧岛整体缩放 1.15。
+ *         动画：av.update({ state, expr, now, dt }) —— 不是骨骼动画，
  *               是「分部件摆动」：手臂/腿的 group.rotation、rig / headPivot 的旋转、
  *               body.scale.y 的呼吸、头发用一组弹簧（locks）延迟跟随。
  *
  *   猫：Characters.load() 用 canvas 画出 6 张 320×256 插画
- *       （walk1~3 / sit / stretch / rub），做成永远面向镜头的立牌，换状态就是换贴图。
+ *       （walk1~3 / sit / stretch / rub，每张另有一张「眼睛发光」图），
+ *       做成永远面向镜头的立牌，换状态就是换贴图；走路时按走向水平翻转。
  *
  * 这一版（M2）做了什么
  *   1. 上面两个模块一个字没改，只读复用。
  *   2. draw call 是硬约束：整场 ≤210，小镇+农田区都建好时已经 180，只剩 30。
- *      小人零件一百多个，直接接进来就爆。所以接进来之后按「动画分组」把同材质的零件
- *      合成一个网格，颜色写进顶点色（vertexColors），一个动画组 = 1~3 个 draw call。
+ *      小人零件一百多个，直接接进来就爆。所以接进来之后按「动画分组」把零件
+ *      按材质分桶合成一个网格：一个动画组 = 1~3 个 draw call。
  *   3. 小人和猫属于小镇区：玩家不在小镇区就隐藏（不产生浪费）。
  *   4. 走路沿路：路网来自 WorldContent.town.data.PATHS，落脚点来自 WorldAnchors，
  *      碰撞用 WorldCollide 的登记表（房子 / 栅栏 / 树干 / 信箱）。
+ *
+ * ---------------------------------------------------------------------------
+ * 颜色空间（上一版验收打回的最主要原因，务必看懂这段）
+ * ---------------------------------------------------------------------------
+ *   旧岛 island3d.js：renderer.outputEncoding = LinearEncoding，末端只有一层
+ *     UnrealBloom（阈值 .95），没有色调映射、没有 sRGB 编码 ——
+ *     所以 chibi.js 里写死的 sRGB 颜色（头发 #2b2b33、T 恤 #e3a072）原样显示。
+ *   新岛 island-v3.js：末端有一道 ShaderPass（Khronos Neutral 色调映射 + 饱和度 1.15
+ *     + toSRGB 编码 + 暗角）。进到这条管线之前必须已经是线性值，
+ *     否则每个颜色都被当成线性值再编码一次 → 头发变灰蓝、T 恤变奶白。
+ *   island-v3.js 自己的颜色（ArtSpec.srgb = Color(hex).convertSRGBToLinear()）是对的，
+ *     只有 chibi.js / characters.js 这两个只读模块没有做转换。
+ *   所以这里在运行时补上：材质颜色、顶点色、贴图都按 sRGB→线性处理，
+ *     人物在新岛里的颜色就和 ?world=old 一模一样。chibi.js / characters.js 依然一个字没改。
  */
 window.CharsV3 = (function () {
   var T = window.THREE;
@@ -43,10 +58,63 @@ window.CharsV3 = (function () {
   function pick(arr) { return arr[(Math.random() * arr.length) | 0]; }
   function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
 
+  /* ==================== 颜色空间 ====================
+     sRGB → 线性（GLSL）。和 three.js 的 sRGBEncoding 用的是同一条曲线。
+     贴图（canvas 画出来的 T 恤印花、脸、猫）也是 sRGB 字节，一并转。 */
+  var SRGB_GLSL =
+    "vec3 srgb2lin(vec3 c){ return mix(c/12.92, pow((c+0.055)/1.055, vec3(2.4)), step(vec3(0.04045), c)); }\n";
+
+  /* chibi 的 soft() 材质：在它自己的着色之后再做一次 sRGB→线性。
+     chibi 的 soft() 把 outgoingLight 换成了
+       mix(diffuseColor.rgb * uShadow, diffuseColor.rgb, k) * uBright + totalEmissiveRadiance
+     我们把 mix(...) 整体转成线性，uShadow 的比例关系原样保留（旧岛就是在 sRGB 空间里算的）。 */
+  function patchSoft(mat) {
+    if (!mat || !mat.onBeforeCompile || mat.__s2l) return mat;
+    mat.__s2l = 1;
+    var orig = mat.onBeforeCompile;
+    mat.onBeforeCompile = function (sh, r) {
+      if (orig) orig.call(mat, sh, r);
+      sh.fragmentShader = SRGB_GLSL + sh.fragmentShader.replace(
+        "vec3 outgoingLight = mix(diffuseColor.rgb * uShadow, diffuseColor.rgb, k) * uBright + totalEmissiveRadiance;",
+        "vec3 outgoingLight = srgb2lin(mix(diffuseColor.rgb * uShadow, diffuseColor.rgb, k)) * uBright + totalEmissiveRadiance;");
+    };
+    var ok = mat.customProgramCacheKey;
+    mat.customProgramCacheKey = function () { return (ok ? ok.call(mat) : "m") + "|s2l"; };
+    return mat;
+  }
+
+  /* chibi 把「暗部色比例」藏在 soft() 的闭包里 —— 调一次 onBeforeCompile 把它抓出来。
+     合并之后每个零件要保留自己的暗部比例（头发的暗部比 T 恤暗得多），不能一刀切。 */
+  function shadowOf(mat) {
+    var fake = { uniforms: {}, vertexShader: "", fragmentShader: "" };
+    try { if (mat && mat.onBeforeCompile) mat.onBeforeCompile(fake); } catch (e) { }
+    var u = fake.uniforms && fake.uniforms.uShadow && fake.uniforms.uShadow.value;
+    if (u && typeof u.x === "number") return [u.x, u.y, u.z];
+    return [.86, .84, .84];
+  }
+  /* 描边宽度也一样：chibi 的 outlineMat(width) 把宽度写进 shader 里。 */
+  function outlineWidth(mat) {
+    var fake = { uniforms: {}, vertexShader: "void main(){\n#include <begin_vertex>\n}", fragmentShader: "" };
+    try { if (mat && mat.onBeforeCompile) mat.onBeforeCompile(fake); } catch (e) { }
+    var m = /position \+ normal \* ([0-9.]+)/.exec(fake.vertexShader || "");
+    return m ? parseFloat(m[1]) : .0035;
+  }
+
+  /* 把角色身上所有 chibi 自己的材质都补上 sRGB→线性。
+     贴图材质（T 恤印花、脸）尤其重要：它们不会进合并桶，
+     漏掉就会保持 sRGB 直接进新岛的管线 → 颜色发白。 */
+  function patchAll(root) {
+    root.traverse(function (o) {
+      if (o.isMesh && o.material && o.material.onBeforeCompile && !isOutline(o.material)) patchSoft(o.material);
+    });
+  }
+
   /* ==================== 材质 ====================
-     chibi.js 的 soft() 是私有的，这里照它的算法重写一份「顶点色版」：
-     颜色写进顶点，零件就能按颜色合进同一个网格（一个 draw call）。
-     BRIGHT 是全局亮度（夜里调暗），和 chibi.js 的是两份，各自控制自己那半边。 */
+     合并用的「顶点色版卡通材质」：和 chibi.js 的 soft() 同一套算法，
+     差别只有两点：
+       · 颜色写进顶点色（零件才能按颜色合进同一个网格，一个 draw call）
+       · 暗部比例也写进顶点（每个零件保留自己的 uShadow）
+     最后统一做一次 sRGB→线性，和旧岛显示出来的颜色一致。 */
   var BRIGHT = { value: 1 };
   var RAMP = null;
   function ramp() {
@@ -64,27 +132,24 @@ window.CharsV3 = (function () {
     var m = new T.MeshToonMaterial({ color: 0xffffff, vertexColors: true, gradientMap: ramp(), side: T.DoubleSide });
     m.onBeforeCompile = function (sh) {
       sh.uniforms.uBright = BRIGHT;
-      sh.uniforms.uShadow = { value: new T.Vector3(.84, .82, .81) };
-      sh.fragmentShader = "uniform float uBright;\nuniform vec3 uShadow;\n" + sh.fragmentShader.replace(
+      sh.vertexShader = "attribute vec3 ashadow;\nvarying vec3 vShadow;\n" + sh.vertexShader.replace(
+        "#include <begin_vertex>", "#include <begin_vertex>\n\tvShadow = ashadow;");
+      sh.fragmentShader = "uniform float uBright;\nvarying vec3 vShadow;\n" + SRGB_GLSL + sh.fragmentShader.replace(
         "vec3 outgoingLight = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse + totalEmissiveRadiance;",
         "float lum = dot(reflectedLight.directDiffuse, vec3(.3333)) / max(dot(diffuseColor.rgb, vec3(.3333)), .001);\n" +
         "float k = smoothstep(.1, .26, lum);\n" +
         "float rim = 1.0 - clamp(normalize(normal).z, 0.0, 1.0); k *= 1.0 - smoothstep(.3, .78, rim) * .85;\n" +
-        "vec3 outgoingLight = mix(diffuseColor.rgb * uShadow, diffuseColor.rgb, k) * uBright + totalEmissiveRadiance;");
+        "vec3 outgoingLight = srgb2lin(mix(diffuseColor.rgb * vShadow, diffuseColor.rgb, k)) * uBright + totalEmissiveRadiance;");
     };
-    m.customProgramCacheKey = function () { return "chars-v3-soft-vc"; };
+    m.customProgramCacheKey = function () { return "chars-v3-soft-vc2"; };
     SOFT = m;
     return m;
   }
+  /* 所有描边共用一个材质（颜色转成线性），宽度烘进顶点 —— 见 bakeOutline。 */
   var OUTLINE = null;
   function outlineMat() {
     if (OUTLINE) return OUTLINE;
-    var m = new T.MeshBasicMaterial({ color: new T.Color("#3a3440"), side: T.BackSide });
-    m.onBeforeCompile = function (sh) {
-      sh.vertexShader = sh.vertexShader.replace("#include <begin_vertex>",
-        "vec3 transformed = position + normal * 0.0032;");
-    };
-    m.customProgramCacheKey = function () { return "chars-v3-outline"; };
+    var m = new T.MeshBasicMaterial({ color: new T.Color("#3a3440").convertSRGBToLinear(), side: T.BackSide });
     OUTLINE = m;
     return m;
   }
@@ -95,10 +160,10 @@ window.CharsV3 = (function () {
   /* ==================== 合并 ====================
      一个动画组（rig / body / 上臂 / 前臂 / 腿 / 头 / 头发 / 眼镜）里的零件，
      按材质分桶合成一个网格：
-       · 有贴图的（T恤印花、脸）保持独立 —— 贴图不能塞进顶点色
-       · 半透明的（脸）保持独立 —— 要靠 renderOrder 和 depthWrite
-       · 描边的全部换成同一个材质，再合成一个
-       · 剩下的（皮肤 / 头发 / 鞋 / 短裤…）颜色写进顶点色，合成一个
+       · 有贴图的（T恤印花、脸）保持原材质 —— 贴图不能塞进顶点色
+       · 半透明的（脸）保持原样 —— 要靠 renderOrder 和 depthWrite
+       · 描边的：把每个零件自己的描边宽度烘进顶点，然后全部合成一个
+       · 剩下的（皮肤 / 头发 / 鞋 / 短裤…）颜色 + 暗部比例写进顶点，合成一个
      合并时把每个零件相对本组的矩阵烘进顶点，合并出来的网格挂在本组下。 */
   function relMatrix(o, root) {
     var m = new T.Matrix4().copy(o.matrix);
@@ -106,16 +171,34 @@ window.CharsV3 = (function () {
     while (p && p !== root) { m.premultiply(p.matrix); p = p.parent; }
     return m;
   }
-  function prep(out, color) {
+  function prep(out, color, shadow) {
     if (!out.attributes.normal) out.computeVertexNormals();
     var n = out.attributes.position.count;
     if (!out.attributes.uv) out.setAttribute("uv", new T.BufferAttribute(new Float32Array(n * 2), 2));
-    var col = new Float32Array(n * 3);
-    var c = color || { r: 1, g: 1, b: 1 };
-    for (var i = 0; i < n; i++) { col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; }
+    var col = new Float32Array(n * 3), c = color || { r: 1, g: 1, b: 1 };
+    var sh = new Float32Array(n * 3), s = shadow || [1, 1, 1];
+    for (var i = 0; i < n; i++) {
+      col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
+      sh[i * 3] = s[0]; sh[i * 3 + 1] = s[1]; sh[i * 3 + 2] = s[2];
+    }
     out.setAttribute("color", new T.BufferAttribute(col, 3));
+    out.setAttribute("ashadow", new T.BufferAttribute(sh, 3));
     ["tangent", "uv2", "uv3"].forEach(function (k) { if (out.attributes[k]) out.deleteAttribute(k); });
     return out;
+  }
+  /* 描边：chibi 是在顶点着色器里沿法线外扩，这里在 CPU 上做同一件事，
+     烘完就能和别的零件的描边合进同一个网格（宽度还是各零件自己的）。 */
+  function bakeOutline(geo, width) {
+    if (!geo.attributes.normal) geo.computeVertexNormals();
+    var pos = geo.attributes.position, nor = geo.attributes.normal;
+    for (var i = 0; i < pos.count; i++) {
+      pos.setXYZ(i,
+        pos.getX(i) + nor.getX(i) * width,
+        pos.getY(i) + nor.getY(i) * width,
+        pos.getZ(i) + nor.getZ(i) * width);
+    }
+    pos.needsUpdate = true;
+    return geo;
   }
   function mergeUnit(unit, skip, opt) {
     opt = opt || {};
@@ -132,11 +215,11 @@ window.CharsV3 = (function () {
       }
       if (bad) return;
       var mat = o.material;
-      if (mat.transparent) return;                         // 脸：贴图 + 半透明，单独留着
       if (opt.noOutline && isOutline(mat)) {                // 小零件不描边：省 draw call
         if (o.parent) o.parent.remove(o);
         return;
       }
+      if (mat.transparent) { patchSoft(mat); return; }     // 脸：贴图 + 半透明，单独留着
       var kind = isOutline(mat) ? "outline" : (mat.map ? "map:" + mat.uuid : "vc");
       if (!groups[kind]) { groups[kind] = { kind: kind, mat: mat, items: [] }; order.push(kind); }
       groups[kind].items.push(o);
@@ -144,20 +227,24 @@ window.CharsV3 = (function () {
     var made = 0;
     order.forEach(function (key) {
       var g = groups[key];
-      if (g.items.length < 2) return;                      // 就一个，没必要合
+      if (g.items.length < 2 && g.kind !== "outline") return;   // 就一个，没必要合
       var geos = [], cast = false;
       g.items.forEach(function (m) {
         var geo = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+        if (g.kind === "outline") bakeOutline(geo, outlineWidth(m.material));
         geo.applyMatrix4(relMatrix(m, unit));          // 把零件摆到本组的位置上
-        var col = (g.kind === "vc") ? m.material.color : null;
-        geos.push(prep(geo, col));
+        if (g.kind === "vc") geos.push(prep(geo, m.material.color, shadowOf(m.material)));
+        else geos.push(prep(geo, null, [1, 1, 1]));
         if (m.castShadow) cast = true;
       });
       var merged = null;
       try { merged = T.BufferGeometryUtils.mergeBufferGeometries(geos, false); } catch (e) { merged = null; }
       geos.forEach(function (x) { x.dispose(); });
       if (!merged) return;
-      var mat = g.kind === "outline" ? outlineMat() : (g.kind === "vc" ? softVC() : g.mat);
+      var mat;
+      if (g.kind === "outline") mat = outlineMat();
+      else if (g.kind === "vc") mat = softVC();
+      else { mat = g.mat; patchSoft(mat); }
       var mesh = new T.Mesh(merged, mat);
       mesh.castShadow = g.kind === "outline" ? false : cast;
       mesh.receiveShadow = g.kind === "outline" ? false : cast;
@@ -166,16 +253,6 @@ window.CharsV3 = (function () {
       made++;
     });
     return made;
-  }
-  // 所有描边统一用一个材质（宽度取中间值），这样描边也能按组合成一个
-  function unifyOutline(root) {
-    root.traverse(function (o) {
-      if (o.isMesh && isOutline(o.material)) {
-        o.material = outlineMat();
-        o.castShadow = false;
-        o.receiveShadow = false;
-      }
-    });
   }
   function countMeshes(root) {
     var n = 0;
@@ -194,13 +271,24 @@ window.CharsV3 = (function () {
     return n;
   }
 
+  /* ==================== 地面高度 ====================
+     新岛地面：镇内 y=0，农田下沉 0.22（island-v3.js 的 stageY）。
+     小人和猫都要踩在这上面，猫的脚才不会陷进草里。 */
+  function groundY(x, z) {
+    var mgr = window.WorldRegionsMgr;
+    if (mgr) {
+      var ctx = mgr.currentCtx && mgr.currentCtx();
+      if (ctx && ctx.stageY) return ctx.stageY(x, z);
+    }
+    return 0;
+  }
+
   /* ==================== 小人 ==================== */
   function buildPerson(scene) {
     var av = window.Chibi.create({ glasses: true });
-    var headPivot = av.head.parent;
     var a0 = av.arms[0], a1 = av.arms[1];
     var before = countMeshes(av.root);
-    unifyOutline(av.root);
+    patchAll(av.root);
     // chibi.js 里带着雨伞 / 浇水壶 / 游戏机 / 钓竿（陪伴、种田用的道具，M4/M5 才用得上）。
     // 它们平时是 visible=false：画面里看不见，但 three.js 的阴影 pass 照样会把它们画进阴影贴图
     // —— 白白吃掉十几个 draw call。这里直接把它们从角色上摘掉（chibi.js 一个字没改）。
@@ -218,10 +306,10 @@ window.CharsV3 = (function () {
     var units = [
       { g: av.body, skip: [a0.arm, a1.arm, av.legs[0], av.legs[1]] },  // 脖子 + T 恤 + 领口 + 下摆 + 短裤
       { g: a0.arm, skip: [a0.fore] },                      // 上臂
-      { g: a0.fore, skip: [], noOutline: true },            // 前臂 + 手
+      { g: a0.fore, skip: [], noOutline: true },            // 前臂 + 手（描边最细的一档，看不见，省 draw call）
       { g: a1.arm, skip: [a1.fore] },
       { g: a1.fore, skip: [], noOutline: true },
-      { g: av.legs[0], skip: [], noOutline: true },
+      { g: av.legs[0], skip: [], noOutline: true },          // 裤管 + 小腿 + 鞋
       { g: av.legs[1], skip: [], noOutline: true },
       { g: av.head, skip: [] }                              // 头 + 头发 + 眼镜（脸半透明，单独留着）
     ];
@@ -229,33 +317,12 @@ window.CharsV3 = (function () {
     var g = av.root;
     g.scale.setScalar(2.0);                               // 新岛的房子 5m 高，人要 1.7m
     g.traverse(function (o) { if (o.isMesh) { o.frustumCulled = true; o.castShadow = false; } });
-    // 影子：真正的影子每个零件都要在阴影 pass 里再画一遍（十几个 draw call）。
-    // 改成「一个站着的人的影子代理」：圆柱（身子）+ 球（头），
-    // 只投影、不画在画面里（colorWrite 关掉）。
-    // 两块几何体要合成一个网格：three.js 是按 geometry 的 group 算 draw call 的，
-    // 圆柱自带 3 个 group（侧面 / 上盖 / 下盖），分成两个网格摆就是 4 次 draw call，
-    // 合成一个（清掉 group）就只 1 次。
-    var proxy = new T.Group();
-    var pm = new T.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
-    var torsoG = new T.CylinderGeometry(.17, .2, .52, 12);
-    torsoG.translate(0, .3, 0);
-    var headG = new T.SphereGeometry(.215, 12, 9);
-    headG.translate(0, .62, 0);
-    var proxyG = null;
-    try { proxyG = T.BufferGeometryUtils.mergeBufferGeometries([torsoG, headG], false); } catch (e) { proxyG = null; }
-    if (proxyG) {
-      var pm1 = new T.Mesh(proxyG, pm);
-      pm1.castShadow = true; pm1.receiveShadow = false;
-      proxy.add(pm1);
-    } else {
-      var torso = new T.Mesh(new T.CylinderGeometry(.17, .2, .52, 12, 1, true), pm);
-      torso.position.y = .3;
-      var headP = new T.Mesh(new T.SphereGeometry(.215, 12, 9), pm);
-      headP.position.y = .62;
-      proxy.add(torso); proxy.add(headP);
-    }
-    proxy.traverse(function (o) { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; } });
-    av.rig.add(proxy);
+    // 影子：真的让每个零件去投影，阴影 pass 就要再画二十几个网格。
+    // 只让「身体那一块」（合并后的躯干网格）投影 —— 阴影 pass 多 1 次 draw call，
+    // 比单独做一个影子代理（主 pass 1 次 + 阴影 pass 1 次）省一半。
+    av.body.children.forEach(function (o) {
+      if (o.isMesh && o.material && o.material.isMeshToonMaterial && o.material.vertexColors) o.castShadow = true;
+    });
     scene.add(g);
     return {
       av: av, g: g,
@@ -267,19 +334,29 @@ window.CharsV3 = (function () {
     };
   }
 
-  /* ==================== 猫 ==================== */
+  /* ==================== 猫 ====================
+     旧岛 island3d.js 的 billboard()：一张立牌 + 脚下一团软影 + 一层眼睛发光图。
+     这里照抄，差别只有两点：
+       · 贴图改成 sRGBEncoding（新岛的末端要做 sRGB 编码，贴图得先进线性空间）
+       · 立牌底边要贴地：characters.js 的画里脚踩在第 250 行（画布 256 高），
+         所以立牌整体要往下挪那 6 行，脚才真正踩在地面上（不然猫像浮着）。 */
   var TEX = {};
   function tex(img) {
     if (!img) return null;
-    var t = TEX[img.__k || (img.__k = "c" + (Object.keys(TEX).length))];
+    var k = img.__k || (img.__k = "c" + (Object.keys(TEX).length));
+    var t = TEX[k];
     if (!t) {
       t = new T.CanvasTexture(img);
+      t.encoding = T.sRGBEncoding;      // 画布上的字节是 sRGB
       t.needsUpdate = true;
       t.anisotropy = 4;
-      TEX[img.__k] = t;
+      TEX[k] = t;
     }
     return t;
   }
+  var CAT_H = 0.9;            // 猫高：旧岛 0.52 / 小人 1.15，这里同比例 → 0.52 / 1.15 × 2.0 ≈ 0.9
+  var CAT_ASP = 320 / 256;
+  var CAT_FOOT_ROW = 250;     // characters.js 里画出来的脚踩在第 250 行（画布 256 高）
   function buildCat(scene, frames) {
     var g = new T.Group();
     scene.add(g);
@@ -288,15 +365,20 @@ window.CharsV3 = (function () {
     var m = new T.MeshBasicMaterial({ transparent: true, alphaTest: .35, side: T.DoubleSide });
     var plane = new T.Mesh(planeG, m);
     card.add(plane);
+    // 眼睛发光层（旧岛叫 glowP）：琥珀色的眼睛夜里会亮
+    var gm = new T.MeshBasicMaterial({ transparent: true, blending: T.AdditiveBlending, depthWrite: false, opacity: 0 });
+    var glowP = new T.Mesh(planeG, gm);
+    glowP.position.z = .012; glowP.visible = false; glowP.raycast = function () { };
+    card.add(glowP);
     // 脚底下那团软影
     var blob = new T.Mesh(new T.CircleGeometry(1, 20),
-      new T.MeshBasicMaterial({ color: 0x1b2133, transparent: true, opacity: .2, depthWrite: false }));
-    blob.rotation.x = -Math.PI / 2; blob.position.y = .02; blob.scale.set(.34, .16, 1);
+      new T.MeshBasicMaterial({ color: new T.Color("#1b2133").convertSRGBToLinear(), transparent: true, opacity: .22, depthWrite: false }));
+    blob.rotation.x = -Math.PI / 2; blob.position.y = .02; blob.scale.set(.45, .13, 1);
     g.add(blob);
-    var set = { g: g, card: card, plane: plane, m: m, blob: blob, frames: frames, cur: null };
+    var set = { g: g, card: card, plane: plane, m: m, glowP: glowP, gm: gm, blob: blob, frames: frames, cur: null };
     return {
       set: set, x: 0, z: 0, mode: "sit", path: [], wait: 1, timer: 0, state: "sit",
-      meshes: 3
+      face: 1, lastDx: 0, lastDz: 1, meshes: 4
     };
   }
   function catFrame(cat, name) {
@@ -305,9 +387,18 @@ window.CharsV3 = (function () {
     if (s.cur !== f) {
       s.cur = f;
       s.m.map = tex(f.image);
+      s.m.needsUpdate = true;
+      // 旧岛这层是「夜里才亮」（opacity = .3 + lampOn*.7），新岛还没有昼夜，
+      // 所以默认关着 —— 眼睛本身的琥珀色是画在图里的，不受影响。
+      // 等做昼夜的时候把 glowP.visible 打开就行（贴图这里已经备好了）。
+      s.glowP.visible = false;
+      if (f.glow) { s.gm.map = tex(f.glow); s.gm.needsUpdate = true; s.gm.opacity = .55; }
     }
-    var asp = (f.image && f.image.width ? f.image.width : 320) / (f.image && f.image.height ? f.image.height : 256);
-    s.plane.scale.set(CAT_H * asp, CAT_H, 1);
+    // 走向和镜头左右相反时水平翻转（旧岛 faceTo 的做法）
+    s.plane.scale.set(CAT_H * CAT_ASP * cat.face, CAT_H, 1);
+    s.glowP.scale.copy(s.plane.scale);
+    // 立牌底边比脚低那几行要补回来：脚才踩在地面上
+    s.card.position.y = -CAT_H * (256 - CAT_FOOT_ROW) / 256;
   }
 
   /* ==================== 路网 ====================
@@ -315,7 +406,6 @@ window.CharsV3 = (function () {
      落脚点：WorldAnchors 里 type=house 的房子 —— 房子的 player 点在院子里面（栅栏围着），
      所以小人站到「离这栋房子最近的那一点路上」，不翻栅栏。
      走路只沿路网走，不自由乱走。 */
-  var CAT_H = 0.78;
   function buildGraph() {
     var D = window.WorldContent && WorldContent.town && WorldContent.town.data;
     if (!D || !D.PATHS || !D.PATHS.length) return null;
@@ -423,6 +513,23 @@ window.CharsV3 = (function () {
     return out;
   }
   function key(n) { return n.x.toFixed(2) + "," + n.z.toFixed(2); }
+  // 出生点：开场镜头往前 8 米的路网点（保证开场就看得见人）
+  function spawnSpot() {
+    var g = S.graph;
+    if (!g || !g.nodes.length) return null;
+    try {
+      var c = window.IslandV3 && window.IslandV3.cam ? window.IslandV3.cam() : null;
+      if (c && c.pos && c.tgt) {
+        var dx = c.tgt[0] - c.pos[0], dz = c.tgt[2] - c.pos[2];
+        var len = Math.hypot(dx, dz);
+        if (len > .5) {
+          var n = nearestNode(g.nodes, c.pos[0] + dx / len * 8, c.pos[2] + dz / len * 8);
+          if (n) return n;
+        }
+      }
+    } catch (e) { }
+    return nearestNode(g.nodes, 0, 0);
+  }
 
   /* ==================== 行为 ==================== */
   var SPEED = 1.05;      // 小人走路的速度（米/秒）
@@ -514,7 +621,7 @@ window.CharsV3 = (function () {
       P.wait -= dtReal;
       if (P.wait <= 0) planNext(P);
     }
-    P.g.position.set(P.x, 0, P.z);
+    P.g.position.set(P.x, groundY(P.x, P.z), P.z);
     faceTo(P);
     var walking = P.mode === "walk";
     var pstate = P.mode === "cheer" ? "wave" : (walking ? "walk" : "stand");
@@ -560,10 +667,16 @@ window.CharsV3 = (function () {
         }
       }
     }
-    C.set.g.position.set(C.x, 0, C.z);
+    C.set.g.position.set(C.x, groundY(C.x, C.z), C.z);
     // 猫是立牌：始终面向镜头
     if (S.cam) C.set.card.rotation.y = Math.atan2(S.cam.position.x - C.x, S.cam.position.z - C.z);
-    // 状态：走的时候三张走姿轮播，停下来就蹲着（偶尔伸个懒腰）
+    // 走路时按走向相对镜头左右翻转（旧岛 island3d.js 的 faceTo）
+    if (C.mode === "walk") {
+      var th = camTheta();
+      var side = C.lastDx * Math.cos(th) - C.lastDz * Math.sin(th);
+      if (Math.abs(side) > .12) C.face = side < 0 ? -1 : 1;
+    }
+    // 状态：走的时候三张走姿轮播，停下来就蹲着
     if (C.mode === "walk") {
       C.timer += dt;
       var fr = "walk" + (1 + (Math.floor(C.timer * 7) % 3));
@@ -574,6 +687,14 @@ window.CharsV3 = (function () {
       C.state = "sit";
       catFrame(C, "sit");
     }
+  }
+  // 镜头的方位角（用来判断「往屏幕左边走」还是「往右边走」）
+  function camTheta() {
+    try {
+      var A = window.IslandV3;
+      if (A && A.cam) { var c = A.cam(); if (c && typeof c.theta === "number") return c.theta; }
+    } catch (e) { }
+    return 0;
   }
 
   /* ==================== 对外接口 ==================== */
@@ -637,18 +758,25 @@ window.CharsV3 = (function () {
         S.cam = bench.cam;
         S.graph = buildGraph();
         S.person = buildPerson(S.scene);
-        // 出生点放在主街中间（路网上），不放在院子或房子里
+        // 出生点：开场镜头往前 8 米的路上那个点 ——
+        // 开场机位是「站在主街上往房子看」，站在那儿一眼就能看见人
         if (S.graph && S.graph.nodes.length) {
-          var mid = S.graph.nodes[(S.graph.nodes.length * 0.35) | 0];
-          S.person.x = mid.x; S.person.z = mid.z;
+          var mid = spawnSpot();
+          if (mid) { S.person.x = mid.x; S.person.z = mid.z; }
         }
         // 猫：characters.js 画出 6 张图，加载完再建
         window.Characters.load(function (frames) {
           S.cat = buildCat(S.scene, frames && frames.cat ? frames.cat : {});
           var g = S.graph;
           if (g && g.nodes.length) {
-            var n = g.nodes[(g.nodes.length / 2) | 0];
-            S.cat.x = n.x + 1.2; S.cat.z = n.z + .8;
+            // 猫要站在路上（路面正中不长草），不然草会把腿埋掉
+            var n = null, best = Infinity;
+            g.nodes.forEach(function (nd) {
+              var d = Math.hypot(nd.x - S.person.x, nd.z - S.person.z);
+              if (d > 1.5 && d < best) { best = d; n = nd; }
+            });
+            n = n || g.nodes[(g.nodes.length / 2) | 0];
+            S.cat.x = n.x; S.cat.z = n.z;
           }
           S.lastT = performance.now();
           (function loop() {
@@ -673,9 +801,12 @@ window.CharsV3 = (function () {
     var P = S.person;
     if (!P) return null;
     P.x = x; P.z = z;
-    if (face != null) { P.face = face; P.prevFace = face; }
-    P.path = []; P.mode = "idle"; P.wait = 4;
-    P.g.position.set(x, 0, z);
+    if (face != null) {
+      P.face = face; P.prevFace = face;
+      P.lastDx = Math.sin(face); P.lastDz = Math.cos(face);   // 别让 faceTo 把朝向改回去
+    }
+    P.path = []; P.mode = "idle"; P.wait = 60;
+    P.g.position.set(x, groundY(x, z), z);
     P.g.rotation.y = P.face;
     return { x: x, z: z, face: P.face };
   }
@@ -683,7 +814,7 @@ window.CharsV3 = (function () {
     var C = S.cat;
     if (!C) return null;
     C.x = x; C.z = z; C.path = []; C.mode = "sit"; C.wait = 6;
-    C.set.g.position.set(x, 0, z);
+    C.set.g.position.set(x, groundY(x, z), z);
     return { x: x, z: z };
   }
   window.CharsV3 = {
