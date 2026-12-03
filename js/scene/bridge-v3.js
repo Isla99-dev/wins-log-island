@@ -206,7 +206,8 @@
       if (l.el.style.display === "none") continue;
       var r = l.el.getBoundingClientRect();
       if (!r.width) continue;
-      return { x: r.left + r.width / 2, y: r.bottom - 8 };
+      // 落在标签下面一点：标签自己也是浅色玻璃，叠在一起看不清
+      return { x: r.left + r.width / 2, y: Math.min(r.bottom + 20, window.innerHeight - 46) };
     }
     return null;
   }
