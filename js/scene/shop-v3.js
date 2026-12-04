@@ -350,6 +350,12 @@
       var it = itemOf(r.slice(5));
       return it ? TXT(it.nameKey) : r;
     }
+    // M3.6：农场的花销也进账本了（开田 / 买种子）
+    if (r.indexOf("farm.") === 0) {
+      var en = window.I18n && I18n.isEn ? I18n.isEn() : false;
+      if (r === "farm.dig") return en ? "Till a plot" : "开一块田";
+      if (r === "farm.seed") return en ? "Seeds" : "买种子";
+    }
     return r;
   }
   function esc(s) {
@@ -377,7 +383,11 @@
     // 把存档里摆过的东西放回岛上
     objs().forEach(function (o) { addInstance(o); });
     var pc = $("i3-pcancel");
-    if (pc) pc.onclick = function () { cancel(); toast(TXT("m3.shop.cancel")); };
+    if (pc) pc.onclick = function () {
+      // 取消摆放 / 取消开田：两条路共用同一条提示条
+      if (window.FarmV3 && FarmV3.picking && FarmV3.picking()) FarmV3.stopPick();
+      cancel(); toast(TXT("m3.shop.cancel"));
+    };
     document.addEventListener("island:page", function (e) {
       var p = e.detail && e.detail.page;
       if (p === "shop") renderShop($("i3-shop"));

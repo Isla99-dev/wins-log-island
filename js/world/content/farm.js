@@ -58,10 +58,17 @@
         name: 'grass', target: 'main', build: function (B) {
           var T = B.T, A = B.A, Q = B.Q;
           var g = B.g;
+          // 田片区不长草：那儿是玩家开田的地方（格子表在 js/scene/farm-v3.js）
+          var PR = (window.FarmV3 && FarmV3.plotRect) ? FarmV3.plotRect() : null;
+          function inPlot(x, z) {
+            if (!PR) return false;
+            return x > PR.x0 - 1 && x < PR.x1 + 1 && z > PR.z0 - 1 && z < PR.z1 + 1;
+          }
           var gf = A.grassField({
             x0: 41.5, x1: 144, z0: -58, z1: 58,
             count: Q.get('grass') === '0' ? 0 : 1500, seed: 909,
-            density: B.grassDensity, avoid: B.grassAvoid,
+            density: B.grassDensity,
+            avoid: function (x, z) { return B.grassAvoid(x, z) || inPlot(x, z); },
             geoFn: B.tuftGeoLod,
             yOf: function (x, z) { return B.stageY(x, z); },
             castShadow: false
@@ -71,6 +78,19 @@
           // 这一轮只铺窄叶草：圆头草团是 6 个实例组，为了省 draw call 砍掉
           //（农田区是空的，少这一层看不出来）
           gf.traverse(function (o) { if (o.isInstancedMesh) B.STATS.grassTufts += o.count; });
+        }
+      },
+      {
+        // 田片区：一块被踩出来的泥地（田本身是玩家开的，由 farm-v3.js 按存档画）
+        name: 'plots', target: 'main', build: function (B) {
+          var A = B.A, g = B.g;
+          var PR = (window.FarmV3 && FarmV3.plotRect) ? FarmV3.plotRect() : null;
+          if (!PR) return;
+          var cx = (PR.x0 + PR.x1) / 2, cz = (PR.z0 + PR.z1) / 2;
+          var ws = A.wornSoil({ r: 5, n: 10, seed: 610, color: A.PAL.path4 });
+          ws.position.set(cx, .008, cz);
+          ws.scale.set(1.05, 1, .82);
+          g.add(ws);
         }
       },
       {

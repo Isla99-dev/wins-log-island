@@ -285,6 +285,8 @@
     dragged = false;
   }
   function onMove(e) {
+    // 开田模式：高亮方块跟着光标走（不用按着鼠标）
+    if (window.FarmV3 && FarmV3.picking() && FarmV3.hoverAt) FarmV3.hoverAt(e.clientX, e.clientY);
     if (!down || e.pointerId !== down.id) return;
     if (Math.abs(e.clientX - down.x) > MOVE_LIMIT || Math.abs(e.clientY - down.y) > MOVE_LIMIT) dragged = true;
   }
@@ -315,8 +317,21 @@
   }
 
   function handleClick(cx, cy) {
+    // 开田模式：点田片区里的空地 → 交给农场玩法（farm-ui.js 弹窗问价格）
+    if (window.FarmV3 && FarmV3.picking()) {
+      var fc = FarmV3.pickAt(cx, cy);
+      if (fc) {
+        FarmV3.stopPick();
+        document.dispatchEvent(new CustomEvent("farm:site", { detail: { cell: fc.cell, rot: fc.rot } }));
+      } else {
+        FarmV3.noRoom();
+      }
+      hideCard();
+      return;
+    }
     // 摆放模式：优先看是不是点中了某个格子
     if (window.ShopV3 && ShopV3.isPlacing()) {
+      if (window.FarmV3 && FarmV3.picking()) FarmV3.stopPick();
       var sid = ShopV3.hitSpot(cx, cy);
       if (sid) { ShopV3.place(sid); hideCard(); return; }
       ShopV3.cancel();
@@ -327,6 +342,15 @@
     if (window.CharsV3 && CharsV3.noteClick) CharsV3.noteClick();
     var hit = pick(cx, cy);
     if (hit) { showCard(hit, cx, cy); return; }
+    // 点到一块田：播种 / 看进度 / 收割，都交给农场玩法
+    if (window.FarmV3 && FarmV3.hitField) {
+      var fid = FarmV3.hitField(cx, cy);
+      if (fid) {
+        document.dispatchEvent(new CustomEvent("farm:field", { detail: { id: fid } }));
+        hideCard();
+        return;
+      }
+    }
     // 没点中任何东西 → 当成点地面：小人走过去，到那儿停下站着
     var g = groundAt(cx, cy);
     if (g && window.CharsV3 && CharsV3.walkTo) {

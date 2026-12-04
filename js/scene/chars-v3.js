@@ -50,6 +50,8 @@ window.CharsV3 = (function () {
     person: null, cat: null,
     graph: null,
     visible: false, inited: false,
+    region: null,          // 小人现在在哪个区（镜头在哪个区，人就在哪个区）
+    saved: null,           // 进农田区之前小人在小镇站的地方（回小镇时回到这儿）
     lastT: 0
   };
 
@@ -607,8 +609,11 @@ window.CharsV3 = (function () {
       var F = fs[j];
       if (Math.abs(x - F.x) < F.w / 2 + 1 && Math.abs(z - F.z) < F.d / 2 + 1) return false;
     }
-    // 小镇区范围（96m 的格子，出了区小人就不显示了）
-    if (Math.abs(x) > 45.5 || Math.abs(z) > 45.5) return false;
+    // 活动范围：小镇区 + 农田区（田边那一圈）
+    var inTownBox = (Math.abs(x) <= 45.5 && Math.abs(z) <= 45.5);
+    if (!inTownBox && !inFarmZone(x, z)) return false;
+    // 田上不能站
+    if (window.FarmV3 && FarmV3.blocks && FarmV3.blocks(x, z)) return false;
     // 陆地上（海在西边，出了陆地边界不算）
     try {
       var ctx = window.WorldRegionsMgr && WorldRegionsMgr.currentCtx ? WorldRegionsMgr.currentCtx() : null;
@@ -652,26 +657,24 @@ window.CharsV3 = (function () {
     return null;
   }
   // 走过去：直线能走就直走，被挡了再绕（绕用现成的路网 + Dijkstra，没引寻路库）
-  function walkTo(x, z) {
+  // 从小人现在的位置走到目标点：一段路网 + 一段直线（和 M3.5 一样，走不通就少走一段）
+  function pathTo(t) {
     var P = S.person;
-    if (!P || !S.visible) return false;
-    var t = nearestWalkable(x, z);
-    if (!t) return false;
     var path = null;
     if (clearLine(P.x, P.z, t.x, t.z)) {
       path = [{ x: t.x, z: t.z }];
     } else {
       var g = S.graph;
-      if (!g || !g.nodes.length) return false;
+      if (!g || !g.nodes.length) return null;
       var ap = approach(t, g);
-      if (!ap) return false;
+      if (!ap) return null;
       var from = nearestNode(g.nodes, P.x, P.z);
       var p = findPath(from, ap.node);
-      if (!p) return false;
+      if (!p) return null;
       // 先走到路上最近的那个点，再沿路走，最后一段接到目标点
       path = [from].concat(p).concat([{ x: ap.p.x, z: ap.p.z }]);
     }
-    if (!path || !path.length) return false;
+    if (!path || !path.length) return null;
     // 每一段都得走得通（不许穿房子 / 栅栏）；有一段不通就走到那儿为止
     var ok = [];
     var cx = P.x, cz = P.z;
@@ -679,8 +682,16 @@ window.CharsV3 = (function () {
       if (!clearLine(cx, cz, path[i].x, path[i].z)) break;
       ok.push(path[i]); cx = path[i].x; cz = path[i].z;
     }
-    if (!ok.length) return false;
-    path = ok;
+    return ok.length ? ok : null;
+  }
+  function walkTo(x, z) {
+    var P = S.person;
+    if (!P || !S.visible) return false;
+    if (P.mode === "work" || P.mode === "workpose") return false;   // 干活的时候不接新的点击
+    var t = nearestWalkable(x, z);
+    if (!t) return false;
+    var path = pathTo(t);
+    if (!path) return false;
     if (P.mode === "cheer") {
       P.pendingPath = path;      // 正在庆祝 → 庆祝完再走
       P.pendingTarget = t;
@@ -691,6 +702,31 @@ window.CharsV3 = (function () {
     }
     P.expr = null;
     return true;
+  }
+  /* ==================== 干活（挖地 / 播种 / 收割） ====================
+     走到指定位置 → 做一个动作 → 回调。动作做完恢复成「站着不动」。 */
+  function workAt(x, z, kind, cb) {
+    var P = S.person;
+    if (!P || !S.visible) return false;
+    var t = nearestWalkable(x, z);
+    if (!t) return false;
+    var path = pathTo(t);
+    if (!path) return false;
+    P.path = path;
+    P.mode = "work";
+    P.workPose = kind === "dig" ? "dig" : kind === "sow" ? "sow" : kind === "cut" ? "cut" : "stand";
+    P.workMs = kind === "cut" ? 2200 : 2400;
+    P.workCb = cb || null;
+    P.workFace = { x: x, z: z };
+    P.expr = null;
+    return true;
+  }
+  // 临时摆个姿势（1.6 秒后自己回去）
+  function poseNow(p) {
+    var P = S.person;
+    if (!P) return;
+    P.pose = p || "stand";
+    P.poseUntil = performance.now() + 1600;
   }
   // 有人点了一下（不管点的是哪儿）→ 重新开始「站着不动」的计时
   function noteClick() {
@@ -704,18 +740,64 @@ window.CharsV3 = (function () {
     return true;
   }
 
-  /* ==================== 区域可见性 ==================== */
-  function inTown() {
-    if (!window.WorldRegionsMgr) return false;
+  /* ==================== 区域可见性 ====================
+     小镇区（town）和农田牧场区（farm）都能出现小人：
+     镜头进到哪个区，小人就在哪个区。跨区的时候人「跟过来」——
+     进农田区就站到田边，回小镇就回到进农场前站的地方（没有就回家门口）。 */
+  function activeRegion() {
+    if (!window.WorldRegionsMgr) return null;
     var built = WorldRegionsMgr.builtIds();
-    if (built.indexOf("town") < 0) return false;
-    var cur = WorldRegionsMgr.current();
-    return cur === "town" || cur === null;
+    if (built.indexOf("town") < 0 && built.indexOf("farm") < 0) return null;
+    return WorldRegionsMgr.current();
   }
-  function applyVisibility(v) {
+  function inActive(r) {
+    return r === "town" || r === "farm" || r === null;
+  }
+  // 农田区里小人只在田边那一圈活动（别让他跑到区的另一头去）
+  function inFarmZone(x, z) {
+    var F = window.FarmV3 && FarmV3.zone ? FarmV3.zone() : null;
+    if (!F) return false;
+    return x >= F.x0 && x <= F.x1 && z >= F.z0 && z <= F.z1;
+  }
+  function applyVisibility(v, catV) {
     S.visible = v;
     if (S.person) S.person.g.visible = v;
-    if (S.cat) S.cat.set.g.visible = v;
+    if (S.cat) S.cat.set.g.visible = !!catV;
+  }
+  // 跨区：小人跟着镜头走
+  function onRegionChange(from, to) {
+    var P = S.person;
+    if (!P) return;
+    var t = performance.now();
+    if (to === "farm") {
+      if (!S.saved) {
+        S.saved = {
+          x: P.x, z: P.z, mode: P.mode, path: (P.path || []).slice(), follow: P.follow,
+          wait: P.wait, stayUntil: P.stayUntil, face: P.face
+        };
+      }
+      var sp = (window.FarmV3 && FarmV3.personSpot) ? FarmV3.personSpot() : null;
+      if (sp) {
+        P.x = sp.x; P.z = sp.z; P.path = []; P.mode = "stay"; P.wait = 0;
+        P.stayUntil = t + STAY_SECONDS * 1000;
+        P.face = 0; P.prevFace = undefined;
+      }
+    } else if (from === "farm") {
+      var back = S.saved;
+      S.saved = null;
+      var h = back ? null : homeSpot();
+      if (back) {
+        P.x = back.x; P.z = back.z; P.path = back.path || [];
+        P.mode = back.mode === "walk" ? "stay" : (back.mode || "stay");
+        P.wait = back.wait || 0;
+        P.stayUntil = back.stayUntil || (t + STAY_SECONDS * 1000);
+        P.face = back.face || 0; P.prevFace = undefined;
+      } else if (h) {
+        P.x = h.x; P.z = h.z; P.path = []; P.mode = "stay"; P.wait = 0;
+        P.stayUntil = t + STAY_SECONDS * 1000;
+        P.face = 0; P.prevFace = undefined;
+      }
+    }
   }
 
   /* ==================== 每帧 ==================== */
@@ -727,10 +809,17 @@ window.CharsV3 = (function () {
     var dtReal = Math.min(.5, Math.max(.001, (now - S.lastT) / 1000));
     var dt = Math.min(.08, dtReal);
     S.lastT = now;
-    var vis = inTown();
+    // 镜头进了哪个区，小人就在哪个区（跨区的时候人跟过来）
+    var reg = activeRegion();
+    if (reg !== S.region) {
+      var from = S.region;
+      S.region = reg;
+      onRegionChange(from, reg);
+    }
+    var vis = inActive(reg);
     if (vis !== S.visible) {
-      applyVisibility(vis);
-      if (vis) {
+      applyVisibility(vis, reg === "town" || reg === null);
+      if (vis && reg !== "farm") {
         // 回到小镇区：位置和路线重新对一次（防止传送回来时站在半路上卡住）
         // —— 除非人就站在自己家门口（M3.5：出生点），那就不动
         var g = S.graph;
@@ -783,6 +872,26 @@ window.CharsV3 = (function () {
           } else { P.mode = "idle"; P.wait = rnd(2.5, 7.5); }
         }
       }
+    } else if (P.mode === "work") {
+      // 干活：走到位 → 做动作（挖地 / 播种 / 收割）→ 回调
+      var wleft = dtReal;
+      while (wleft > .0001 && P.mode === "work") {
+        var wst = Math.min(.05, wleft); wleft -= wst;
+        moveAlong(P, wst, SPEED);
+        if (!P.path.length) {
+          P.mode = "workpose";
+          P.workUntil = now + (P.workMs || 2400);
+          if (P.workFace) { P.lastDx = P.workFace.x - P.x; P.lastDz = P.workFace.z - P.z; }
+          break;
+        }
+      }
+    } else if (P.mode === "workpose") {
+      if (now > P.workUntil) {
+        var wcb = P.workCb; P.workCb = null; P.workFace = null;
+        P.mode = "stay"; P.wait = 0;
+        P.stayUntil = now + STAY_SECONDS * 1000;
+        if (wcb) wcb();
+      }
     } else if (P.mode === "stay") {
       // M3.5：站着不动；过了 STAY_SECONDS 没人点才恢复原来的闲逛
       if (P.stayUntil && now > P.stayUntil) { P.mode = "idle"; P.wait = rnd(.5, 2); }
@@ -792,8 +901,9 @@ window.CharsV3 = (function () {
     }
     P.g.position.set(P.x, groundY(P.x, P.z), P.z);
     faceTo(P);
-    var walking = P.mode === "walk";
-    var pstate = P.mode === "cheer" ? "wave" : (walking ? "walk" : "stand");
+    var walking = P.mode === "walk" || P.mode === "work";
+    var pstate = P.mode === "cheer" ? "wave" : (P.mode === "workpose" ? (P.workPose || "stand") : (walking ? "walk" : "stand"));
+    if (P.poseUntil && now < P.poseUntil && P.mode !== "workpose") pstate = P.pose || pstate;
     P.av.update({ state: pstate, expr: P.expr, now: now, dt: dt });
     // 头发已经并进头的网格（省 draw call）：摆动改成整个头轻轻晃一下
     if (walking) P.walkPhase += dt * 9;
@@ -884,6 +994,8 @@ window.CharsV3 = (function () {
   function celebrate() {
     var P = S.person;
     if (!P || !S.visible) return false;
+    // 正在干活（挖地 / 播种 / 收割）时不打断：动作的回调不能丢
+    if (P.mode === "work" || P.mode === "workpose") return false;
     /* 记住庆祝前在干什么，庆祝完回到原来的状态 ——
        M3.5 的规则是「90 秒没人点才恢复闲逛」。
        原来挥完手直接 mode = "idle" → 小人自己跑掉了，把这条规则破了
@@ -1019,6 +1131,10 @@ window.CharsV3 = (function () {
     personRoot: personRoot,
     // M3.5：点地面走过去 / 点击计时 / 站着不动的秒数（想改时长改 STAY_SECONDS）
     walkTo: walkTo,
+    // M3.6 农场：走到位 → 做一个动作（挖地 / 播种 / 收割）→ 回调
+    workAt: workAt,
+    poseNow: poseNow,
+    region: activeRegion,
     noteClick: noteClick,
     STAY_SECONDS: STAY_SECONDS,
     catRoot: catRoot,

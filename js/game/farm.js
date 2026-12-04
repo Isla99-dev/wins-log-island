@@ -36,6 +36,15 @@ var Farm = (function () {
     var f = fields().filter(function (a) { return a.cell === cell; })[0];
     return f || null;
   }
+  /* 两个世界共用一份存档（本地 / 云端都一样）：旧岛的田编号是 0~624，
+     新岛的田从 100000 起。小岛可以登记自己的编号范围（setCellScope），
+     这样「算几块田」「占没占名额」只看当前世界的田，不会被另一个世界挤掉。 */
+  var cellScope = null;
+  function setCellScope(fn) { cellScope = fn; }
+  function inScope(cell) { return cellScope ? !!cellScope(cell) : true; }
+  function myFields() {
+    return fields().filter(function (f) { return inScope(f.cell); });
+  }
 
   function emit(what) { document.dispatchEvent(new CustomEvent("farm:change", { detail: what || {} })); }
 
@@ -43,7 +52,7 @@ var Farm = (function () {
 
   // 下一块田的价格：第一块便宜，之后每块贵一点
   function fieldPrice() {
-    var n = fields().length;
+    var n = myFields().length;
     return (FIELD.FIRST_PRICE || 0) + n * (FIELD.PRICE_STEP || 0);
   }
   function seedPrice(cropId) {
@@ -139,9 +148,11 @@ var Farm = (function () {
     if (!canDig(cell)) return null;
     var price = fieldPrice();
     if (coins() < price) return null;
+    // 扣币统一走 Store.spendCoins：余额、流水（island.ledger）、存盘都在一处管
+    var r = Store.spendCoins(price, "farm.dig", "farm");
+    if (!r || !r.ok) return null;
     var f = { id: uid(), cell: cell, rot: rot || 0, built: false, crop: null };
     fields().push(f);
-    st().spent += price;
     Store.save();
     emit({ type: "dig", id: f.id });
     return f;
@@ -164,9 +175,10 @@ var Farm = (function () {
     cropId = cropId || "wheat";
     var c = cropDef(cropId); if (!c) return null;
     if (coins() < (c.price || 0)) return null;
+    var r = Store.spendCoins(c.price || 0, "farm.seed", "farm");
+    if (!r || !r.ok) return null;
     var first = !st().tutorial;                 // 第一株是新手引导：1 分钟就熟
     f.crop = { type: cropId, progressMs: 0, stage: 0, ready: false, sown: false, tutorial: first };
-    st().spent += (c.price || 0);
     st().tutorial = true;
     Store.save();
     emit({ type: "plant", id: fieldId });
@@ -216,6 +228,8 @@ var Farm = (function () {
   return {
     init: init, tick: tick,
     fields: fields, fieldById: fieldById, fieldAt: fieldAt,
+    // 小岛登记自己的格子编号范围（两个世界共用一份存档，见上面那段说明）
+    setCellScope: setCellScope, myFields: myFields,
     fieldPrice: fieldPrice, seedPrice: seedPrice,
     dig: dig, finishDig: finishDig, canDig: canDig,
     plant: plant, finishSow: finishSow, canPlant: canPlant,
