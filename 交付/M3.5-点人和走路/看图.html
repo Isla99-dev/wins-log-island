@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>M3.5 交付截图：点小人和点地面走路</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:#f3efe7; color:#2c2a26;
+         font:15px/1.7 "PingFang SC","Microsoft YaHei",system-ui,sans-serif; }
+  .wrap { max-width:1180px; margin:0 auto; padding:32px 20px 64px; }
+  h1 { font-size:22px; margin:0 0 6px; letter-spacing:.5px; }
+  .sub { color:#6f6a61; font-size:13px; margin-bottom:4px; }
+  .note { background:#fffaf0; border:1px solid #e7dcc4; border-radius:12px;
+          padding:12px 16px; margin:18px 0 26px; font-size:13px; color:#5a5449; }
+  .note code { background:#efe7d6; padding:1px 6px; border-radius:5px; font-size:12px; word-break:break-all; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(330px,1fr)); gap:18px; }
+  .card { margin:0; background:#fff; border:1px solid #e6ded0; border-radius:14px; overflow:hidden;
+          box-shadow:0 1px 3px rgba(0,0,0,.05); }
+  .card figcaption { display:flex; flex-direction:column; gap:2px; padding:10px 14px;
+                     border-bottom:1px solid #efe9dd; font-size:13px; }
+  .card figcaption span { color:#9a948a; font-size:11px; }
+  .card .ph { aspect-ratio:3/2; display:flex; align-items:center; justify-content:center;
+              color:#b3ac9f; font-size:13px; background:#faf7f1; }
+  .card img { width:100%; display:block; cursor:zoom-in; background:#faf7f1; }
+  .bar { display:flex; gap:10px; align-items:center; margin-top:26px; flex-wrap:wrap; }
+  button { font:inherit; font-size:13px; padding:8px 16px; border-radius:9px; cursor:pointer;
+           border:1px solid #d9cfb8; background:#fff; color:#3a362f; }
+  button:hover { background:#f6f0e2; }
+  #lb { position:fixed; inset:0; background:rgba(24,22,19,.92); display:none; z-index:9;
+        align-items:center; justify-content:center; flex-direction:column; gap:12px; padding:18px; }
+  #lb.on { display:flex; }
+  #lb img { max-width:100%; max-height:82vh; box-shadow:0 8px 40px rgba(0,0,0,.5); }
+  #lb .row { display:flex; gap:10px; }
+  #lb a, #lb button { color:#fff; border-color:#5d564c; background:rgba(255,255,255,.08);
+                      text-decoration:none; padding:8px 16px; border-radius:9px; font-size:13px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>M3.5 交付截图：点小人和点地面走路</h1>
+  <div class="sub">分支 <code>merge-phase1</code>　新岛页面 <code>index-v3.html</code>　2026-12-04</div>
+
+  <div class="note">
+    <b>为什么图是 base64 内联：</b>这台机器上写 GitHub 的连接器只能写文本字节（字节级探针验证过：
+    它按 UTF-8 原样落盘），二进制 PNG 直接推上去会变成一堆 base64 文本，点开是坏图。
+    所以每张图存成一个 <code>img-0N.js</code> 载荷，这个页面用普通 <code>&lt;script&gt;</code> 标签还原成图片
+    —— 双击就能看，不用起服务。
+    <br>想要原图：<code>python3 -c "import base64,re;s=open('img-01.js').read();q=re.search(r'\"([A-Za-z0-9+/=]+)\"',s).group(1);open('01.jpg','wb').write(base64.b64decode(q))"</code>（图是压过的 JPEG：原图 1280×800 的 PNG 有 0.5~1.8MB，压到 1200 宽的 JPEG 才推得上去）
+  </div>
+
+  <div class="grid">
+      <figure class="card" data-img="img-01.js" data-key="01-点小人出卡.jpg">
+        <figcaption><b>01-点小人出卡</b><span>开场机位（小人家门口）点小人 → 右下角弹出「你」的信息卡</span></figcaption>
+        <div class="ph">载入中…</div>
+      </figure>
+      <figure class="card" data-img="img-02.js" data-key="02-走在路上.jpg">
+        <figcaption><b>02-走在路上</b><span>点了地面，小人从家门口走过去</span></figcaption>
+        <div class="ph">载入中…</div>
+      </figure>
+      <figure class="card" data-img="img-03.js" data-key="03-停在我点击的位置.jpg">
+        <figcaption><b>03-停在我点击的位置</b><span>走到位就站着不动（红圈 = 我点的那一下）</span></figcaption>
+        <div class="ph">载入中…</div>
+      </figure>
+
+  </div>
+
+  <div class="bar">
+    <button id="save">把原图全存成 PNG</button>
+    <span style="color:#9a948a;font-size:12px">点图可放大；放大层里能单独下载</span>
+  </div>
+</div>
+
+<div id="lb">
+  <div class="row">
+    <button id="lbclose">关闭</button>
+    <a id="lbdl" download="image.jpg">下载原图</a>
+  </div>
+  <img id="lbimg" alt="放大图">
+</div>
+
+<script src="img-01.js"></script>
+<script src="img-02.js"></script>
+<script src="img-03.js"></script>
+<script>
+  document.querySelectorAll('.card').forEach(function (f) {
+    var src = f.dataset.img, key = f.dataset.key;
+    var s = document.createElement('script');
+    s.src = src; s.onload = function () {
+      var b64 = (window.__M3IMG || {})[key];
+      if (!b64) { f.querySelector('.ph').textContent = '没有这张图'; return; }
+      var img = new Image();
+      img.src = 'data:image/jpeg;base64,' + b64;
+      img.onload = function () { f.querySelector('.ph').remove(); f.appendChild(img); };
+      img.onerror = function () { f.querySelector('.ph').textContent = '图坏了'; };
+    };
+    document.body.appendChild(s);
+  });
+  var lb = document.getElementById('lb');
+  document.querySelectorAll('.card img').forEach(function (img) {
+    img.addEventListener('click', function () {
+      document.getElementById('lbimg').src = img.src;
+      document.getElementById('lbdl').href = img.src;
+      document.getElementById('lbdl').download = img.dataset.key || 'image.jpg';
+      lb.classList.add('on');
+    });
+  });
+  document.getElementById('lbclose').onclick = function () { lb.classList.remove('on'); };
+  lb.onclick = function (e) { if (e.target.id === 'lb') lb.classList.remove('on'); };
+  document.getElementById('save').onclick = function () {
+    Object.keys(window.__M3IMG || {}).forEach(function (k) {
+      var a = document.createElement('a');
+      a.href = 'data:image/png;base64,' + window.__M3IMG[k];
+      a.download = k;
+      document.body.appendChild(a); a.click();
+    });
+  };
+</script>
+</body>
+</html>
