@@ -329,7 +329,7 @@ window.CharsV3 = (function () {
       av: av, g: g,
       x: 0, z: 0, face: 0,
       mode: "idle", path: [], wait: 1.5,
-      cheerUntil: 0, expr: null,
+      cheerUntil: 0, cheerBack: null, expr: null,
       hairV: 0, hairX: 0, turnSway: 0, prevFace: 0, walkPhase: 0, lastDx: 0, lastDz: 1,
       meshesBefore: before, meshesAfter: countMeshes(av.root)
     };
@@ -751,10 +751,20 @@ window.CharsV3 = (function () {
     /* --- 小人 --- */
     if (P.mode === "cheer") {
       if (now > P.cheerUntil) {
+        var bk = P.cheerBack; P.cheerBack = null;
         if (P.pendingPath && P.pendingPath.length) {
           P.path = P.pendingPath; P.pendingPath = null;
           P.mode = "walk"; P.follow = true;
-        } else { P.mode = "idle"; P.wait = rnd(.6, 2); }
+        } else if (bk && bk.mode === "stay") {
+          // 挥完手继续站着不动，并重新开始 90 秒计时（规则：没人点满 90 秒才闲逛）
+          P.mode = "stay"; P.wait = 0; P.path = [];
+          P.stayUntil = now + STAY_SECONDS * 1000;
+        } else if (bk && bk.mode === "walk" && bk.path && bk.path.length) {
+          // 被庆祝打断的走路接着走
+          P.path = bk.path; P.mode = "walk"; P.follow = bk.follow;
+        } else {
+          P.mode = "idle"; P.wait = rnd(.6, 2);
+        }
       }
     } else if (P.mode === "walk") {
       var left = dtReal;
@@ -874,6 +884,11 @@ window.CharsV3 = (function () {
   function celebrate() {
     var P = S.person;
     if (!P || !S.visible) return false;
+    /* 记住庆祝前在干什么，庆祝完回到原来的状态 ——
+       M3.5 的规则是「90 秒没人点才恢复闲逛」。
+       原来挥完手直接 mode = "idle" → 小人自己跑掉了，把这条规则破了
+       （M2.5 的开场挥手也走这条路，所以一起修）。 */
+    P.cheerBack = { mode: P.mode, path: P.path, follow: P.follow, wait: P.wait };
     P.mode = "cheer";
     P.cheerUntil = performance.now() + 1900;
     P.path = [];
@@ -958,6 +973,16 @@ window.CharsV3 = (function () {
     if (S.cat) S.cat.set.g.visible = (who !== "cat" && who !== "both");
     return true;
   }
+  // 调试用：把庆祝动作拉长（截图用）—— 沙箱里一帧就要好几秒，
+  // 1.9 秒的挥手在截图拍到之前就结束了
+  function debugCheer(ms) {
+    var P = S.person;
+    if (!P) return false;
+    P.mode = "cheer";
+    P.cheerUntil = performance.now() + (ms || 1900);
+    P.path = [];
+    return true;
+  }
   // 调试用：把小人 / 猫放到指定位置（拍照、排查用）
   function debugPlace(x, z, face) {
     var P = S.person;
@@ -1000,6 +1025,7 @@ window.CharsV3 = (function () {
     personPos: personPos,
     catPos: catPos,
     debugHide: debugHide,
+    debugCheer: debugCheer,
     debugPlace: debugPlace,
     debugCat: debugCat,
     celebrate: celebrate,
