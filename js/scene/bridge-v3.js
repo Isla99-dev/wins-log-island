@@ -231,14 +231,16 @@
     var w = $("i3-wins"); if (w) w.textContent = Store.winsOf().length;
     if (page === "shop") {
       var box = $("i3-shop");
-      if (box) {
+      // M3：商店页由 shop-v3.js 渲染（能买、能摆、余额不够会说明原因）
+      if (window.ShopV3 && ShopV3.renderShop) ShopV3.renderShop(box);
+      else if (box) {
         box.innerHTML = SHOP.map(function (s) {
           return '<div class="i3-item"><span>' + esc(T("i3.item." + s.id)) + "<small>" + esc(T("i3.item." + s.id + "Note")) +
             '</small></span><b>' + s.price + '</b><button class="i3-btn" type="button" data-buy="' + s.id + '"' +
             (coins < s.price ? " disabled" : "") + ">" + esc(T("i3.buy")) + "</button></div>";
         }).join("") + '<p class="i3-note">' + esc(T("i3.shopNote")) + "</p>";
         box.querySelectorAll("[data-buy]").forEach(function (x) {
-          x.onclick = function () { soon(); };   // 摆放是 M3 的事：这一版还不能买来摆
+          x.onclick = function () { soon(); };
         });
       }
     } else if (page === "month") {
@@ -374,6 +376,7 @@
     });
     document.addEventListener("wins:ask", function () { showPage("helper"); });
     document.addEventListener("farm:change", function () { refresh(); });
+    document.addEventListener("shop:change", function () { refresh(); });   // M3：买完/放完刷新状态条和商店页
     document.addEventListener("wins:change", function (e) {
       var d = e.detail || {}, type = d.type;
       if (type === "complete") {
@@ -407,6 +410,8 @@
     bindViewport();
     A.start(cv);
     if (window.CharsV3 && CharsV3.start) CharsV3.start();   // M2：小人和猫（小镇区才有）
+    if (window.ShopV3 && ShopV3.start) ShopV3.start();           // M3：商店 + 摆放
+    if (window.ClickV3 && ClickV3.start) ClickV3.start();       // M3：点按检测 + 信息卡
     showPage("tasks");
     refresh();
     var qpg = /[#&]page=(\w+)/.exec(location.hash);
