@@ -360,6 +360,9 @@ window.CharsV3 = (function () {
   var CAT_H = 0.9;            // 猫高：旧岛 0.52 / 小人 1.15，这里同比例 → 0.52 / 1.15 × 2.0 ≈ 0.9
   var CAT_ASP = 320 / 256;
   var CAT_FOOT_ROW = 250;     // characters.js 里画出来的脚踩在第 250 行（画布 256 高）
+  var CAT_FLIP = .30;         // 换朝向的门槛：左右分量的余弦，小于它就不换（一路走一路翻最难看）
+  var CAT_MIN_W = .5;         // 侧视图转到「正对镜头」时至少留一半宽（没有正面 / 背面贴图，只能收窄近似）
+  var CAT_JUMP = 1.0;         // 一帧位移超过 1 米算瞬移（调试挪猫），不拿它判朝向
   function buildCat(scene, frames) {
     var g = new T.Group();
     g.userData.who = "cat";        // M3：给点按检测用的标记（不改任何外观/动作）
@@ -382,7 +385,7 @@ window.CharsV3 = (function () {
     var set = { g: g, card: card, plane: plane, m: m, glowP: glowP, gm: gm, blob: blob, frames: frames, cur: null };
     return {
       set: set, x: 0, z: 0, mode: "sit", path: [], wait: 1, timer: 0, state: "sit",
-      face: 1, lastDx: 0, lastDz: 1, meshes: 4
+      face: 1, wScale: 1, px: 0, pz: 0, lastDx: 0, lastDz: 1, meshes: 4
     };
   }
   function catFrame(cat, name) {
@@ -399,7 +402,8 @@ window.CharsV3 = (function () {
       if (f.glow) { s.gm.map = tex(f.glow); s.gm.needsUpdate = true; s.gm.opacity = .55; }
     }
     // 走向和镜头左右相反时水平翻转（旧岛 faceTo 的做法）
-    s.plane.scale.set(CAT_H * CAT_ASP * cat.face, CAT_H, 1);
+    // wScale：身体横过来（朝镜头走）时把侧视图收窄，不然它看着像横着飘
+    s.plane.scale.set(CAT_H * CAT_ASP * cat.face * cat.wScale, CAT_H, 1);
     s.glowP.scale.copy(s.plane.scale);
     // 立牌底边比脚低那几行要补回来：脚才踩在地面上
     s.card.position.y = -CAT_H * (256 - CAT_FOOT_ROW) / 256;
@@ -919,6 +923,10 @@ window.CharsV3 = (function () {
     if (P.av.head) { P.av.head.rotation.x = P.hairX; P.av.head.rotation.z = P.turnSway; }
 
     /* --- 猫 --- */
+    // 记下这帧走之前的落脚点：朝向要看「这一帧真的往哪儿走了」，
+    // 不能拿「下一个路点在哪儿」当方向 —— 那个向量好几米长，
+    // 左右分量会被算得虚高，猫走两步就翻一次
+    C.px = C.x; C.pz = C.z;
     if (C.mode === "walk") {
       var cleft = dtReal;
       while (cleft > .0001 && C.mode === "walk") {
@@ -949,12 +957,33 @@ window.CharsV3 = (function () {
     C.set.g.position.set(C.x, groundY(C.x, C.z), C.z);
     // 猫是立牌：始终面向镜头
     if (S.cam) C.set.card.rotation.y = Math.atan2(S.cam.position.x - C.x, S.cam.position.z - C.z);
-    // 走路时按走向相对镜头左右翻转（旧岛 island3d.js 的 faceTo）
-    if (C.mode === "walk") {
+    /* 朝向按「在屏幕上往哪儿走」来定：
+       把这一帧真正走过的位移投影到镜头的左右 / 前后两个轴上 ——
+         hr = 左右分量（正 = 往屏幕右边走）
+         hd = 前后分量（正 = 朝镜头走过来）
+       贴图只有侧面图（characters.js 那 6 张全是侧视），左右只能靠水平翻转表示：
+         · 左右分量够大 → 朝这一边（带迟滞：换方向要更肯定，走两步翻一下最难看）
+         · 前后为主（朝镜头走 / 背镜头走）→ 左右分量几乎是 0，这时保持上一次的朝向，
+           同时把侧视图收窄（见下面 wScale），别让它横着飘过去。 */
+    var hr = 0, hd = 0, moved = 0;
+    var mdx = C.x - C.px, mdz = C.z - C.pz;
+    var mlen = Math.hypot(mdx, mdz);
+    if (mlen > 1e-4 && mlen < CAT_JUMP) {
+      moved = 1;
+      var vx = mdx / mlen, vz = mdz / mlen;
       var th = camTheta();
-      var side = C.lastDx * Math.cos(th) - C.lastDz * Math.sin(th);
-      if (Math.abs(side) > .12) C.face = side < 0 ? -1 : 1;
+      hr = vx * Math.cos(th) - vz * Math.sin(th);      // 屏幕左右
+      hd = vx * Math.sin(th) + vz * Math.cos(th);      // 屏幕前后（正 = 朝镜头）
+      C.hd = hd; C.hr = hr;
     }
+    if (moved) {
+      if (C.face > 0 && hr < -CAT_FLIP) C.face = -1;
+      else if (C.face < 0 && hr > CAT_FLIP) C.face = 1;
+    }
+    // 侧视图转到「正对镜头」的方向时该收窄：左右分量越小越收。
+    // 没有正面 / 背面贴图，这只是近似 —— 头还是侧着的，只能做到这儿。
+    var wantW = moved ? Math.max(CAT_MIN_W, Math.abs(hr)) : 1;
+    C.wScale += (wantW - C.wScale) * Math.min(1, dt * 5);
     // 状态：走的时候三张走姿轮播，停下来就蹲着
     if (C.mode === "walk") {
       C.timer += dt;
@@ -1014,6 +1043,10 @@ window.CharsV3 = (function () {
       rawMode: P ? P.mode : "none",        // M3.5：区分「闲逛 idle」和「点完站着 stay」
       meFace: P ? P.face : 0,
       cat: C ? C.mode : "none",
+      catFace: C ? C.face : 0,                     // 猫朝左(-1)还是朝右(+1)
+      catW: C ? Math.round(C.wScale * 100) / 100 : 1,   // 侧面图横向收窄（朝镜头走时变小）
+      catDepth: C ? Math.round((C.hd || 0) * 100) / 100 : 0,   // 前后分量（正 = 朝镜头走）
+      catHR: C ? Math.round((C.hr || 0) * 100) / 100 : 0,      // 左右分量（正 = 往屏幕右边走）
       visible: S.visible,
       x: P ? P.x : 0, z: P ? P.z : 0
     };
@@ -1066,6 +1099,7 @@ window.CharsV3 = (function () {
             });
             n = n || g.nodes[(g.nodes.length / 2) | 0];
             S.cat.x = n.x; S.cat.z = n.z;
+            S.cat.px = n.x; S.cat.pz = n.z;   // 落脚点先对齐，别把出生那一帧当成一次瞬移
           }
           S.lastT = performance.now();
           (function loop() {
