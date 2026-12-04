@@ -837,6 +837,19 @@ var IslandV3 = (function () {
   function openShot() {
     var aspect = cam ? cam.aspect : 1.5;
     var halfH = Math.atan(Math.tan((cam ? cam.fov : 46) * Math.PI / 360) * aspect);
+    /* M3.5：开场机位改成「小人家门口」。
+       小人出生在 HOME 门口（js/world/home.js 的 HOME.door），
+       开场还站在主街上往北排房子看的话，小人根本不在画面里 —— 
+       用户反馈的「点小人没反应」有一半就是这个。开场就对着家门口，
+       小人站在门口，点得到、也点得中。 */
+    var home = (window.WorldHome && window.WorldHome.HOME) || null;
+    if (home && home.cam) {
+      CAM.t = [home.cam.t[0], home.cam.t[1], home.cam.t[2]];
+      CAM.d = home.cam.d; CAM.th = home.cam.th; CAM.ph = home.cam.ph;
+      CAM.autoPitch = false; CAM.dodge = 0; dodgeWant = 0;
+      updateCam(); syncTarget();
+      return;
+    }
     streetShot(7.6 / (0.33 * 2 * Math.tan(halfH)));   // 房子 ≈ 屏宽的 1/3
   }
   function zoomOf(d) { return clamp((d - ZOOM_NEAR) / (ZOOM_FAR - ZOOM_NEAR), 0, 1); }

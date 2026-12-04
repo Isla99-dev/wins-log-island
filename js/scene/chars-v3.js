@@ -515,8 +515,22 @@ window.CharsV3 = (function () {
     return out;
   }
   function key(n) { return n.x.toFixed(2) + "," + n.z.toFixed(2); }
-  // 出生点：开场镜头往前 8 米的路网点（保证开场就看得见人）
+  // 小人家门口（HOME 数据里定的出生点）
+  function homeSpot() {
+    try {
+      if (window.WorldHome && WorldHome.spawn) return WorldHome.spawn();
+    } catch (e) { }
+    return null;
+  }
+  // 出生点：M3.5 起是「小人的家」的门口（js/world/home.js 的 HOME 数据）；
+  // 拿不到 HOME 数据时才退回原来那个「开场镜头往前 8 米的路网点」
   function spawnSpot() {
+    try {
+      if (window.WorldHome && WorldHome.spawn) {
+        var sp = WorldHome.spawn();
+        if (sp) return { x: sp.x, z: sp.z };
+      }
+    } catch (e) { }
     var g = S.graph;
     if (!g || !g.nodes.length) return null;
     try {
@@ -536,6 +550,9 @@ window.CharsV3 = (function () {
   /* ==================== 行为 ==================== */
   var SPEED = 1.05;      // 小人走路的速度（米/秒）
   var CAT_SPEED = 1.25;
+  /* M3.5：点完地面走过去，走到那儿就站着不动。
+     多少秒内没人点才恢复原来的闲逛 —— 想改就改这个数（秒）。 */
+  var STAY_SECONDS = 90;
   function planNext(P) {
     var g = S.graph;
     if (!g || !g.stops.length) return;
@@ -547,7 +564,7 @@ window.CharsV3 = (function () {
     }
     if (!to) to = pick(g.stops);
     var p = findPath(from, to);
-    if (p && p.length) { P.path = p; P.mode = "walk"; }
+    if (p && p.length) { P.path = p; P.mode = "walk"; P.follow = false; }
     else { P.mode = "idle"; P.wait = rnd(2, 5); }
   }
   function moveAlong(P, dt, speed) {
@@ -569,6 +586,122 @@ window.CharsV3 = (function () {
   function faceTo(P) {
     if (P.lastDx || P.lastDz) P.face = Math.atan2(P.lastDx, P.lastDz);
     P.g.rotation.y = P.face;
+  }
+
+  /* ==================== 点哪儿走哪儿（M3.5） ==================== */
+  // 这个点能不能站人：不在房子里、不在农田里、不出小镇、不在碰撞体里
+  function walkable(x, z) {
+    // 房子：用和点按同一套判定盒（点按的盒子略大一圈，这里照用）
+    var hs = (window.WorldContent && WorldContent.town && WorldContent.town.data &&
+              WorldContent.town.data.HOUSES) || [];
+    for (var i = 0; i < hs.length; i++) {
+      var H = hs[i], cs = Math.cos(H.rot || 0), sn = Math.sin(H.rot || 0);
+      var lx = (x - H.x) * cs + (z - H.z) * sn;
+      var lz = -(x - H.x) * sn + (z - H.z) * cs;
+      if (Math.abs(lx) < 3.4 && Math.abs(lz) < 3.0) return false;   // 房子 + 屋前那一圈
+    }
+    // 农田：不许进
+    var fs = (window.WorldContent && WorldContent.town && WorldContent.town.data &&
+              WorldContent.town.data.FARMS) || [];
+    for (var j = 0; j < fs.length; j++) {
+      var F = fs[j];
+      if (Math.abs(x - F.x) < F.w / 2 + 1 && Math.abs(z - F.z) < F.d / 2 + 1) return false;
+    }
+    // 小镇区范围（96m 的格子，出了区小人就不显示了）
+    if (Math.abs(x) > 45.5 || Math.abs(z) > 45.5) return false;
+    // 陆地上（海在西边，出了陆地边界不算）
+    try {
+      var ctx = window.WorldRegionsMgr && WorldRegionsMgr.currentCtx ? WorldRegionsMgr.currentCtx() : null;
+      if (ctx && ctx.onIsland && !ctx.onIsland(x, z)) return false;
+    } catch (e) { }
+    // 栅栏 / 树 / 信箱这些登记过的碰撞体
+    if (window.WorldCollide) {
+      var r = WorldCollide.resolve(x, z, 1.0, .3);
+      if (Math.abs(r.x - x) > .05 || Math.abs(r.z - z) > .05) return false;
+    }
+    return true;
+  }
+  // 点到不可走的位置 → 找离它最近的可走位置（同心圆往外找，步长 0.5m）
+  function nearestWalkable(x, z) {
+    if (walkable(x, z)) return { x: x, z: z };
+    for (var r = .5; r <= 14; r += .5) {
+      var n = Math.max(12, Math.round(r * 8));
+      for (var i = 0; i < n; i++) {
+        var a = i / n * Math.PI * 2;
+        var tx = x + Math.cos(a) * r, tz = z + Math.sin(a) * r;
+        if (walkable(tx, tz)) return { x: tx, z: tz };
+      }
+    }
+    return null;
+  }
+  // 目标点跟路网接不上（中间隔着栅栏 / 房子）→ 从目标点往外找，
+  // 找第一个「能直线连到路网」的可走点：最后一段路才走得通
+  function approach(t, g) {
+    var to = nearestNode(g.nodes, t.x, t.z);
+    if (to && clearLine(to.x, to.z, t.x, t.z)) return { p: t, node: to };
+    for (var r = .5; r <= 10; r += .5) {
+      var n = Math.max(12, Math.round(r * 8));
+      for (var i = 0; i < n; i++) {
+        var a = i / n * Math.PI * 2;
+        var tx = t.x + Math.cos(a) * r, tz = t.z + Math.sin(a) * r;
+        if (!walkable(tx, tz)) continue;
+        var nd = nearestNode(g.nodes, tx, tz);
+        if (nd && clearLine(nd.x, nd.z, tx, tz)) return { p: { x: tx, z: tz }, node: nd };
+      }
+    }
+    return null;
+  }
+  // 走过去：直线能走就直走，被挡了再绕（绕用现成的路网 + Dijkstra，没引寻路库）
+  function walkTo(x, z) {
+    var P = S.person;
+    if (!P || !S.visible) return false;
+    var t = nearestWalkable(x, z);
+    if (!t) return false;
+    var path = null;
+    if (clearLine(P.x, P.z, t.x, t.z)) {
+      path = [{ x: t.x, z: t.z }];
+    } else {
+      var g = S.graph;
+      if (!g || !g.nodes.length) return false;
+      var ap = approach(t, g);
+      if (!ap) return false;
+      var from = nearestNode(g.nodes, P.x, P.z);
+      var p = findPath(from, ap.node);
+      if (!p) return false;
+      // 先走到路上最近的那个点，再沿路走，最后一段接到目标点
+      path = [from].concat(p).concat([{ x: ap.p.x, z: ap.p.z }]);
+    }
+    if (!path || !path.length) return false;
+    // 每一段都得走得通（不许穿房子 / 栅栏）；有一段不通就走到那儿为止
+    var ok = [];
+    var cx = P.x, cz = P.z;
+    for (var i = 0; i < path.length; i++) {
+      if (!clearLine(cx, cz, path[i].x, path[i].z)) break;
+      ok.push(path[i]); cx = path[i].x; cz = path[i].z;
+    }
+    if (!ok.length) return false;
+    path = ok;
+    if (P.mode === "cheer") {
+      P.pendingPath = path;      // 正在庆祝 → 庆祝完再走
+      P.pendingTarget = t;
+    } else {
+      P.path = path;
+      P.mode = "walk";
+      P.follow = true;           // 到了就停住站着，别自己接着闲逛
+    }
+    P.expr = null;
+    return true;
+  }
+  // 有人点了一下（不管点的是哪儿）→ 重新开始「站着不动」的计时
+  function noteClick() {
+    var now = performance.now();
+    S.lastClickAt = now;
+    var P = S.person;
+    if (!P) return true;
+    P.stayUntil = now + STAY_SECONDS * 1000;
+    // 正在闲逛的话，点一下就站住（规则：没人点满 STAY_SECONDS 才恢复闲逛）
+    if (P.mode === "idle") { P.mode = "stay"; P.wait = 0; P.path = []; }
+    return true;
   }
 
   /* ==================== 区域可见性 ==================== */
@@ -599,10 +732,16 @@ window.CharsV3 = (function () {
       applyVisibility(vis);
       if (vis) {
         // 回到小镇区：位置和路线重新对一次（防止传送回来时站在半路上卡住）
+        // —— 除非人就站在自己家门口（M3.5：出生点），那就不动
         var g = S.graph;
-        if (g) {
+        var home = homeSpot();
+        var atHome = home && Math.abs(S.person.x - home.x) < .8 && Math.abs(S.person.z - home.z) < .8;
+        if (g && !atHome) {
           var nd = nearestNode(g.nodes, S.person.x, S.person.z);
           if (nd) { S.person.x = nd.x; S.person.z = nd.z; S.person.path = []; S.person.mode = "idle"; S.person.wait = rnd(.5, 2.5); }
+        } else if (atHome) {
+          S.person.path = []; S.person.mode = "stay"; S.person.wait = 0;
+          if (!S.person.stayUntil) S.person.stayUntil = now + STAY_SECONDS * 1000;
         }
       }
     }
@@ -611,14 +750,29 @@ window.CharsV3 = (function () {
 
     /* --- 小人 --- */
     if (P.mode === "cheer") {
-      if (now > P.cheerUntil) { P.mode = "idle"; P.wait = rnd(.6, 2); }
+      if (now > P.cheerUntil) {
+        if (P.pendingPath && P.pendingPath.length) {
+          P.path = P.pendingPath; P.pendingPath = null;
+          P.mode = "walk"; P.follow = true;
+        } else { P.mode = "idle"; P.wait = rnd(.6, 2); }
+      }
     } else if (P.mode === "walk") {
       var left = dtReal;
       while (left > .0001 && P.mode === "walk") {
         var st = Math.min(.05, left); left -= st;
         moveAlong(P, st, SPEED);
-        if (!P.path.length) { P.mode = "idle"; P.wait = rnd(2.5, 7.5); }
+        if (!P.path.length) {
+          if (P.follow) {
+            // M3.5：点完走到位 → 站着不动（不自己接着闲逛）
+            P.mode = "stay";
+            P.wait = 0;
+            if (!P.stayUntil) P.stayUntil = now + STAY_SECONDS * 1000;
+          } else { P.mode = "idle"; P.wait = rnd(2.5, 7.5); }
+        }
       }
+    } else if (P.mode === "stay") {
+      // M3.5：站着不动；过了 STAY_SECONDS 没人点才恢复原来的闲逛
+      if (P.stayUntil && now > P.stayUntil) { P.mode = "idle"; P.wait = rnd(.5, 2); }
     } else {
       P.wait -= dtReal;
       if (P.wait <= 0) planNext(P);
@@ -727,6 +881,7 @@ window.CharsV3 = (function () {
     var P = S.person, C = S.cat;
     return {
       me: P ? (P.mode === "walk" ? "walk" : (P.mode === "cheer" ? "happy" : "stand")) : "none",
+      rawMode: P ? P.mode : "none",        // M3.5：区分「闲逛 idle」和「点完站着 stay」
       meFace: P ? P.face : 0,
       cat: C ? C.mode : "none",
       visible: S.visible,
@@ -760,12 +915,14 @@ window.CharsV3 = (function () {
         S.cam = bench.cam;
         S.graph = buildGraph();
         S.person = buildPerson(S.scene);
-        // 出生点：开场镜头往前 8 米的路上那个点 ——
-        // 开场机位是「站在主街上往房子看」，站在那儿一眼就能看见人
+        // 出生点：小人家门口（HOME.door）—— 开场机位就对着家门口，一眼看得见他
         if (S.graph && S.graph.nodes.length) {
           var mid = spawnSpot();
           if (mid) { S.person.x = mid.x; S.person.z = mid.z; }
         }
+        // 刚出生先站着不动，等有人点（90 秒没人点才恢复原来的闲逛）
+        S.person.mode = "stay"; S.person.wait = 0; S.person.path = [];
+        S.person.stayUntil = performance.now() + STAY_SECONDS * 1000;
         // 猫：characters.js 画出 6 张图，加载完再建
         window.Characters.load(function (frames) {
           S.cat = buildCat(S.scene, frames && frames.cat ? frames.cat : {});
@@ -832,6 +989,10 @@ window.CharsV3 = (function () {
   window.CharsV3 = {
     start: start,
     personRoot: personRoot,
+    // M3.5：点地面走过去 / 点击计时 / 站着不动的秒数（想改时长改 STAY_SECONDS）
+    walkTo: walkTo,
+    noteClick: noteClick,
+    STAY_SECONDS: STAY_SECONDS,
     catRoot: catRoot,
     personPos: personPos,
     catPos: catPos,

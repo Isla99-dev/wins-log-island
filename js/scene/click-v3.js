@@ -9,6 +9,9 @@
   var TXT = function (k, p) { return (window.M3I18n ? M3I18n.t(k, p) : I18n.t(k, p)); };
   var MOVE_LIMIT = 6;        // 移动超过这么多像素就算拖动，不算点击
   var TIME_LIMIT = 900;      // 按住超过这么久也不算点击
+  // 远处的小目标在屏幕上可能只有 2 个像素（实测：俯视全景里的小人只有 2.1px 半径），
+  // 光靠世界空间的球代理根本点不中 → 再加一层「屏幕空间最小命中半径」。
+  var MIN_PX = 16;
 
   var cam = null, el = null, started = false;
   var card = null, cardBody = null;
@@ -85,6 +88,23 @@
   }
 
   /* ==================== 挑一个命中的 ==================== */
+  // 世界坐标 → 屏幕像素，并算它离点击点多少像素
+  function pxOf(rect, clientX, clientY, x, y, z) {
+    // 在相机背后 → 不算（背后的点投影出来是镜像位置，会误判）
+    // 注意别用「投影深度 > 1」来判断：那只是超出了远裁剪面，
+    // 而远景俯视恰恰就是那种情况（小人离相机两百多米）—— 得照样能点中。
+    var vz = new T.Vector3(x, y, z).applyMatrix4(cam.matrixWorldInverse).z;
+    if (vz > -0.05) return 1e9;
+    var v = new T.Vector3(x, y, z).project(cam);
+    var sx = rect.left + (v.x + 1) / 2 * rect.width;
+    var sy = rect.top + (1 - v.y) / 2 * rect.height;
+    return Math.hypot(sx - clientX, sy - clientY);
+  }
+  // 相机到某个点的距离（屏幕兜底时用来比远近）
+  function camDist(x, y, z) {
+    return Math.hypot(cam.position.x - x, cam.position.y - y, cam.position.z - z);
+  }
+
   function pick(clientX, clientY) {
     var b = window.__bench;
     if (!b || !b.scene || !b.cam) return null;
@@ -94,7 +114,9 @@
     ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     ray.setFromCamera(ndc, cam);
     var o = ray.ray.origin, d = ray.ray.direction;
-    var best = null;
+    var best = null;          // 世界空间命中的最近一个
+    var bestPx = 1e9;         // 它在屏幕上离点击点多少像素
+    var cand = [];            // 屏幕空间候选：人 / 猫 / 摆件
 
     // 1. 已摆放的物品：先用 InstancedMesh 精确打，打不中再用球代理兜底
     //    （花丛本体只有几厘米宽，射线常常从花瓣中间穿过去 —— 球代理好点中得多）
@@ -114,8 +136,11 @@
         var it = window.WorldPlaces ? WorldPlaces.item(ob.type) : null;
         var ir = (it && it.r) || 0.34, ih = (it && it.h) || 0.24;
         var it2 = raySphere(o, d, { x: ob.x, y: ih, z: ob.z }, ir);
+        var it3 = { dist: it2, kind: "item", type: ob.type, obj: ob };
+        var ipx = pxOf(rect, clientX, clientY, ob.x, ih, ob.z);
+        cand.push({ px: ipx, hit: it3, cd: camDist(ob.x, ih, ob.z) });
         if (it2 != null && (!best || it2 < best.dist)) {
-          best = { dist: it2, kind: "item", type: ob.type, obj: ob };
+          best = it3; bestPx = ipx;
         }
       }
     }
@@ -124,22 +149,28 @@
       var pr = CharsV3.personRoot();
       if (pr && pr.visible) {
         var ph = ray.intersectObject(pr, true);
-        if (ph.length && (!best || ph[0].distance < best.dist)) {
-          best = { dist: ph[0].distance, kind: "person" };
-        }
         var pp = CharsV3.personPos();
-        if (pp) {
-          var pt = raySphere(o, d, { x: pp.x, y: .9, z: pp.z }, .55);
-          if (pt != null && (!best || pt < best.dist)) best = { dist: pt, kind: "person" };
+        var ppx = pp ? pxOf(rect, clientX, clientY, pp.x, .9, pp.z) : 1e9;
+        var pt = pp ? raySphere(o, d, { x: pp.x, y: .9, z: pp.z }, .55) : null;
+        var phit = { dist: pt, kind: "person", px: ppx };
+        cand.push({ px: ppx, hit: phit, cd: pp ? camDist(pp.x, .9, pp.z) : 1e9 });
+        if (ph.length && (!best || ph[0].distance < best.dist)) {
+          best = { dist: ph[0].distance, kind: "person" }; bestPx = ppx;
+        }
+        if (pt != null && (!best || pt < best.dist)) {
+          best = { dist: pt, kind: "person" }; bestPx = ppx;
         }
       }
     }
-    // 3. 猫（球形代理，比立牌好点中）
+    // 3. 猫（球形代理，比立牌好点中）—— 藏起来了就点不到（跟小人一样）
     if (window.CharsV3 && CharsV3.catPos) {
       var cp = CharsV3.catPos();
-      if (cp) {
+      var croot = window.CharsV3.catRoot ? CharsV3.catRoot() : null;
+      if (cp && (!croot || croot.visible)) {
         var ct = raySphere(o, d, { x: cp.x, y: cp.y + .3, z: cp.z }, .42);
-        if (ct != null && (!best || ct < best.dist)) best = { dist: ct, kind: "cat" };
+        var cpx = pxOf(rect, clientX, clientY, cp.x, cp.y + .3, cp.z);
+        cand.push({ px: cpx, hit: { dist: ct, kind: "cat" }, cd: camDist(cp.x, cp.y + .3, cp.z) });
+        if (ct != null && (!best || ct < best.dist)) { best = { dist: ct, kind: "cat" }; bestPx = cpx; }
       }
     }
     // 4. 房屋
@@ -147,6 +178,46 @@
     for (var i = 0; i < hs.length; i++) {
       var t = rayHouse(o, d, hs[i]);
       if (t != null && (!best || t < best.dist)) best = { dist: t, kind: "house", house: hs[i] };
+    }
+
+    // 5. 屏幕空间兜底：小人 / 猫 / 摆件在远处只有几个像素，
+    //    离得近但点偏了两三像素就点不中 → 「离点击点多少像素内算命中」再兜一层。
+    //    优先级：人 > 猫 > 摆件 > 房子。
+    //    远景里人和猫可能只差三四个像素，光按「离点击点近」判会点成猫 ——
+    //    用户要的是「点小人」，所以人排第一。
+    var RANK = { person: 0, cat: 1, item: 2 };
+    var near = [];
+    for (var ci = 0; ci < cand.length; ci++) {
+      var cc = cand[ci];
+      if (cc && cc.hit && cc.px <= MIN_PX) near.push(cc);
+    }
+    near.sort(function (a, b) {
+      var ra = RANK[a.hit.kind], rb = RANK[b.hit.kind];
+      if (ra === undefined) ra = 9;
+      if (rb === undefined) rb = 9;
+      return ra !== rb ? ra - rb : a.px - b.px;
+    });
+    window.__lastCand = cand;          // 调试用：最近一次点按的屏幕候选
+    var c0 = near[0];
+    if (c0) {
+      var h2 = c0.hit;
+      // 射线没打中代理球时 dist 是 null → 补一个（相机距离），别把 null 传出去
+      if (h2.dist == null) {
+        if (h2.kind === "person") {
+          var pp2 = CharsV3.personPos();
+          h2.dist = pp2 ? camDist(pp2.x, .9, pp2.z) : 1e9;
+        } else h2.dist = c0.cd;
+      }
+      if (!best) return h2;            // 射线啥都没打中 → 就是它
+      if (best.kind === "house") {
+        // 房子是大目标；用户点在小人旁边就是想点小人。
+        // 但如果小人明显在房子后面，还是算房子。
+        if (h2.dist < best.dist * 1.2) return h2;
+      } else if (RANK[h2.kind] < RANK[best.kind]) {
+        return h2;                      // 人 > 猫 > 摆件
+      } else if (RANK[h2.kind] === RANK[best.kind] && c0.px < bestPx) {
+        return h2;                      // 同类：屏幕上更近的那个赢
+      }
     }
     return best;
   }
@@ -228,6 +299,21 @@
     handleClick(e.clientX, e.clientY);
   }
 
+  // 地面：镇子里的草是平的（y=0，只有农田下沉 0.22）→ 射线和 y=0 平面求交
+  function groundAt(cx, cy) {
+    var b = window.__bench;
+    if (!b || !b.cam) return null;
+    var rect = b.renderer.domElement.getBoundingClientRect();
+    ndc.x = ((cx - rect.left) / rect.width) * 2 - 1;
+    ndc.y = -((cy - rect.top) / rect.height) * 2 + 1;
+    ray.setFromCamera(ndc, b.cam);
+    var o = ray.ray.origin, d = ray.ray.direction;
+    if (d.y > -1e-4) return null;                 // 朝上或平行 → 没有地面交点
+    var t = -o.y / d.y;
+    if (t <= 0) return null;
+    return { x: o.x + d.x * t, z: o.z + d.z * t, dist: t };
+  }
+
   function handleClick(cx, cy) {
     // 摆放模式：优先看是不是点中了某个格子
     if (window.ShopV3 && ShopV3.isPlacing()) {
@@ -237,9 +323,16 @@
       hideCard();
       return;
     }
+    // 任何一次点击都算「有人在操作」→ 重置小人站着不动的计时
+    if (window.CharsV3 && CharsV3.noteClick) CharsV3.noteClick();
     var hit = pick(cx, cy);
-    if (!hit) { hideCard(); return; }
-    showCard(hit, cx, cy);
+    if (hit) { showCard(hit, cx, cy); return; }
+    // 没点中任何东西 → 当成点地面：小人走过去，到那儿停下站着
+    var g = groundAt(cx, cy);
+    if (g && window.CharsV3 && CharsV3.walkTo) {
+      if (CharsV3.walkTo(g.x, g.z)) { hideCard(); return; }
+    }
+    hideCard();
   }
 
   function start() {
