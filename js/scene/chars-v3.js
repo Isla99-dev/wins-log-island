@@ -764,9 +764,12 @@ window.CharsV3 = (function () {
         if (!P.path.length) {
           if (P.follow) {
             // M3.5：点完走到位 → 站着不动（不自己接着闲逛）
+            // 计时从「走到位」这一刻重新开始 —— 不能沿用点击那一刻的时间：
+            // 走太久（路上远 / 机器慢）的话，到站时计时早就过期了，
+            // 小人会「刚站定就立刻恢复闲逛」，等于没停住。
             P.mode = "stay";
             P.wait = 0;
-            if (!P.stayUntil) P.stayUntil = now + STAY_SECONDS * 1000;
+            P.stayUntil = now + STAY_SECONDS * 1000;
           } else { P.mode = "idle"; P.wait = rnd(2.5, 7.5); }
         }
       }
