@@ -65,12 +65,12 @@ console.log('\n【1】数值都写在 farm-config.js 里');
 }
 
 /* ================= 2. 存档升级 ================= */
-console.log('\n【2】旧存档（v2）能升到 v3，老数据不丢');
+console.log('\n【2】旧存档（v2）能升到最新，老数据不丢');
 {
   const k = dayKey(new Date());
   const old = { version: 2, days: { [k]: { tasks: [{ id: 'a1', text: '写周报', createdAt: 1, doneAt: 2 }] } }, meta: {}, island: { spent: 0 } };
   const { ctx } = makeEnv({ 'winslog-island-v1': JSON.stringify(old) });
-  eq(ctx.Store.version(), 3, '版本升到 3');
+  eq(ctx.Store.version(), 4, '版本升到 4');   // 4 = 3 + 金币账本（v3 → v4 只加字段）
   eq(ctx.Store.farm().fields.length, 0, '农场从空开始');
   eq(ctx.Store.winsOf().length, 1, '原来完成的任务还在');
   ok(ctx.Store.farm().inventory && ctx.Store.farm().inventory.wheat === 0, '库存初始化为 0');

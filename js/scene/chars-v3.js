@@ -323,6 +323,7 @@ window.CharsV3 = (function () {
     av.body.children.forEach(function (o) {
       if (o.isMesh && o.material && o.material.isMeshToonMaterial && o.material.vertexColors) o.castShadow = true;
     });
+    g.userData.who = "me";        // M3：给点按检测用的标记（不改任何外观/动作）
     scene.add(g);
     return {
       av: av, g: g,
@@ -359,6 +360,7 @@ window.CharsV3 = (function () {
   var CAT_FOOT_ROW = 250;     // characters.js 里画出来的脚踩在第 250 行（画布 256 高）
   function buildCat(scene, frames) {
     var g = new T.Group();
+    g.userData.who = "cat";        // M3：给点按检测用的标记（不改任何外观/动作）
     scene.add(g);
     var card = new T.Group(); g.add(card);
     var planeG = new T.PlaneGeometry(1, 1); planeG.translate(0, .5, 0);
@@ -817,8 +819,22 @@ window.CharsV3 = (function () {
     C.set.g.position.set(x, groundY(x, z), z);
     return { x: x, z: z };
   }
+  // M3 的点按检测要拿到角色的根节点和位置：只读，不改任何行为
+  function personRoot() { return S.person ? S.person.g : null; }
+  function catRoot() { return S.cat ? S.cat.set.g : null; }
+  function personPos() { return S.person ? { x: S.person.x, z: S.person.z } : null; }
+  function catPos() {
+    if (!S.cat) return null;
+    var g = S.cat.set.g;
+    return { x: g.position.x, y: g.position.y, z: g.position.z };
+  }
+
   window.CharsV3 = {
     start: start,
+    personRoot: personRoot,
+    catRoot: catRoot,
+    personPos: personPos,
+    catPos: catPos,
     debugHide: debugHide,
     debugPlace: debugPlace,
     debugCat: debugCat,

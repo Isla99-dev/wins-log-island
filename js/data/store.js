@@ -35,7 +35,7 @@ var Store = (function () {
     try { return JSON.parse(localStorage.getItem(key)); } catch (e) { return null; }
   }
 
-  var SCHEMA = 3;
+  var SCHEMA = 4;
 
   function fresh() {
     return { version: SCHEMA, days: {}, meta: {} };
@@ -76,6 +76,19 @@ var Store = (function () {
     2: function (d) {
       normalizeFarm(d);
       return d;
+    },
+    // 3 → 4：加上金币账本（流水 island.ledger + 其它收入 island.earned）
+    //     只加字段：不删、不改名、不改任何已有字段的含义。
+    //     island.spent / farm.spent 还是「花掉的金币」，一个字没动；
+    //     island.objs / island.trees 也不动。
+    //     余额公式只多了 island.earned（默认 0），所以升级前后余额必须一模一样 ——
+    //     migrate() 会逐项核对，核对不过就不覆盖原存档（见下面的 snapshot / sameSnapshot）。
+    3: function (d) {
+      if (!d.island || typeof d.island !== "object") d.island = {};
+      var s = d.island;
+      if (typeof s.earned !== "number" || !isFinite(s.earned)) s.earned = 0;
+      if (!Array.isArray(s.ledger)) s.ledger = [];
+      return d;
     }
   };
 
@@ -87,6 +100,9 @@ var Store = (function () {
     if (typeof s.rain !== "boolean") s.rain = true;
     if (!Array.isArray(s.objs)) s.objs = [];
     if (!s.trees || typeof s.trees !== "object") s.trees = {};
+    // 金币账本（版本 4 加的）：流水 + 其它收入。已有值不动，只补缺的。
+    if (typeof s.earned !== "number" || !isFinite(s.earned)) s.earned = 0;
+    if (!Array.isArray(s.ledger)) s.ledger = [];
     return s;
   }
 
@@ -124,20 +140,75 @@ var Store = (function () {
     return f;
   }
 
+  // 迁移前记一份「不能变的东西」。迁移后逐项核对，核对不过就不覆盖原存档。
+  // 只看数量和余额，不看具体内容：迁移只允许加字段，所以这些都不能变。
+  function snapshot(d) {
+    var tasks = 0, done = 0;
+    Object.keys(d.days || {}).forEach(function (k) {
+      var day = d.days[k];
+      if (!day || !Array.isArray(day.tasks)) return;
+      tasks += day.tasks.length;
+      day.tasks.forEach(function (t) { if (t && t.doneAt) done++; });
+    });
+    var isl = d.island || {}, frm = d.farm || {};
+    return {
+      tasks: tasks, done: done,
+      objs: Array.isArray(isl.objs) ? isl.objs.length : 0,
+      trees: isl.trees ? Object.keys(isl.trees).length : 0,
+      spent: typeof isl.spent === "number" ? isl.spent : 0,
+      farmSpent: typeof frm.spent === "number" ? frm.spent : 0,
+      coins: coinsOf(d)
+    };
+  }
+  function sameSnapshot(a, b) {
+    return a.tasks === b.tasks && a.done === b.done && a.objs === b.objs &&
+      a.trees === b.trees && a.spent === b.spent && a.farmSpent === b.farmSpent &&
+      a.coins === b.coins;
+  }
+  // 给任意一份存档算余额（迁移前后都用同一个口径，才能比）
+  function coinsOf(d) {
+    var cfg = (window.FarmConfig && window.FarmConfig.COINS) || { START: 60, PER_TASK: 10 };
+    var n = 0;
+    Object.keys(d.days || {}).forEach(function (k) {
+      var day = d.days[k];
+      if (!day || !Array.isArray(day.tasks)) return;
+      day.tasks.forEach(function (t) { if (t && t.doneAt) n++; });
+    });
+    var isl = d.island || {}, frm = d.farm || {};
+    var earned = typeof isl.earned === "number" && isFinite(isl.earned) ? isl.earned : 0;
+    return cfg.START + n * cfg.PER_TASK + earned -
+      (typeof isl.spent === "number" ? isl.spent : 0) -
+      (typeof frm.spent === "number" ? frm.spent : 0);
+  }
+
   // 把一份存档升到最新版。返回 { data, from, migrated }。
   // backup=true 时，真的要升级之前先把原样的整份另存一份。
+  // 迁移只在副本上做：出错或核对不过，原存档一个字节都不动，页面继续用版本 3。
   function migrate(d, backup) {
     var from = typeof d.version === "number" ? d.version : 1;
     if (from >= SCHEMA) return { data: d, from: from, migrated: false };
+    var original = JSON.parse(JSON.stringify(d));   // 原样留一份（回滚用）
     if (backup) {
       try {
         var bk = KEY + ".before-migrate-v" + from;
-        if (localStorage.getItem(bk) === null) localStorage.setItem(bk, JSON.stringify(d));
+        if (localStorage.getItem(bk) === null) localStorage.setItem(bk, JSON.stringify(original));
       } catch (e) { /* 存不了备份也不能让页面打不开 */ }
     }
-    for (var v = from; v < SCHEMA; v++) d = MIGRATIONS[v](d);
-    d.version = SCHEMA;
-    return { data: d, from: from, migrated: true };
+    var before = snapshot(original), err = null;
+    var out = JSON.parse(JSON.stringify(original));   // 迁移在另一个副本上做：original 保持原样，好回滚
+    try {
+      for (var v = from; v < SCHEMA; v++) out = MIGRATIONS[v](out);
+    } catch (e) { err = String(e && e.message || e); }
+    if (!err) {
+      out.version = SCHEMA;
+      // 逐项核对：任务数 / 完成数 / 摆件数 / 树数 / 花掉的金币 / 余额，一样才能升
+      if (!sameSnapshot(before, snapshot(out))) err = "migration check failed";
+    }
+    if (err) {
+      // 迁移没过：原样退回版本 3，不覆盖 localStorage 里的原存档
+      return { data: original, from: from, migrated: false, error: err };
+    }
+    return { data: out, from: from, migrated: true };
   }
 
   // 记录永久保存、按日期存，任何时候都不自动删除。
@@ -157,6 +228,18 @@ var Store = (function () {
 
   function save() {
     try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e) { /* 存不了就算了，页面照常用 */ }
+  }
+
+  // 当前余额（和 coinsOf 同一个口径）
+  function coinsNow() { return coinsOf(data); }
+
+  // 记一条流水。流水太多就丢最老的（存档在 localStorage 里，不能无限长）
+  var LEDGER_MAX = 400;
+  function pushLedger(amt, reason, bal) {
+    var s = island();
+    if (!Array.isArray(s.ledger)) s.ledger = [];
+    s.ledger.push({ t: Date.now(), amt: amt, reason: reason || "", bal: bal });
+    if (s.ledger.length > LEDGER_MAX) s.ledger.splice(0, s.ledger.length - LEDGER_MAX);
   }
 
   function getDay(key) {
@@ -341,14 +424,42 @@ var Store = (function () {
     // （数值写在 js/game/farm-config.js 里：FarmConfig.COINS）
     island: island,
     farm: farm,
-    coins: function () {
-      var cfg = (window.FarmConfig && window.FarmConfig.COINS) || { START: 60, PER_TASK: 10 };
-      var n = 0;
-      Object.keys(data.days).forEach(function (k) {
-        data.days[k].tasks.forEach(function (t) { if (t.doneAt) n++; });
-      });
-      return cfg.START + n * cfg.PER_TASK - (island().spent || 0) - (farm().spent || 0);
+    // 余额 = 起始 + 每件完成的事 × 每件多少 + 账本里的其它收入 − 岛内花掉的 − 农场花掉的
+    // （数值写在 js/game/farm-config.js 里：FarmConfig.COINS）
+    // 「完成一件任务 +10」这一笔还是派生的（任务那 10 金币没进账本，见 KNOWN_ISSUES.md 第 7 条）
+    coins: coinsNow,
+
+    // ---------- 金币账本（M3）：唯一的余额出入口 ----------
+    // 商店、农场、树、房间、服装以后都走这两个函数，不许各自改余额。
+    // 余额不够 → 返回 { ok:false, code:'insufficient', balance, need }，
+    //   不写流水、不动余额、余额永远不为负。
+    spendCoins: function (amount, reason, bucket) {
+      var amt = Math.floor(Number(amount) || 0);
+      var bal = coinsNow();
+      if (!(amt > 0)) return { ok: false, code: "badAmount", balance: bal, need: 0 };
+      if (bal < amt) return { ok: false, code: "insufficient", balance: bal, need: amt - bal };
+      var s = island(), f = farm();
+      // bucket='farm' 记到农场的账上，其它都记到小岛的账上（island.spent 含义没变）
+      if (bucket === "farm") f.spent = (f.spent || 0) + amt;
+      else s.spent = (s.spent || 0) + amt;
+      var after = coinsNow();
+      pushLedger(-amt, reason, after);
+      save();
+      return { ok: true, balance: after, spent: amt };
     },
+    earnCoins: function (amount, reason) {
+      var amt = Math.floor(Number(amount) || 0);
+      var bal = coinsNow();
+      if (!(amt > 0)) return { ok: false, code: "badAmount", balance: bal };
+      var s = island();
+      s.earned = (s.earned || 0) + amt;
+      var after = coinsNow();
+      pushLedger(amt, reason, after);
+      save();
+      return { ok: true, balance: after, earned: amt };
+    },
+    // 流水：时间 / 数量 / 原因 / 变动后的余额
+    ledger: function () { return island().ledger || []; },
     importIsland3d: importIsland3d
   };
 
