@@ -863,6 +863,20 @@ var IslandV3 = (function () {
     if (aspect >= 1) return 46;
     return clamp(46 / Math.max(.60, aspect), 46, 74);
   }
+  // 镜头被房子挡住时拉近到多少（d 是当前允许的最远距离；want 是这一刻算出来的）
+  var PULL = { d: Infinity, want: Infinity, MIN: .35, MARGIN: .6, OVER: 2.4, UP: 2.8, inRate: .55, outPerSec: 2.2 };
+  function relaxPull(dt) {
+    if (PULL.d === Infinity && PULL.want < CAM.d) PULL.d = CAM.d;
+    if (PULL.want < PULL.d - 1e-3 && PULL.d !== Infinity) {   // 还挡着、而且要再近一点：快速拉近
+      PULL.d += (PULL.want - PULL.d) * Math.min(1, dt * 14);
+      return true;
+    }
+    if (PULL.d === Infinity || PULL.want <= PULL.d + 1e-3) return false;
+    var goal = PULL.want === Infinity ? CAM.d + 1.5 : PULL.want;   // 不挡了：慢慢放回去
+    PULL.d += (goal - PULL.d) * Math.min(1, dt * PULL.outPerSec);
+    if (PULL.want === Infinity && PULL.d >= CAM.d + 1) PULL.d = Infinity;
+    return true;
+  }
   function updateCam() {
     if (CAM.autoPitch) CAM.ph = pitchOf(CAM.d);
     var cp = Math.cos(CAM.ph), sp = Math.sin(CAM.ph);
@@ -883,6 +897,33 @@ var IslandV3 = (function () {
       var rr = WorldCollide.resolve(px, pz, py, camR);
       px = rr.x; pz = rr.z;
       if (rr.hit) col = { tag: rr.hit.tag, n: rr.n };
+    }
+    /* 镜头修穿模：从小人（看的那个点）往镜头拉一条线，先撞到房子 / 风车就把镜头拉到它前面。
+       拉近要快、放开要慢（PULL.d 在渲染循环里慢慢放回去），这样绕着房子转时镜头不会一跳一跳。 */
+    if (COLLIDE_ON && window.WorldCollide && WorldCollide.segment) {
+      var full = Math.hypot(px - CAM.t[0], py - CAM.t[1], pz - CAM.t[2]) || 1;
+      var hit = WorldCollide.segment(CAM.t[0], CAM.t[1], CAM.t[2], px, py, pz, .35);
+      var hd0 = hit ? hit.t * full : 0;
+      PULL.hit = hit ? hit.it : null;
+      PULL.want = hit ? Math.max(PULL.MIN, hd0 - Math.min(PULL.MARGIN, hd0 * .5)) : Infinity;
+      if (PULL.want < Math.min(PULL.d, full)) { if (PULL.d > full) PULL.d = full; PULL.d += (PULL.want - PULL.d) * PULL.inRate; }   // 拉近：每次算都追一大截
+      if (PULL.d < full) {
+        var k = PULL.d / full;
+        var ux = (px - CAM.t[0]) / full, uz = (pz - CAM.t[2]) / full;
+        px = CAM.t[0] + (px - CAM.t[0]) * k;
+        py = CAM.t[1] + (py - CAM.t[1]) * k;
+        pz = CAM.t[2] + (pz - CAM.t[2]) * k;
+        /* 离墙太近（小人背贴着墙）：镜头没法再往前了，就慢慢升到小人头顶上方往下看，
+           而不是穿进墙里，也不是钻进小人身体里 */
+        if (PULL.d < PULL.OVER) {
+          var b = clamp((PULL.OVER - PULL.d) / (PULL.OVER - PULL.MIN), 0, 1);
+          b = b * b * (3 - 2 * b);
+          var back = Math.max(.2, PULL.d * .5);
+          px += (CAM.t[0] + ux * back - px) * b;
+          pz += (CAM.t[2] + uz * back - pz) * b;
+          py += (CAM.t[1] + PULL.UP - py) * b;
+        }
+      }
     }
     /* 镜头不能低于地面 */
     var clear = window.WorldGesture ? WorldGesture.P.groundClear : .45;
@@ -975,12 +1016,20 @@ var IslandV3 = (function () {
     });
   }
   var DODGE_CAND = [0, .10, -.10, .21, -.21, .33, -.33, .46, -.46];
-  var dodgeWant = 0;     // 想要挪开多少（updateDodge 算），挪的过程要平滑
+  var dodgeWant = 0;
+  var lastSeeScan = 0;     // 想要挪开多少（updateDodge 算），挪的过程要平滑
   function updateDodge() {
     if (!scene || !BLOCKERS.length) return;
     // 只有「人眼高度」才需要躲挡脸物：镜头一旦抬起来（俯视/全景），
     // 挡脸物离镜头几十米、根本不在画面中间，躲它只会把方位硬拧掉半圈
     if (CAM.ph > .15) { dodgeWant = 0; clearFades(); return; }
+    /* fix/camera-chars：不再自动转镜头（用户要求不要自动旋转），只把当前方位上挡脸的路灯 / 稻草人淡掉 */
+    dodgeWant = 0;
+    clearFades();
+    var cp0 = Math.cos(CAM.ph);
+    var lst = blockersInView(CAM.t[0] + Math.sin(CAM.th) * cp0 * CAM.d, CAM.t[2] + Math.cos(CAM.th) * cp0 * CAM.d, CAM.t[0], CAM.t[2]);
+    for (var q = 0; q < lst.length; q++) if (lst[q].obj) fadeObj(lst[q].obj);
+    if (CAM.ph > -1) return;
     var cp = Math.cos(CAM.ph), sp = Math.sin(CAM.ph);
     var bestList = null, bestTh = CAM.th, bestCount = 1e9;
     for (var i = 0; i < DODGE_CAND.length; i++) {
@@ -1034,7 +1083,8 @@ var IslandV3 = (function () {
     FOG = new T.Fog(A.srgb(A.PAL.haze), 45, 260);
     scene.fog = FOG;
 
-    cam = new T.PerspectiveCamera(46, 1, .5, 4000);
+    cam = new T.PerspectiveCamera(46, 1, .1, 1200);
+    if (window.WorldSeeThrough) WorldSeeThrough.setGround(stageY);   // near .1：镜头贴近东西时不被近平面切掉；far 1200 够得着天空球（半径 600）
     if (DBG) console.log('T: sky'); buildSky();
     if (DBG) console.log('T: clouds'); buildClouds();
     if (DBG) console.log('T: pollen'); buildPollen();
@@ -1112,6 +1162,20 @@ var IslandV3 = (function () {
       if (now - lastDodge > 240) { lastDodge = now; updateDodge(); }
       // 挪动位置平滑过渡（一下跳过去会看成抖动）
       if (smoothDodge(dt)) updateCam();
+      // 镜头修穿模：被房子挡住后慢慢放回去 + 树 / 栅栏 / 灌木镂空
+      if (relaxPull(dt)) updateCam();
+      if (window.WorldSeeThrough) {
+        if (now - lastSeeScan > 1000) { lastSeeScan = now; WorldSeeThrough.scan(scene); }
+        var prot = [];
+        if (window.CharsV3) {
+          var pp = CharsV3.personPos && CharsV3.personPos(); if (pp) prot.push({ x: pp.x, y: stageY(pp.x, pp.z), z: pp.z, r: .8, h: 1.9 });
+          var cpos = CharsV3.catPos && CharsV3.catPos(); if (cpos) prot.push({ x: cpos.x, y: cpos.y, z: cpos.z, r: .7, h: 1.05 });
+        }
+        // 小人背贴着房子、镜头只能升到头顶时：房子在视线上的那一块（比如门口的雨篷）也镂空
+        var ex = null, H = PULL.hit;
+        if (H && PULL.d < PULL.OVER && H.box) ex = [{ x: H.x, z: H.z, r: 0, hw: H.hw + .9, hd: H.hd + .9, c: H.c, s: H.s, top: H.top + 3 }];
+        WorldSeeThrough.update(CAM.t, cam.position, dt, prot, ex);
+      }
       updatePollen(clock.getElapsedTime());
       composer.render();
       frameNo++;

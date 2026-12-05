@@ -555,6 +555,8 @@
             bs.position.set(b.x, 0, b.z); bs.rotation.y = i * 1.4; g.add(bs);
             DENSE.push({ x: b.x, z: b.z, r: b.s * 1.05, w: .6 });
             shadowAt(b.x, b.z, b.s * 1.1, .38);
+            // 镜头修穿模：大灌木挡在镜头和小人之间时镂空（不挪镜头）
+            if (window.WorldCollide && WorldCollide.addSee) WorldCollide.addSee(b.x, b.z, b.s * 1.05, b.s * 1.2, 'bush');
           });
 
     } },

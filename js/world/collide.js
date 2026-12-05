@@ -176,7 +176,87 @@ window.WorldCollide = (function () {
     return stats();
   }
 
+  /* ---------- 镜头修穿模（fix/camera-chars）----------
+     1) segment()：从小人（看的那个点）到镜头拉一条线段，问「最先撞到哪个大建筑」。
+        只认 BIG 里的标签（房子、风车）——被这些挡住时镜头拉近到遮挡物前面。
+     2) 小物件（树、栅栏、灌木）不挪镜头，改成「镂空半透明」：
+        seeList() 给出线段附近、可能挡住小人的那几个小物件的体积，交给 js/world/seethrough.js。
+        树只登记了树干（半径 0.3），挡人的是树冠，所以这里按「树冠半径」放大。 */
+  var BIG = { house: 1, windmill: 1 };
+  var SEE_R = { tree: 2.4, fence: 0, farmfence: .5, bush: 0 };   // 0 = 用自己的尺寸
+  var extraSee = [];   // 不参与镜头碰撞、只参与镂空的小物件（比如镇子四角的大灌木）
+  function addSee(x, z, r, top, tag) { extraSee.push({ x: x, z: z, r: r, top: top, tag: tag || 'bush' }); }
+
+  // 2D：线段 a→b 和圆的第一个交点（参数 t∈[0,1]），没有返回 2
+  function segCircle(ax, az, bx, bz, cx, cz, r) {
+    var dx = bx - ax, dz = bz - az, fx = ax - cx, fz = az - cz;
+    var A = dx * dx + dz * dz, B = 2 * (fx * dx + fz * dz), C = fx * fx + fz * fz - r * r;
+    if (C <= 0) return 0;
+    var D = B * B - 4 * A * C;
+    if (D < 0 || A < 1e-9) return 2;
+    var t = (-B - Math.sqrt(D)) / (2 * A);
+    return t >= 0 && t <= 1 ? t : 2;
+  }
+  // 2D：线段和旋转过的盒子（转到盒子自己的坐标里做 slab 测试）
+  function segBox(ax, az, bx, bz, it, pad) {
+    function loc(x, z) { var lx = x - it.x, lz = z - it.z; return [lx * it.c + lz * it.s, -lx * it.s + lz * it.c]; }
+    var p = loc(ax, az), q = loc(bx, bz);
+    var hw = it.hw + pad, hd = it.hd + pad, t0 = 0, t1 = 1;
+    var d = [q[0] - p[0], q[1] - p[1]], o = [p[0], p[1]], h = [hw, hd];
+    for (var k = 0; k < 2; k++) {
+      if (Math.abs(d[k]) < 1e-9) { if (o[k] < -h[k] || o[k] > h[k]) return 2; continue; }
+      var u = (-h[k] - o[k]) / d[k], v = (h[k] - o[k]) / d[k];
+      if (u > v) { var w = u; u = v; v = w; }
+      t0 = Math.max(t0, u); t1 = Math.min(t1, v);
+      if (t0 > t1) return 2;
+    }
+    return t0;
+  }
+  // 线段 (ax,ay,az)→(bx,by,bz) 最先撞到的大建筑：返回 { t, tag }，没撞到返回 null
+  function segment(ax, ay, az, bx, by, bz, pad) {
+    pad = pad || 0;
+    var best = null;
+    for (var i = 0; i < list.length; i++) {
+      var it = list[i];
+      if (!BIG[it.tag]) continue;
+      var t = it.box ? segBox(ax, az, bx, bz, it, pad) : segCircle(ax, az, bx, bz, it.x, it.z, it.r + pad);
+      if (t > 1) continue;
+      var y = ay + (by - ay) * t;            // 撞到的那一刻线段有多高
+      if (y > it.top) continue;              // 从屋顶上面过去了，不算挡
+      if (!best || t < best.t) best = { t: t, tag: it.tag, it: it };
+    }
+    return best;
+  }
+  // 线段附近（2D 距离 < 体积半径）的小物件，最多 max 个：{ x, z, r, top }（盒子给 hw/hd/rot）
+  function seeList(ax, az, bx, bz, max) {
+    var out = [];
+    var dx = bx - ax, dz = bz - az, L2v = dx * dx + dz * dz || 1;
+    function near2(x, z, r) {
+      var t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / L2v));
+      var px = ax + dx * t - x, pz = az + dz * t - z;
+      return px * px + pz * pz < r * r && t > .02;   // 紧贴着小人脚边的不算（t≈0）
+    }
+    function push(v) { if (out.length < (max || 8)) out.push(v); }
+    for (var i = 0; i < list.length && out.length < (max || 8); i++) {
+      var it = list[i];
+      if (SEE_R[it.tag] == null) continue;
+      if (it.box) {
+        var rr = Math.max(it.hw, it.hd) + .3;
+        if (near2(it.x, it.z, rr)) push({ x: it.x, z: it.z, r: 0, hw: it.hw + .15, hd: it.hd + .15, c: it.c, s: it.s, top: it.top + .1 });
+      } else {
+        var r = SEE_R[it.tag] || it.r;
+        if (near2(it.x, it.z, r + .2)) push({ x: it.x, z: it.z, r: r, top: it.top + (it.tag === 'tree' ? 1.5 : .1) });
+      }
+    }
+    for (var j = 0; j < extraSee.length && out.length < (max || 8); j++) {
+      var e = extraSee[j];
+      if (near2(e.x, e.z, e.r + .2)) push({ x: e.x, z: e.z, r: e.r, top: e.top });
+    }
+    return out;
+  }
+
   return {
+    segment: segment, seeList: seeList, addSee: addSee,
     addBox: addBox, addCyl: addCyl, resolve: resolve, near: near,
     clear: clear, stats: stats, items: items, fromLayout: fromLayout,
     lastHit: function () { return lastHit; }
