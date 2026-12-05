@@ -223,6 +223,9 @@ window.CharsV3 = (function () {
         if (o.parent) o.parent.remove(o);
         return;
       }
+      // 发丝飘带的描边（自定义 BufferGeometry）从半透明的脸后面透出来，正面看像一圈「胡子」——头这一组把它们去掉。
+      // 头、头发本体、眼镜的描边不受影响（它们是 Sphere / Extrude 几何体）。
+      if (opt.dropStrandOutline && isOutline(mat) && o.geometry.type === "BufferGeometry") { if (o.parent) o.parent.remove(o); return; }
       if (mat.transparent) { patchSoft(mat); return; }     // 脸：贴图 + 半透明，单独留着
       var kind = isOutline(mat) ? "outline" : (mat.map ? "map:" + mat.uuid : "vc");
       if (!groups[kind]) { groups[kind] = { kind: kind, mat: mat, items: [] }; order.push(kind); }
@@ -315,7 +318,7 @@ window.CharsV3 = (function () {
       { g: a1.fore, skip: [], noOutline: true },
       { g: av.legs[0], skip: [], noOutline: true },          // 裤管 + 小腿 + 鞋
       { g: av.legs[1], skip: [], noOutline: true },
-      { g: av.head, skip: [] }                              // 头 + 头发 + 眼镜（脸半透明，单独留着）
+      { g: av.head, skip: [], dropStrandOutline: true }   // 头 + 头发 + 眼镜（脸半透明，单独留着）
     ];
     units.forEach(function (u) { mergeUnit(u.g, u.skip, u); });
     var g = av.root;
