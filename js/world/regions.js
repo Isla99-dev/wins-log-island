@@ -18,7 +18,7 @@
       gates: [
         { id: 'town.gate.east', dir: 'e', to: 'farm', x: 44.0, z: 6.4, wall: false, dirv: [1, 0],
           name: { zh: '东口（往农田）', en: 'East Gate (to Farm)' } },
-        { id: 'town.gate.north', dir: 'n', to: 'orch', x: -13.0, z: -48.0, wall: true, dirv: [0, -1],
+        { id: 'town.gate.north', dir: 'n', to: 'orch', x: -13.0, z: -48.0, wall: false, dirv: [0, -1],
           name: { zh: '北岔路（往果园）', en: 'North Road (to Orchard)' } },
         { id: 'town.gate.south', dir: 's', to: 'shore', x: -32.0, z: 48.0, wall: true, dirv: [-0.12, 1],
           name: { zh: '南口（往码头）', en: 'South Gate (to Shore)' } }
@@ -35,8 +35,13 @@
       ] },
     { id: 'orch', name: { zh: '果园', en: 'Orchard' }, sign: { zh: '果园', en: 'Orchard' },
       cell: [0, -1], radius: 48, seed: 41,
-      content: null, state: 'locked', hash: 'orch', houses: 0,
-      links: [{ to: 'town', kind: 'road' }], gates: [] },
+      content: 'orch', state: 'open', hash: 'orch', houses: 0,
+      links: [{ to: 'town', kind: 'road' }, { to: 'area_a', kind: 'road' }], gates: [
+        { id: 'orch.gate.south', dir: 's', to: 'town', x: -13.0, z: -48.0, wall: false, dirv: [0, 1],
+          name: { zh: '南口（回小镇）', en: 'South Gate (to Town)' } },
+        { id: 'orch.gate.north', dir: 'n', to: 'area_a', x: 0.0, z: -144.0, wall: true, dirv: [0, -1],
+          name: { zh: '北口（还没开垦）', en: 'North Gate (unclaimed)' } }
+      ] },
     { id: 'shore', name: { zh: '岸边码头', en: 'Shore' }, sign: { zh: '岸边码头', en: 'Shore' },
       cell: [-1, 0], radius: 48, seed: 59,
       content: null, state: 'locked', hash: 'shore', houses: 0,

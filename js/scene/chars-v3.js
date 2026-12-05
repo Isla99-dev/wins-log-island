@@ -613,9 +613,9 @@ window.CharsV3 = (function () {
       var F = fs[j];
       if (Math.abs(x - F.x) < F.w / 2 + 1 && Math.abs(z - F.z) < F.d / 2 + 1) return false;
     }
-    // 活动范围：小镇区 + 农田区（田边那一圈）
+    // 活动范围：小镇区 + 农田区（田边那一圈）+ 果园区
     var inTownBox = (Math.abs(x) <= 45.5 && Math.abs(z) <= 45.5);
-    if (!inTownBox && !inFarmZone(x, z)) return false;
+    if (!inTownBox && !inFarmZone(x, z) && !inOrchZone(x, z)) return false;
     // 田上不能站
     if (window.FarmV3 && FarmV3.blocks && FarmV3.blocks(x, z)) return false;
     // 陆地上（海在西边，出了陆地边界不算）
@@ -745,17 +745,18 @@ window.CharsV3 = (function () {
   }
 
   /* ==================== 区域可见性 ====================
-     小镇区（town）和农田牧场区（farm）都能出现小人：
+     小镇区（town）、农田牧场区（farm）、果园（orch）都能出现小人：
      镜头进到哪个区，小人就在哪个区。跨区的时候人「跟过来」——
-     进农田区就站到田边，回小镇就回到进农场前站的地方（没有就回家门口）。 */
+     进农田区就站到田边，进果园就站到园子门口，回小镇就回到进来前站的地方
+     （没有就回家门口）。 */
   function activeRegion() {
     if (!window.WorldRegionsMgr) return null;
     var built = WorldRegionsMgr.builtIds();
-    if (built.indexOf("town") < 0 && built.indexOf("farm") < 0) return null;
+    if (built.indexOf("town") < 0 && built.indexOf("farm") < 0 && built.indexOf("orch") < 0) return null;
     return WorldRegionsMgr.current();
   }
   function inActive(r) {
-    return r === "town" || r === "farm" || r === null;
+    return r === "town" || r === "farm" || r === "orch" || r === null;
   }
   // 农田区里小人只在田边那一圈活动（别让他跑到区的另一头去）
   function inFarmZone(x, z) {
@@ -763,30 +764,44 @@ window.CharsV3 = (function () {
     if (!F) return false;
     return x >= F.x0 && x <= F.x1 && z >= F.z0 && z <= F.z1;
   }
+  // 果园区（格子 [0,-1]，区心 (0,-96)，半径 48）
+  function inOrchZone(x, z) {
+    return x >= -48 && x <= 48 && z >= -144 && z <= -48;
+  }
+  // 小人跨区时要站到哪儿：农田 = 田边，果园 = 园子门口。小镇是家，不挪。
+  function regionSpot(r) {
+    if (r === "farm") {
+      return (window.FarmV3 && FarmV3.personSpot) ? FarmV3.personSpot() : null;
+    }
+    if (r === "orch") {
+      return { x: -13.0, z: -52.5 };   // 北门口往园子里一点，正好在主道边上
+    }
+    return null;
+  }
   function applyVisibility(v, catV) {
     S.visible = v;
     if (S.person) S.person.g.visible = v;
     if (S.cat) S.cat.set.g.visible = !!catV;
   }
   // 跨区：小人跟着镜头走
+  // 进到农田 / 果园 → 站到那个区的落脚点（进之前在哪儿，记住）；
+  // 回到小镇 → 回到进之前站的地方（没有就回家门口）。
   function onRegionChange(from, to) {
     var P = S.person;
     if (!P) return;
     var t = performance.now();
-    if (to === "farm") {
+    var sp = regionSpot(to);
+    if (sp) {
       if (!S.saved) {
         S.saved = {
           x: P.x, z: P.z, mode: P.mode, path: (P.path || []).slice(), follow: P.follow,
           wait: P.wait, stayUntil: P.stayUntil, face: P.face
         };
       }
-      var sp = (window.FarmV3 && FarmV3.personSpot) ? FarmV3.personSpot() : null;
-      if (sp) {
-        P.x = sp.x; P.z = sp.z; P.path = []; P.mode = "stay"; P.wait = 0;
-        P.stayUntil = t + STAY_SECONDS * 1000;
-        P.face = 0; P.prevFace = undefined;
-      }
-    } else if (from === "farm") {
+      P.x = sp.x; P.z = sp.z; P.path = []; P.mode = "stay"; P.wait = 0;
+      P.stayUntil = t + STAY_SECONDS * 1000;
+      P.face = 0; P.prevFace = undefined;
+    } else if (from && regionSpot(from)) {
       var back = S.saved;
       S.saved = null;
       var h = back ? null : homeSpot();

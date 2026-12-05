@@ -59,6 +59,16 @@ window.WorldRegionsMgr = (function () {
     b.main.name = 'region-' + c.id + '-main';
     b.detail.name = 'region-' + c.id + '-detail';
     b.thin.name = 'region-' + c.id + '-thin';
+    // 细节层默认只给「当前所在区」看。
+    // 以前这里不管不顾地留着可见，等 setTier 切档时才会被关掉 ——
+    // 但 setTier 碰到「档位没变」就直接返回（b.tier 本来就是 'mid'），
+    // 结果是**后来才建好的区**（镜头还在小镇时建好的农田、果园），
+    // 它们的细节层在远处就一直开着：一堆看不见的小花小石头，
+    // 白白多几十个 draw call 和几万三角面（农田 17 call / 8 万面）。
+    // 现在建区的时候就把档位和可见性摆对，setTier 之后也能正常切。
+    var isCur = (c.id === currentId);
+    b.tier = isCur ? 'full' : 'mid';
+    b.detail.visible = isCur;
     ctx.scene.add(b.main); ctx.scene.add(b.detail); ctx.scene.add(b.thin);
     built[c.id] = b;
     queue.push(b);
