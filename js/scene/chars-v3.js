@@ -369,7 +369,7 @@ window.CharsV3 = (function () {
     g.userData.who = "me";        // M3：给点按检测用的标记（不改任何外观/动作）
     scene.add(g);
     return {
-      av: av, g: g,
+      av: av, g: g, shadow: pShadow, v: 0,
       x: 0, z: 0, face: 0,
       mode: "idle", path: [], wait: 1.5,
       cheerUntil: 0, cheerBack: null, expr: null,
@@ -425,7 +425,7 @@ window.CharsV3 = (function () {
     var set = { g: g, card: card, plane: plane, m: m, glowP: glowP, gm: gm, blob: blob, frames: frames, cur: null };
     return {
       set: set, x: 0, z: 0, mode: "sit", path: [], wait: 1, timer: 0, state: "sit",
-      face: 1, wScale: 1, px: 0, pz: 0, lastDx: 0, lastDz: 1, meshes: 4
+      face: 1, wScale: 1, px: 0, pz: 0, lastDx: 0, lastDz: 1, meshes: 4, v: 0
     };
   }
   function catFrame(cat, name) {
@@ -602,7 +602,9 @@ window.CharsV3 = (function () {
   function planNext(P) {
     var g = S.graph;
     if (!g || !g.stops.length) return;
-    var from = nearestNode(g.nodes, P.x, P.z);
+    // 第三项：先走回路上的那一步也不能穿栅栏 / 房子 —— 挑一个能直接走过去的路网点
+    var from = reachableNode(g.nodes, P.x, P.z);
+    if (!from) { P.mode = "idle"; P.wait = rnd(3, 6); return; }
     var to = null, tries = 0;
     while (tries++ < 6) {
       var c = pick(g.stops);
@@ -610,28 +612,72 @@ window.CharsV3 = (function () {
     }
     if (!to) to = pick(g.stops);
     var p = findPath(from, to);
+    if (p && p.length && Math.hypot(from.x - P.x, from.z - P.z) > .14) p.unshift(from);
     if (p && p.length) { P.path = p; P.mode = "walk"; P.follow = false; }
     else { P.mode = "idle"; P.wait = rnd(2, 5); }
   }
+  /* 第三项：走路的手感。所有数都在这里。
+       accel / decel：起步加速、到站前减速（米/秒²）—— 不再「一下子全速、一下子急停」
+       turnRate / maxTurn：转身跟上走向的快慢（每秒追上剩余角度的比例 / 每秒最多转几弧度）
+       bob：走路时身体上下起伏的高度（米，按全速算，慢的时候按比例小一点） */
+  var MOVE = { accel: 3.2, decel: 1.5, catAccel: 4.5, catDecel: 2.2, turnRate: 9, maxTurn: 7.5, bob: .035 };
+  // 沿路线还剩多远（只看前面几段就够判断要不要减速了）
+  function remainLen(P) {
+    var s = 0, x = P.x, z = P.z, n = Math.min(P.path.length, 6);
+    for (var i = 0; i < n; i++) { s += Math.hypot(P.path[i].x - x, P.path[i].z - z); x = P.path[i].x; z = P.path[i].z; }
+    return s;
+  }
   function moveAlong(P, dt, speed) {
     var tgt = P.path[0];
-    if (!tgt) { P.mode = "idle"; P.wait = rnd(2.5, 7); return false; }
+    if (!tgt) { P.mode = "idle"; P.wait = rnd(2.5, 7); P.v = 0; return false; }
     var dx = tgt.x - P.x, dz = tgt.z - P.z;
     var d = Math.hypot(dx, dz);
-    if (d < .14) { P.path.shift(); return true; }
-    var step = Math.min(d, speed * dt);
+    // 中间的路点 0.14 米内就算到（转弯不用踩准）；最后一个点要走近一点，慢慢停下来
+    if (d < (P.path.length > 1 ? .14 : .05)) { P.path.shift(); if (!P.path.length) P.v = 0; return true; }
+    // 速度慢慢起来；离终点近了按「刹得住」的速度慢慢收（留一点最低速，保证走得到）
+    var isCat = P === S.cat;
+    var acc = isCat ? MOVE.catAccel : MOVE.accel, dec = isCat ? MOVE.catDecel : MOVE.decel;
+    var vmax = Math.min(speed, Math.sqrt(2 * dec * Math.max(0, remainLen(P) - .03)) + .08);
+    P.v = Math.min(vmax, (P.v || 0) + acc * dt);
+    var step = Math.min(d, P.v * dt);
     P.x += dx / d * step; P.z += dz / d * step;
     P.lastDx = dx; P.lastDz = dz;
     // 兜底：万一蹭到房子 / 栅栏 / 树干 / 信箱，挤出来（表里有登记的）
+    var ox = P.x - dx / d * step, oz = P.z - dz / d * step;   // 这一小步之前的位置
     if (window.WorldCollide) {
       var r = WorldCollide.resolve(P.x, P.z, 1.0, .3);
       if (Math.abs(r.x - P.x) > .001 || Math.abs(r.z - P.z) > .001) { P.x = r.x; P.z = r.z; }
     }
+    // 第三项：卡住检测。路网点有时正好贴着栅栏 / 树干的碰撞圈，人被挤回来、永远走不到那个点，
+    // 就会原地踏步。连续 0.35 秒几乎没往前走 → 当作到了这个点，接着走下一段（不会穿过去）。
+    if (Math.hypot(P.x - ox, P.z - oz) < step * .3) {
+      P.stuckT = (P.stuckT || 0) + dt;
+      if (P.stuckT > .35) { P.stuckT = 0; P.path.shift(); if (!P.path.length) P.v = 0; }
+    } else P.stuckT = 0;
     return true;
   }
-  function faceTo(P) {
-    if (P.lastDx || P.lastDz) P.face = Math.atan2(P.lastDx, P.lastDz);
+  // 第三项：转身不再「啪」地一下 —— 朝向按一定的速度追上走的方向
+  function faceTo(P, dt) {
+    if (P.lastDx || P.lastDz) {
+      var want = Math.atan2(P.lastDx, P.lastDz);
+      var d = want - P.face;
+      while (d > Math.PI) d -= Math.PI * 2;
+      while (d < -Math.PI) d += Math.PI * 2;
+      if (!dt) P.face = want;
+      else {
+        var k = d * Math.min(1, MOVE.turnRate * dt), lim = MOVE.maxTurn * dt;
+        P.face += clamp(k, -lim, lim);
+      }
+    }
     P.g.rotation.y = P.face;
+  }
+  // 离 (x, z) 最近、而且中间没东西挡着能直接走过去的路网点（找不到就退回最近的）
+  function reachableNode(nodes, x, z) {
+    var list = nodes.slice().sort(function (a, b) {
+      return Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z);
+    });
+    for (var i = 0; i < Math.min(10, list.length); i++) if (clearLine(x, z, list[i].x, list[i].z)) return list[i];
+    return null;
   }
 
   /* ==================== 点哪儿走哪儿（M3.5） ==================== */
@@ -1017,14 +1063,20 @@ window.CharsV3 = (function () {
       if (P.wait <= 0) planNext(P);
     }
     // M5：屋里地板是平的（落地高度 0），室外的地面高度用地形函数
-    P.g.position.set(P.x, S.indoor ? 0 : groundY(P.x, P.z), P.z);
-    faceTo(P);
     var walking = P.mode === "walk" || P.mode === "work";
+    if (!walking) P.v = 0;
+    // 第三项：步子的快慢跟着真实速度走（起步、到站慢下来时脚不打滑），身体轻轻上下起伏
+    var vr = walking ? clamp(P.v / SPEED, 0, 1) : 0;
+    var dtw = walking ? dt * Math.max(.35, vr) : dt;
+    if (walking) P.walkPhase += dtw * 9; else P.walkPhase = 0;   // 和 chibi 的步子同一个节拍（它停下就归零）
+    var bob = walking ? Math.abs(Math.cos(P.walkPhase)) * MOVE.bob * (.4 + .6 * vr) : 0;
+    P.g.position.set(P.x, (S.indoor ? 0 : groundY(P.x, P.z)) + bob, P.z);
+    if (P.shadow) P.shadow.position.y = (.03 - bob) / 2.0;      // 影子留在地上（父节点放大了 2 倍）
+    faceTo(P, dt);
     var pstate = P.mode === "cheer" ? "wave" : (P.mode === "workpose" ? (P.workPose || "stand") : (walking ? "walk" : "stand"));
     if (P.poseUntil && now < P.poseUntil && P.mode !== "workpose") pstate = P.pose || pstate;
-    P.av.update({ state: pstate, expr: P.expr, now: now, dt: dt });
+    P.av.update({ state: pstate, expr: P.expr, now: now, dt: pstate === "walk" ? dtw : dt });
     // 头发已经并进头的网格（省 draw call）：摆动改成整个头轻轻晃一下
-    if (walking) P.walkPhase += dt * 9;
     var drive = walking ? (.05 + Math.cos(P.walkPhase * 2) * .025) : 0;
     var dFace = P.face - (P.prevFace === undefined ? P.face : P.prevFace);
     while (dFace > Math.PI) dFace -= Math.PI * 2;
@@ -1060,8 +1112,10 @@ window.CharsV3 = (function () {
             if (Math.hypot(cand.x - P.x, cand.z - P.z) < 9) near = cand;
           }
           if (near) {
-            var from = nearestNode(g2.nodes, C.x, C.z);
-            var cp = findPath(from, near);
+            // 第三项：猫走回路上的第一步也不能穿栅栏 / 房子 / 树
+            var from = reachableNode(g2.nodes, C.x, C.z);
+            var cp = from ? findPath(from, near) : null;
+            if (cp && from && Math.hypot(from.x - C.x, from.z - C.z) > .14) cp.unshift(from);
             if (cp && cp.length) { C.path = cp; C.mode = "walk"; }
             else { C.wait = rnd(2, 5); }
           } else C.wait = rnd(2, 5);
@@ -1100,12 +1154,13 @@ window.CharsV3 = (function () {
     C.wScale += (wantW - C.wScale) * Math.min(1, dt * 5);
     // 状态：走的时候三张走姿轮播，停下来就蹲着
     if (C.mode === "walk") {
-      C.timer += dt;
+      // 第三项：走姿换帧的快慢跟着速度（起步、停下时步子也慢下来，不像在滑）
+      C.timer += dt * Math.max(.35, clamp(C.v / CAT_SPEED, 0, 1));
       var fr = "walk" + (1 + (Math.floor(C.timer * 7) % 3));
       catFrame(C, fr);
       C.state = "walk";
     } else {
-      C.timer = 0;
+      C.timer = 0; C.v = 0;
       C.state = "sit";
       catFrame(C, "sit");
     }
@@ -1227,6 +1282,22 @@ window.CharsV3 = (function () {
     })();
   }
 
+  // 调试用：按固定帧率「快进」n 帧，每帧记下小人 / 猫的位置、速度、朝向、高度
+  // （浏览器在后台时动画只跑每秒一帧，量走路手感用这个，不看真实帧率）
+  function debugSim(frames, fps) {
+    var P = S.person, C = S.cat, out = [], dtm = 1000 / (fps || 60);
+    if (!P || !C) return out;
+    for (var i = 0; i < frames; i++) {
+      step(S.lastT + dtm);
+      out.push({ i: i, mode: P.mode, x: +P.x.toFixed(3), z: +P.z.toFixed(3), v: +(P.v || 0).toFixed(3),
+        face: +(P.face * 180 / Math.PI).toFixed(1), y: +P.g.position.y.toFixed(3),
+        next: P.path[0] ? [+P.path[0].x.toFixed(2), +P.path[0].z.toFixed(2), P.path.length] : null,
+        cat: C.mode, cx: +C.x.toFixed(3), cz: +C.z.toFixed(3), cv: +(C.v || 0).toFixed(3), cf: C.face, cw: +C.wScale.toFixed(2),
+        frame: C.set.cur ? (Object.keys(C.set.frames).filter(function (k) { return C.set.frames[k] === C.set.cur; })[0]) : "" });
+    }
+    S.lastT = performance.now();
+    return out;
+  }
   // 调试用：临时藏起小人 / 猫（量 draw call 时用）
   function debugHide(who) {
     if (S.person) S.person.g.visible = (who !== "person" && who !== "both");
@@ -1279,6 +1350,7 @@ window.CharsV3 = (function () {
     personRoot: personRoot,
     // M3.5：点地面走过去 / 点击计时 / 站着不动的秒数（想改时长改 STAY_SECONDS）
     walkTo: walkTo,
+    debugSim: debugSim,
     // M5：走到位再回调（进屋：先走到门口，站稳了再切场景）
     walkToDone: walkToDone,
     // M5：屋里 = 另一个场景，进屋 / 出屋 = 把小人搬来搬去
