@@ -290,6 +290,41 @@ window.CharsV3 = (function () {
     return 0;
   }
 
+  /* ==================== 脚下的软影子（小人、小猫共用） ====================
+     以前：小人用躯干去投阴影贴图（黑乎乎一块、形状乱跳），小猫是一块 #1b2133 的硬边椭圆。
+     现在：一张代码里画的径向渐变（中间淡淡的、边缘慢慢透明），贴在脚下的地面上。
+     颜色取淡紫灰，和岛上其它影子（半球光 + 补光调出来的淡紫）一个色系，不是死黑。
+     不是新美术素材：只是 64×64 的 canvas 渐变，运行时生成。 */
+  var SOFT_SHADOW = { color: "#4a4372", person: { r: .8, a: .5 }, cat: { r: .42, a: .42 } };
+  var softTex = null;
+  function softShadowTex() {
+    if (softTex) return softTex;
+    var c = document.createElement("canvas"); c.width = c.height = 64;
+    var x = c.getContext("2d"), gr = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gr.addColorStop(0, "rgba(255,255,255,1)");
+    gr.addColorStop(.45, "rgba(255,255,255,.75)");
+    gr.addColorStop(.8, "rgba(255,255,255,.22)");
+    gr.addColorStop(1, "rgba(255,255,255,0)");
+    x.fillStyle = gr; x.fillRect(0, 0, 64, 64);
+    softTex = new T.CanvasTexture(c);
+    return softTex;
+  }
+  // r：半径（米，按世界尺寸）；a：最中间的不透明度；sx / sz：前后左右拉伸
+  function softShadow(r, a, sx, sz) {
+    var m = new T.MeshBasicMaterial({
+      map: softShadowTex(), color: new T.Color(SOFT_SHADOW.color).convertSRGBToLinear(),
+      transparent: true, opacity: a, depthWrite: false,
+      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
+    });
+    var mesh = new T.Mesh(new T.PlaneGeometry(2, 2), m);
+    mesh.rotation.x = -Math.PI / 2; mesh.position.y = .03;
+    mesh.scale.set(r * (sx || 1), r * (sz || 1), 1);
+    mesh.renderOrder = 1; mesh.castShadow = false; mesh.receiveShadow = false;
+    mesh.raycast = function () { };          // 点地面时不把影子当成小人 / 小猫
+    mesh.userData.softShadow = true;
+    return mesh;
+  }
+
   /* ==================== 小人 ==================== */
   function buildPerson(scene) {
     var av = window.Chibi.create({ glasses: true });
@@ -327,9 +362,10 @@ window.CharsV3 = (function () {
     // 影子：真的让每个零件去投影，阴影 pass 就要再画二十几个网格。
     // 只让「身体那一块」（合并后的躯干网格）投影 —— 阴影 pass 多 1 次 draw call，
     // 比单独做一个影子代理（主 pass 1 次 + 阴影 pass 1 次）省一半。
-    av.body.children.forEach(function (o) {
-      if (o.isMesh && o.material && o.material.isMeshToonMaterial && o.material.vertexColors) o.castShadow = true;
-    });
+    // 第四项：躯干不再投阴影贴图（那块影子又黑又硬）。改成脚下一张软影子：
+    // 主 pass 多 1 次 draw call，阴影 pass 少 1 次，总数不变。
+    var pShadow = softShadow(SOFT_SHADOW.person.r / 2.0, SOFT_SHADOW.person.a, 1, .9);   // 父节点放大了 2 倍，这里除回去
+    g.add(pShadow);
     g.userData.who = "me";        // M3：给点按检测用的标记（不改任何外观/动作）
     scene.add(g);
     return {
@@ -383,9 +419,8 @@ window.CharsV3 = (function () {
     glowP.position.z = .012; glowP.visible = false; glowP.raycast = function () { };
     card.add(glowP);
     // 脚底下那团软影
-    var blob = new T.Mesh(new T.CircleGeometry(1, 20),
-      new T.MeshBasicMaterial({ color: new T.Color("#1b2133").convertSRGBToLinear(), transparent: true, opacity: .22, depthWrite: false }));
-    blob.rotation.x = -Math.PI / 2; blob.position.y = .02; blob.scale.set(.45, .13, 1);
+    // 第四项：原来是 #1b2133 的硬边扁椭圆（黑），换成和小人同一种软影子（猫侧着走，左右长一点）
+    var blob = softShadow(SOFT_SHADOW.cat.r, SOFT_SHADOW.cat.a, 1.25, .55);
     g.add(blob);
     var set = { g: g, card: card, plane: plane, m: m, glowP: glowP, gm: gm, blob: blob, frames: frames, cur: null };
     return {
