@@ -174,8 +174,11 @@
         .filter(function (e) { return e && e.offsetParent !== null && getComputedStyle(e).opacity !== "0"; })
         .map(function (e) { return e.getBoundingClientRect(); });
     }
+    // M5：在屋里的时候，岛上那些气泡标签全藏起来（屋里由室内自己的提示接管）
+    var indoor = !!(window.IndoorV3 && IndoorV3.active());
     for (var i = 0; i < labels.length; i++) {
       var l = labels[i];
+      if (indoor) { l.el.style.display = "none"; continue; }
       var p = anchorPoint(l.at);
       var s = p ? project(p) : null;
       if (!s) { l.el.style.display = "none"; continue; }

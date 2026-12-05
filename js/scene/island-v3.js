@@ -1073,6 +1073,12 @@ var IslandV3 = (function () {
       var now = performance.now();
       var dt = Math.min(.05, (now - lastT) / 1000);
       lastT = now;
+      // M5：屋里是另一个场景 —— 这一帧只画室内，室外那套逻辑一行都不跑
+      if (window.IndoorV3 && IndoorV3.active()) {
+        IndoorV3.render(dt);
+        frameNo++;
+        return;
+      }
       if (GESTURE_MODE === 'old') {
         updateInertiaOld(dt);
         legacyFeed(dt);

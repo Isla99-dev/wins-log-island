@@ -52,6 +52,8 @@ window.CharsV3 = (function () {
     visible: false, inited: false,
     region: null,          // 小人现在在哪个区（镜头在哪个区，人就在哪个区）
     saved: null,           // 进农田区之前小人在小镇站的地方（回小镇时回到这儿）
+    indoor: false,         // M5：现在在屋里（小人挂在室内场景里，不在室外场景里）
+    catHidden: true,       // 进屋前猫本来是不是显示的（出屋照原样恢复）
     lastT: 0
   };
 
@@ -691,6 +693,7 @@ window.CharsV3 = (function () {
   function walkTo(x, z) {
     var P = S.person;
     if (!P || !S.visible) return false;
+    if (S.indoor) return false;                                    // M5：在屋里不接室外的点按
     if (P.mode === "work" || P.mode === "workpose") return false;   // 干活的时候不接新的点击
     var t = nearestWalkable(x, z);
     if (!t) return false;
@@ -705,6 +708,15 @@ window.CharsV3 = (function () {
       P.follow = true;           // 到了就停住站着，别自己接着闲逛
     }
     P.expr = null;
+    return true;
+  }
+  /* 走到位再继续（M5）：走到门口 → 站稳了 → 才切场景进屋。
+     走不通（目标点站不了人 / 模式不对）就返回 false，调用方自己决定怎么办。 */
+  function walkToDone(x, z, cb) {
+    var P = S.person;
+    if (!P) return false;
+    P.onArrive = cb || null;
+    if (!walkTo(x, z)) { P.onArrive = null; return false; }
     return true;
   }
   /* ==================== 干活（挖地 / 播种 / 收割） ====================
@@ -819,6 +831,46 @@ window.CharsV3 = (function () {
     }
   }
 
+  /* ==================== 屋里（M5：室内是另一个场景） ====================
+     进屋 = 把小人从室外场景搬到室内场景（换 parent），出屋再搬回来。
+     搬来搬去而不是建两个小人：chibi 的骨骼 / 表情 / 动作状态都在同一棵树上，
+     进出屋不用重建，进出屋也保留刚才的表情。 */
+  function enterIndoor(scene, x, z, face) {
+    var P = S.person;
+    if (!P || !scene) return false;
+    if (P.g.parent) P.g.parent.remove(P.g);
+    scene.add(P.g);
+    // P.x / P.z 也要换：step() 每帧都会用它们摆位置，只改 P.g 会被下一帧覆盖掉
+    P.x = x; P.z = z;
+    P.g.position.set(x, 0, z);                 // 屋里地板是平的
+    if (face != null) { P.face = face; P.prevFace = face; }
+    P.g.rotation.y = P.face;
+    P.path = []; P.pendingPath = null; P.onArrive = null;
+    P.mode = "stay"; P.wait = 0;
+    P.stayUntil = performance.now() + STAY_SECONDS * 1000;
+    S.indoor = true;
+    S.saved = null;
+    // 猫留在室外（屋里只有人）
+    if (S.cat) { S.catHidden = S.cat.set.g.visible; S.cat.set.g.visible = false; }
+    return true;
+  }
+  function leaveIndoor(scene, x, z, face) {
+    var P = S.person;
+    if (!P || !scene) return false;
+    if (P.g.parent) P.g.parent.remove(P.g);
+    scene.add(P.g);
+    P.x = x; P.z = z;
+    P.g.position.set(x, groundY(x, z), z);    // 室外：脚下高度看地形
+    if (face != null) { P.face = face; P.prevFace = face; }
+    P.g.rotation.y = P.face;
+    P.path = []; P.pendingPath = null; P.onArrive = null;
+    P.mode = "stay"; P.wait = 0;
+    P.stayUntil = performance.now() + STAY_SECONDS * 1000;
+    S.indoor = false;
+    if (S.cat) S.cat.set.g.visible = (S.catHidden === undefined ? true : S.catHidden);
+    return true;
+  }
+
   /* ==================== 每帧 ==================== */
   function step(now) {
     if (!S.person || !S.cat) return;
@@ -829,13 +881,14 @@ window.CharsV3 = (function () {
     var dt = Math.min(.08, dtReal);
     S.lastT = now;
     // 镜头进了哪个区，小人就在哪个区（跨区的时候人跟过来）
-    var reg = activeRegion();
-    if (reg !== S.region) {
+    // M5：在屋里不跑区域这一套 —— 屋里是另一个场景，小人不在室外场景里
+    var reg = S.indoor ? S.region : activeRegion();
+    if (!S.indoor && reg !== S.region) {
       var from = S.region;
       S.region = reg;
       onRegionChange(from, reg);
     }
-    var vis = inActive(reg);
+    var vis = S.indoor ? true : inActive(reg);
     if (vis !== S.visible) {
       applyVisibility(vis, reg === "town" || reg === null);
       if (vis && reg !== "farm") {
@@ -857,7 +910,11 @@ window.CharsV3 = (function () {
     var P = S.person, C = S.cat;
 
     /* --- 小人 --- */
-    if (P.mode === "cheer") {
+    if (S.indoor) {
+      // M5：屋里不闲逛 —— 室外的路网在另一个场景里，在屋里走会走到不存在的地方去
+      P.mode = "stay"; P.wait = 0; P.path = []; P.pendingPath = null;
+      P.stayUntil = now + STAY_SECONDS * 1000;
+    } else if (P.mode === "cheer") {
       if (now > P.cheerUntil) {
         var bk = P.cheerBack; P.cheerBack = null;
         if (P.pendingPath && P.pendingPath.length) {
@@ -888,6 +945,9 @@ window.CharsV3 = (function () {
             P.mode = "stay";
             P.wait = 0;
             P.stayUntil = now + STAY_SECONDS * 1000;
+            // M5：走到位了（回调一次就够，别留着）
+            var ar = P.onArrive; P.onArrive = null;
+            if (ar) ar();
           } else { P.mode = "idle"; P.wait = rnd(2.5, 7.5); }
         }
       }
@@ -918,7 +978,8 @@ window.CharsV3 = (function () {
       P.wait -= dtReal;
       if (P.wait <= 0) planNext(P);
     }
-    P.g.position.set(P.x, groundY(P.x, P.z), P.z);
+    // M5：屋里地板是平的（落地高度 0），室外的地面高度用地形函数
+    P.g.position.set(P.x, S.indoor ? 0 : groundY(P.x, P.z), P.z);
     faceTo(P);
     var walking = P.mode === "walk" || P.mode === "work";
     var pstate = P.mode === "cheer" ? "wave" : (P.mode === "workpose" ? (P.workPose || "stand") : (walking ? "walk" : "stand"));
@@ -1180,6 +1241,11 @@ window.CharsV3 = (function () {
     personRoot: personRoot,
     // M3.5：点地面走过去 / 点击计时 / 站着不动的秒数（想改时长改 STAY_SECONDS）
     walkTo: walkTo,
+    // M5：走到位再回调（进屋：先走到门口，站稳了再切场景）
+    walkToDone: walkToDone,
+    // M5：屋里 = 另一个场景，进屋 / 出屋 = 把小人搬来搬去
+    enterIndoor: enterIndoor,
+    leaveIndoor: leaveIndoor,
     // M3.6 农场：走到位 → 做一个动作（挖地 / 播种 / 收割）→ 回调
     workAt: workAt,
     poseNow: poseNow,
