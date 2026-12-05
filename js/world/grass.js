@@ -5,11 +5,28 @@
       颜色搬到 instanceColor（每个实例一个颜色），造型保留 2 份（两种草叶轮流用）。
    —— 颜色为什么不变：一片草的顶点色 = 「这一片叶子的颜色」= 基准色 + 每片叶子的明暗差。
       把顶点色除以基准色（基准色取该变体顶点色的中位数，差 1~2% 肉眼看不出），
-      再把基准色放进 instanceColor，渲染出来还是原来那个颜色。 */
+      再把基准色放进 instanceColor，渲染出来还是原来那个颜色。
+   —— ⚠️ 坑（three.js r128）：合并后的实例网格必须用「自己的材质」。
+      r128 的 setProgram 不会因为 instanceColor 从 null 变成有值就换程序；
+      这个材质是全场景共用的（三叶草 art-spec.js:1172 也是同一份参数），
+      谁先渲染谁定程序 —— 三叶草先用它，程序里就没有 USE_INSTANCING_COLOR，
+      于是合并后的草颜色全丢，渲染成白色（被日光照成奶油白、背光处照成淡紫）。
+      克隆一份材质，它就会单独编译带 USE_INSTANCING_COLOR 的程序。 */
 window.WorldGrass = (function () {
   var T = window.THREE;
 
   var SHAPES = 2;          // 每片草保留几种造型
+
+  // 合并后的实例网格专用材质（见文件头注释：r128 不会因为 instanceColor 自动换程序）
+  var _instMats = {};
+  function instMat(src) {
+    if (!_instMats[src.id]) {
+      var m = src.material.clone();
+      m.needsUpdate = true;      // 让它单独编译带 USE_INSTANCING_COLOR 的程序
+      _instMats[src.id] = m;
+    }
+    return _instMats[src.id];
+  }
 
   // 取一组颜色里的中位数（线性空间；srgb 转换是单调的，所以中位数可以这样取）
   function median(arr) {
@@ -63,7 +80,7 @@ window.WorldGrass = (function () {
         }
         col.needsUpdate = true;
       }
-      var im = new T.InstancedMesh(geo, src.material, total);
+      var im = new T.InstancedMesh(geo, instMat(src), total);
       var ca = new Float32Array(total * 3);
       var m = new T.Matrix4(), k = 0;
       b.items.forEach(function (v) {

@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>D 轮交付截图：白色/紫色「蝴蝶」其实是草渲染坏了</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:#f3efe7; color:#2c2a26;
+         font:15px/1.7 "PingFang SC","Microsoft YaHei",system-ui,sans-serif; }
+  .wrap { max-width:1180px; margin:0 auto; padding:32px 20px 64px; }
+  h1 { font-size:22px; margin:0 0 6px; letter-spacing:.5px; }
+  .sub { color:#6f6a61; font-size:13px; margin-bottom:4px; }
+  .note { background:#fffaf0; border:1px solid #e7dcc4; border-radius:12px;
+          padding:12px 16px; margin:18px 0 26px; font-size:13px; color:#5a5449; }
+  .note code { background:#efe7d6; padding:1px 6px; border-radius:5px; font-size:12px; word-break:break-all; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(330px,1fr)); gap:18px; }
+  .card { margin:0; background:#fff; border:1px solid #e6ded0; border-radius:14px; overflow:hidden;
+          box-shadow:0 1px 3px rgba(0,0,0,.05); }
+  .card figcaption { display:flex; flex-direction:column; gap:2px; padding:10px 14px;
+                     border-bottom:1px solid #efe9dd; font-size:13px; }
+  .card figcaption span { color:#9a948a; font-size:11px; }
+  .card .ph { aspect-ratio:3/2; display:flex; align-items:center; justify-content:center;
+              color:#b3ac9f; font-size:13px; background:#faf7f1; }
+  .card img { width:100%; display:block; cursor:zoom-in; background:#faf7f1; }
+  .bar { display:flex; gap:10px; align-items:center; margin-top:26px; flex-wrap:wrap; }
+  button { font:inherit; font-size:13px; padding:8px 16px; border-radius:9px; cursor:pointer;
+           border:1px solid #d9cfb8; background:#fff; color:#3a362f; }
+  button:hover { background:#f6f0e2; }
+  #lb { position:fixed; inset:0; background:rgba(24,22,19,.92); display:none; z-index:9;
+        align-items:center; justify-content:center; flex-direction:column; gap:12px; padding:18px; }
+  #lb.on { display:flex; }
+  #lb img { max-width:100%; max-height:82vh; box-shadow:0 8px 40px rgba(0,0,0,.5); }
+  #lb .row { display:flex; gap:10px; }
+  #lb a, #lb button { color:#fff; border-color:#5d564c; background:rgba(255,255,255,.08);
+                      text-decoration:none; padding:8px 16px; border-radius:9px; font-size:13px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>D 轮交付截图：白色/紫色「蝴蝶」其实是草渲染坏了</h1>
+  <div class="sub">本地 <code>127.0.0.1:8081/index-v3.html</code>　日期 2026-12-05</div>
+
+  <div class="note">
+    你截图里草地上那片<b>白色 / 淡紫</b>的东西，我查完了：<b>代码里根本没有蝴蝶</b>，
+    那是<b>草丛被渲染成了白色</b> —— 暖阳照成奶油白、背光处照成淡紫，远看就像一片蝴蝶。<br>
+    根因：<code>js/world/grass.js</code> 合并草的实例网格时，颜色改由 instanceColor 传；
+    而 three.js r128 不会因为 instanceColor 有值就换材质程序，于是颜色全丢，草渲染成白色。<br>
+    修法：合并出来的实例网格改用自己的一份材质（clone），单独编译带 USE_INSTANCING_COLOR 的程序。
+  </div>
+
+  <div class="grid">
+      <figure class="card" data-img="img-01.js" data-key="01-改前-草是白色.jpg">
+        <figcaption><b>01 改前：草是白色</b><span>同一机位、同一台机器、同一脚本：草丛渲染成奶油白 / 淡紫，就是你说的「白色紫色蝴蝶」</span></figcaption>
+        <div class="ph">载入中…</div>
+      </figure>
+      <figure class="card" data-img="img-02.js" data-key="02-改后-草是绿色.jpg">
+        <figcaption><b>02 改后：同一批草变成绿色</b><span>只改 js/world/grass.js 一处；instanceColor 生效后，草恢复 art-spec 规定的绿</span></figcaption>
+        <div class="ph">载入中…</div>
+      </figure>
+      <figure class="card" data-img="img-03.js" data-key="03-前后对比.jpg">
+        <figcaption><b>03 并排对比</b><span>左＝改前（白 / 淡紫），右＝改后（绿 / 黄绿）；draw call 与面数一个没变</span></figcaption>
+        <div class="ph">载入中…</div>
+      </figure>
+
+  </div>
+
+  <div class="bar">
+    <button id="save">把原图全存下来</button>
+    <span style="color:#9a948a;font-size:12px">点图可放大；放大层里能单独下载</span>
+  </div>
+</div>
+
+<div id="lb">
+  <div class="row">
+    <button id="lbclose">关闭</button>
+    <a id="lbdl" download="image.jpg">下载原图</a>
+  </div>
+  <img id="lbimg" alt="放大图">
+</div>
+
+<script src="img-01.js"></script>
+<script src="img-02.js"></script>
+<script src="img-03.js"></script>
+<script>
+  document.querySelectorAll('.card').forEach(function (f) {
+    var src = f.dataset.img, key = f.dataset.key;
+    var s = document.createElement('script');
+    s.src = src; s.onload = function () {
+      var b64 = (window.__AIMG || {})[key];
+      if (!b64) { f.querySelector('.ph').textContent = '没有这张图'; return; }
+      var img = new Image();
+      img.src = 'data:image/jpeg;base64,' + b64;
+      img.dataset.key = key;
+      img.onload = function () { f.querySelector('.ph').remove(); f.appendChild(img); };
+      img.onerror = function () { f.querySelector('.ph').textContent = '图坏了'; };
+    };
+    document.body.appendChild(s);
+  });
+  var lb = document.getElementById('lb');
+  document.addEventListener('click', function (e) {
+    if (e.target.tagName === 'IMG' && e.target.closest('.card')) {
+      document.getElementById('lbimg').src = e.target.src;
+      document.getElementById('lbdl').href = e.target.src;
+      document.getElementById('lbdl').download = e.target.dataset.key || 'image.jpg';
+      lb.classList.add('on');
+    }
+  });
+  document.getElementById('lbclose').onclick = function () { lb.classList.remove('on'); };
+  lb.onclick = function (e) { if (e.target.id === 'lb') lb.classList.remove('on'); };
+  document.getElementById('save').onclick = function () {
+    Object.keys(window.__AIMG || {}).forEach(function (k) {
+      var a = document.createElement('a');
+      a.href = 'data:image/jpeg;base64,' + window.__AIMG[k];
+      a.download = k;
+      document.body.appendChild(a); a.click();
+    });
+  };
+</script>
+</body>
+</html>

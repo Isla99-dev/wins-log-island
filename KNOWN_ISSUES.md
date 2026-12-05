@@ -407,6 +407,39 @@ A.mergeByMaterial(shg, { allowTransparent: true }); g.add(shg);
 `js/scene/island-v3.js:459-463`、`js/world/content/town.js:658-673`、
 `js/scene/art-spec.js:1211`（contactShadow）、`js/scene/island-v2.js:1172-1174`（旧岛的正确写法）
 ---
+## 12. 草渲染成白色（看着像草地上飞着一片白色/紫色的蝴蝶）——2026-12-05 发现并已修
+
+**现象**
+新岛镇上的草丛渲染成**白色**：受光处奶油白、背光处淡紫，一丛一丛摊在草地上，远看就像一片白色紫色的蝴蝶。
+同一座岛里果园的草却是绿的 —— 同一套代码、同一份材质，只是**渲染顺序不同**。
+
+**原因**
+`js/world/grass.js` 把 6 个颜色变体合成 2 个实例网格：顶点色除以基准色（比例≈1,1,1），
+真实颜色改由 `instanceColor` 传（`js/world/grass.js:83`）。数据本身是对的（探针实测：顶点色 #ffffff + instanceColor 绿色）。
+问题在 **three.js r128**：它的 `setProgram` **不会因为 `instanceColor` 从 null 变成有值就换程序**
+（`lib/three.min.js` 里 `instancingColor` 只出现 4 次，全在 getParameters / shader define / cacheKey，
+没有 `materialProperties.instancingColor` 的切换判断，r128 只判断 `materialProperties.instancing`）。
+而草的材质是全场景共用的 —— `art-spec.js` 的 `mat()` 按参数缓存，`grassField`(`:1443`) 和
+`cloverPatch`(`:1174`) 用的是同一组参数 → 同一个材质实例。谁先渲染谁定程序：
+三叶草（普通 Mesh）先用它 → 程序里没有 `USE_INSTANCING_COLOR` → 合并后的草颜色全丢 → 白色。
+
+**修法**
+合并出来的实例网格改用**自己的材质**：`src.material.clone()` + `needsUpdate = true`（`js/world/grass.js:21-28`），
+它就会单独编译带 `USE_INSTANCING_COLOR` 的程序。改动只在 `js/world/grass.js`，不碰任何冻结文件。
+
+**验证**
+同机位前后两张图（同一脚本、同一台机器）：改前草丛是奶油白/淡紫，改后是绿/黄绿。
+draw call 与三角面数一个没变（只是多编一份程序）；`?world=old` 不受影响（旧岛页面根本不加载 `js/world/grass.js`）。
+
+**记坑**
+`mat()` 按参数缓存材质 ⇒ 不同用途很容易共用同一个材质实例 ⇒ 谁先渲染谁定程序。
+以后遇到「某类网格颜色整片丢了」，先扫一遍 `scene` 看 `vcol`（顶点色）和 `icol`（instanceColor）是否配对。
+
+**相关位置**
+`js/world/grass.js:1-28`（文件头注释 + `instMat()`）、`js/world/grass.js:83`（`new T.InstancedMesh`）、
+`js/scene/art-spec.js:1174`（三叶草共用同一份材质参数）、`js/scene/art-spec.js:1443`（草的材质）、
+`lib/three.min.js`（r128 的 instancingColor 处理）
+---
 ## 遗留提醒
 
 - **M3 的点击 / 商店逻辑不要依赖角色的朝向**（第 2 条）。
