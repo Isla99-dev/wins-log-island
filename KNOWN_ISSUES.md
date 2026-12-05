@@ -360,9 +360,58 @@ A 轮（2026-12-05）把旧岛的农田玩法搬到新岛：田开在农田牧�
 `js/scene/chars-v3.js`（`onRegionChange` / `workAt` / `inFarmZone`）。
 
 ---
+## 11. 岛上的「接触阴影」（东西底下那圈软影）一次都没画出来（2026-12-05 读代码发现，本轮没修）
+
+**现象**
+代码里到处调 `shadowAt(x, z, r, o)`，给花坛、路灯、木箱、草垛底下加一圈软影
+（`ArtSpec.contactShadow()`，`js/scene/art-spec.js:1211`），但画面里看不到这些软影 ——
+只有太阳的方向性投影（castShadow）在起作用。
+
+**原因（读代码的结论）**
+`js/scene/island-v3.js:459-463` 的 `shadowAt()` 把软影网格推进**模块级**的 `SHADOWS` 数组：
+
+```js
+var SHADOWS = [];
+function shadowAt(x, z, r, o, rot) {
+  var cs = A.contactShadow(r, o); cs.position.set(x, .012, z); if (rot) cs.rotation.y = rot;
+  SHADOWS.push(cs); return cs;      // ← 推进的是这个模块级数组
+}
+```
+
+但每个区域的「shadow」阶段（`js/world/content/town.js:658-673`）合成的是**区域自己的** `B.SHADOWS`：
+
+```js
+var SHADOWS = B.SHADOWS;                                  // 区域数组，一直是空的
+var shg = new T.Group(); SHADOWS.forEach(function (o) { shg.add(o); });
+A.mergeByMaterial(shg, { allowTransparent: true }); g.add(shg);
+```
+
+`shadowAt` 往模块级数组推，`shadow` 阶段读的是区域级数组 —— 两边对不上，
+模块级那个 `SHADOWS` 在新岛里**没有任何地方读它**（`grep -n SHADOWS js/scene/island-v3.js` 只有上面那 4 行）。
+旧岛 `js/scene/island-v2.js:1173` 是同一个写法，但它在 1173 行自己合成了一次；新岛漏了这一步。
+
+**排查建议**
+两种改法，选一种：
+1. 在 `island-v3.js` 里找地方把模块级 `SHADOWS` 合成一个网格加进场景（照抄 island-v2.js:1172-1174 那三行）；
+2. 或者把 `shadowAt` 改成推进 `rc.SHADOWS`（区域级），让各区域自己的 shadow 阶段合成。
+
+合成的时候要带 `allowTransparent: true`（`contactShadow` 是 `MeshBasicMaterial` + 透明贴图），
+不然 `mergeByMaterial` 会把它当不透明材质处理。
+
+**影响**
+只是少了一圈软影，画面不算难看（太阳投影还在），但「东西陷进地里」的感觉少了一层。
+农田里玩家自己摆的东西**是有**软影的（`farm-v3.js` 的 `placed-shadows` 组走的是另一条路），
+所以会出现「玩家摆的花盆有软影，小镇的花坛没有」这种不一致。
+
+**相关位置**
+`js/scene/island-v3.js:459-463`、`js/world/content/town.js:658-673`、
+`js/scene/art-spec.js:1211`（contactShadow）、`js/scene/island-v2.js:1172-1174`（旧岛的正确写法）
+---
 ## 遗留提醒
 
 - **M3 的点击 / 商店逻辑不要依赖角色的朝向**（第 2 条）。
 - **金币只有一个入口**：`Store.spendCoins` / `Store.earnCoins`。农场、树、房间、服装以后都不许自己改余额（第 7 条是当前唯一的例外，因为 tasks.js 是只读文件）。
 - **不要改 `js/scene/chibi.js`、`js/scene/characters.js`**，也不要用改角色构造 / 动画结构的方式去掩盖第 1~3 条。
 - 这几条是"已知且接受"，不是回归；后续每次交付都要重新核对第 1~3 条是否被改坏。
+
+---
