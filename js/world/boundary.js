@@ -127,10 +127,12 @@ window.WorldBoundary = (function () {
   }
   function cameraDist(t, th, d, ph) {
     if (!rects.length) return d;
-    var cp = Math.cos(ph);
+    var cp = Math.cos(ph), sp = Math.sin(ph);
+    /* fix/camera-chars：镜头越高，允许越过边界越远（每高 1 米多放 1.2 米）——
+       高空俯视时镜头底下是不是未开放区无所谓；这样拉远看整座岛不会被一下拽回来，而且是连续变化的 */
     function ok(d2) {
       var x = t[0] + Math.sin(th) * cp * d2, z = t[2] + Math.cos(th) * cp * d2;
-      return inBounds(x, z, MARGIN);
+      return inBounds(x, z, MARGIN + Math.max(0, sp * d2) * 1.2);
     }
     if (ok(d)) return d;
     var lo = 0, hi = d;
@@ -138,7 +140,7 @@ window.WorldBoundary = (function () {
       var mid = (lo + hi) / 2;
       if (ok(mid)) lo = mid; else hi = mid;
     }
-    return Math.max(MINCAM, lo);
+    return Math.min(d, Math.max(MINCAM, lo));
   }
 
 

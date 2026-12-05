@@ -67,6 +67,14 @@
     cam = { t: [H.cam.t[0], H.cam.t[1], H.cam.t[2]], d: H.cam.d, th: H.cam.th, ph: H.cam.ph };
     d0 = cam.d; ph0 = cam.ph;
     dEnd = d0 * D_END; phEnd = PH_END;
+    /* fix/camera-chars：镜头永远绕着小人转 —— 开场也对着小人：
+       从稍远稍高（默认距离 ×1.35、俯仰 +8°）推到默认机位（CAMCFG：14m、25°） */
+    var C = window.CAMCFG, P = window.CharsV3 && CharsV3.personPos && CharsV3.personPos();
+    if (C && P && !/[?&]gesture=old\b/.test(location.search)) {
+      cam.t = [P.x, C.focusY, P.z];
+      dEnd = C.distDefault; phEnd = C.pitchDefault * Math.PI / 180;
+      d0 = dEnd * 1.35; ph0 = phEnd + 8 * Math.PI / 180;
+    }
     t0 = now; phaseT0 = now; phase = 0; frames = 0; uPrev = 0;
     started = true;
     setCam(d0, ph0);                       // 开场就位（和 island 的 openShot 一致）

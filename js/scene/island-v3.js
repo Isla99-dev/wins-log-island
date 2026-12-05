@@ -812,7 +812,7 @@ var IslandV3 = (function () {
   var TGT = { th: CAM.th, x: CAM.t[0], z: CAM.t[2], d: CAM.d, y: CAM.t[1] };
   function syncTarget() {
     TGT.th = CAM.th; TGT.x = CAM.t[0]; TGT.z = CAM.t[2]; TGT.d = CAM.d; TGT.y = CAM.t[1];
-    if (window.WorldGesture) WorldGesture.setState(TGT);
+    if (window.WorldGesture) WorldGesture.setState({ th: CAM.th, ph: CAM.ph, d: CAM.d, x: CAM.t[0], z: CAM.t[2], y: CAM.t[1] });
   }
   /* —— 开场机位：站在主街上的人眼视角 ——
      相机高 1.6m，站在主街中间，正对北排第一栋（红顶房）：
@@ -834,6 +834,56 @@ var IslandV3 = (function () {
     updateCam();
     syncTarget();
   }
+  /* ---------- 镜头跟着小人（fix/camera-chars）----------
+     CAM.t = 小人身上 focusY 高的那一点，每帧平滑追过去。
+     别的代码（开场、农田飞镜头）用 IslandV3.look() 把镜头对到离小人很远的地方时，暂停跟随（CAM.free），
+     小人一走起来、或者双击小人，就回到跟随。 */
+  function focusPoint() {
+    if (!window.CharsV3 || !CharsV3.personPos) return null;
+    var p = CharsV3.personPos();
+    if (!p) return null;
+    return [p.x, stageY(p.x, p.z) + (window.CAMCFG ? CAMCFG.focusY : 1.1), p.z];
+  }
+  var lastPP = null;
+  function followPerson(dt) {
+    if (GESTURE_MODE === 'old' || !window.CAMCFG) return;
+    var f = focusPoint();
+    if (!f) return;
+    var moved = lastPP && Math.hypot(f[0] - lastPP[0], f[2] - lastPP[2]) > .02;
+    lastPP = f;
+    if (CAM.free) { if (moved) CAM.free = false; else return; }
+    var k = 1 - Math.exp(-CAMCFG.followRate * dt);
+    CAM.t[0] += (f[0] - CAM.t[0]) * k;
+    CAM.t[1] += (f[1] - CAM.t[1]) * k;
+    CAM.t[2] += (f[2] - CAM.t[2]) * k;
+  }
+  // 双击小人：回到默认视角（方向回到开场的方向、俯仰 25°、默认距离）
+  function resetView() {
+    var home = window.WorldHome && window.WorldHome.HOME;
+    var f = focusPoint();
+    if (f) CAM.t = f;
+    CAM.free = false;
+    var th = home && home.cam ? home.cam.th : 0;
+    // 转最近的那一边，别绕一大圈
+    var d = th - CAM.th; d -= Math.round(d / (Math.PI * 2)) * Math.PI * 2;
+    // 只改目标：真镜头带着阻尼平滑地转过去，不会一下跳
+    if (window.WorldGesture && WorldGesture.setTarget) WorldGesture.setTarget(CAM.th + d, CAMCFG.pitchDefault * Math.PI / 180, CAMCFG.distDefault);
+  }
+  function hitPerson(cx, cy) {
+    if (!cam || !window.CharsV3 || !CharsV3.personRoot) return false;
+    var root = CharsV3.personRoot();
+    if (!root) return false;
+    var r = renderer.domElement.getBoundingClientRect();
+    var ndc = new T.Vector2((cx - r.left) / r.width * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
+    var rc = new T.Raycaster();
+    rc.setFromCamera(ndc, cam);
+    if (rc.intersectObject(root, true).length) return true;
+    // 没点中模型也算：离她屏幕上的身体中心 48 像素以内
+    var p = CharsV3.personPos();
+    var v = new T.Vector3(p.x, stageY(p.x, p.z) + .8, p.z).project(cam);
+    var sx = r.left + (v.x + 1) / 2 * r.width, sy = r.top + (1 - v.y) / 2 * r.height;
+    return Math.hypot(sx - cx, sy - cy) < 48;
+  }
   function openShot() {
     var aspect = cam ? cam.aspect : 1.5;
     var halfH = Math.atan(Math.tan((cam ? cam.fov : 46) * Math.PI / 360) * aspect);
@@ -843,6 +893,19 @@ var IslandV3 = (function () {
        用户反馈的「点小人没反应」有一半就是这个。开场就对着家门口，
        小人站在门口，点得到、也点得中。 */
     var home = (window.WorldHome && window.WorldHome.HOME) || null;
+    /* fix/camera-chars：镜头永远绕着小人转 —— 开场就站在小人身后上方 25°（CAMCFG） */
+    if (GESTURE_MODE !== 'old' && window.CAMCFG) {
+      var f = focusPoint();
+      if (f || (home && home.door)) {
+        if (!f) f = [home.door.x, stageY(home.door.x, home.door.z) + CAMCFG.focusY, home.door.z];
+        CAM.t = f; CAM.free = false;
+        CAM.d = CAMCFG.distDefault; CAM.ph = CAMCFG.pitchDefault * Math.PI / 180;
+        CAM.th = home && home.cam ? home.cam.th : 0;
+        CAM.autoPitch = false; CAM.dodge = 0; dodgeWant = 0;
+        updateCam(); syncTarget();
+        return;
+      }
+    }
     if (home && home.cam) {
       CAM.t = [home.cam.t[0], home.cam.t[1], home.cam.t[2]];
       CAM.d = home.cam.d; CAM.th = home.cam.th; CAM.ph = home.cam.ph;
@@ -1132,7 +1195,7 @@ var IslandV3 = (function () {
       if (GESTURE_MODE === 'old') {
         updateInertiaOld(dt);
         legacyFeed(dt);
-      } else if (window.WorldGesture) WorldGesture.update(dt);
+      } else if (window.WorldGesture) { followPerson(dt); WorldGesture.update(dt); }
       // 区域：相机中心在哪个区，哪个区就是当前区（全细节）
       var curId = WorldRegionsMgr.update(CAM.t[0], CAM.t[2]);
       // 分帧加载：一帧只建一段
@@ -1326,11 +1389,10 @@ var IslandV3 = (function () {
       state: function () { return { th: CAM.th, x: CAM.t[0], z: CAM.t[2], d: CAM.d }; },
       /* 把真实镜头写到新位置 */
       apply: function (R, T) {
-        var dChanged = Math.abs(R.d - CAM.d) > 1e-6;
-        CAM.th = R.th; CAM.t[0] = R.x; CAM.t[2] = R.z; CAM.d = R.d;
-        if (T) { TGT.th = T.th; TGT.x = T.x; TGT.z = T.z; TGT.d = T.d; }
-        /* 缩放带俯仰（俯视调试镜头 ph≈90° 时不动，免得一下跳成另一个机位） */
-        if (dChanged && CAM.ph < 1.0) CAM.autoPitch = true;
+        // 镜头绕小人转：方向、俯仰、距离三样，没有平移（CAM.t 由 followPerson 管）
+        CAM.th = R.th; CAM.ph = R.ph; CAM.d = R.d;
+        CAM.autoPitch = false;
+        if (T) { TGT.th = T.th; TGT.d = T.d; }
         updateCam();
       },
       /* 未开放区的软边界：离边 14m 减速、到边停住、不弹回 */
@@ -1342,13 +1404,18 @@ var IslandV3 = (function () {
       },
       /* 缩放锚点：捏合中心（或屏幕中心）下面的世界位置，缩放前后不变 */
       anchor: zoomAnchor,
-      minD: function () { return ZOOM_NEAR; },
-      maxD: function () { return ZOOM_FAR; },
+      minD: function () { return CAMCFG.distMin; },
+      maxD: function () { return CAMCFG.distMax; },
       size: function () { return { w: VW, h: VH }; }
     });
     WorldGesture.setMode('new');
-    WorldGesture.setState({ th: CAM.th, x: CAM.t[0], y: CAM.t[1], z: CAM.t[2], d: CAM.d });
+    WorldGesture.setState({ th: CAM.th, ph: CAM.ph, d: CAM.d });
     WorldGesture.attach(el);
+    // 双击小人 → 回到默认视角
+    el.addEventListener('dblclick', function (e) {
+      if (window.IndoorV3 && IndoorV3.active && IndoorV3.active()) return;
+      if (hitPerson(e.clientX, e.clientY)) resetView();
+    });
   }
 
   /* 缩放锚点：以屏幕上的某一点（捏合中心/屏幕中心）为基准缩放 ——
@@ -1465,7 +1532,13 @@ var IslandV3 = (function () {
       return { pos: [cam.position.x, cam.position.y, cam.position.z], tgt: CAM.t.slice(), dist: CAM.d, theta: CAM.th, phi: CAM.ph };
     },
     look: function (t, d, th, ph) {
-      if (t) CAM.t = [t[0], t[1], t[2]];
+      if (t) {
+        CAM.t = [t[0], t[1], t[2]];
+        // 对到离小人很远的地方（农田飞镜头、调试机位）→ 暂停跟随；对着小人 → 照常跟
+        var fp = focusPoint();
+        CAM.free = !fp || Math.hypot(t[0] - fp[0], t[2] - fp[2]) > 2.5;
+        lastPP = fp;
+      }
       if (d) CAM.d = d;
       if (th != null) CAM.th = th;
       if (ph != null) { CAM.ph = ph; CAM.autoPitch = false; }
