@@ -51,13 +51,6 @@
     clearTimeout(toastT);
     toastT = setTimeout(function () { el.classList.remove("is-on"); }, 2400);
   }
-  // 农田相关的提示统一换成「这一版还没开放」（新岛没有 3D 田块）
-  function wrapFarmToast() {
-    if (!window.FarmUI || !FarmUI.toast) return;
-    var orig = FarmUI.toast;
-    FarmUI.toast = function () { orig(soonText()); };
-  }
-
   /* ================= 陪伴 / 农田：空实现 ================= */
   var deskApi = {
     on: false,
@@ -181,8 +174,11 @@
         .filter(function (e) { return e && e.offsetParent !== null && getComputedStyle(e).opacity !== "0"; })
         .map(function (e) { return e.getBoundingClientRect(); });
     }
+    // M5：在屋里的时候，岛上那些气泡标签全藏起来（屋里由室内自己的提示接管）
+    var indoor = !!(window.IndoorV3 && IndoorV3.active());
     for (var i = 0; i < labels.length; i++) {
       var l = labels[i];
+      if (indoor) { l.el.style.display = "none"; continue; }
       var p = anchorPoint(l.at);
       var s = p ? project(p) : null;
       if (!s) { l.el.style.display = "none"; continue; }
@@ -403,13 +399,13 @@
         onDone: function () { refresh(); }
       });
     }
-    wrapFarmToast();
     bindPanel();
     bindCtrl();
     bindKeys();
     bindViewport();
     A.start(cv);
     if (window.CharsV3 && CharsV3.start) CharsV3.start();   // M2：小人和猫（小镇区才有）
+    if (window.FarmV3 && FarmV3.start) FarmV3.start();       // M3.6：农田牧场区的农田
     if (window.ShopV3 && ShopV3.start) ShopV3.start();           // M3：商店 + 摆放
     if (window.ClickV3 && ClickV3.start) ClickV3.start();       // M3：点按检测 + 信息卡
     showPage("tasks");
@@ -436,8 +432,9 @@
     },
     desk: function () { return deskApi; },
     sprout: function () { },          // 种树是 M4 的事
-    farm: function () { return farmApi; },
-    farmScene: function () { return farmSceneApi; },
+    // M3.6：农田接到新岛 —— 面板 farm-ui.js 靠这两个接口开田 / 播种 / 收割
+    farm: function () { return window.FarmV3 ? FarmV3.api() : farmApi; },
+    farmScene: function () { return window.FarmV3 ? FarmV3.sceneApi() : farmSceneApi; },
     setLabels: function (l) { setLabels(l); },
     relayout: function () { stepLabels(); }
   };

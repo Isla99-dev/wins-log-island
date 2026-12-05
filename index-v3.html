@@ -14,6 +14,7 @@
 <link rel="stylesheet" href="css/home.css">
 <link rel="stylesheet" href="css/coin-fx-v3.css">
 <link rel="stylesheet" href="css/shop-v3.css">
+<link rel="stylesheet" href="css/indoor.css">
 </head>
 <body class="on-island">
 
@@ -572,14 +573,20 @@
     add('js/world/far.js');
     add('js/world/content/town.js');
     add('js/world/content/farm.js');
+    add('js/world/content/orchard.js');
     add('js/scene/island-v3.js');
+    add('js/world/home.js');
     add('js/scene/chars-v3.js');
+    add('js/ui/i18n-indoor.js');     // M5 屋里的新文案（中英各一份）
+    add('js/scene/indoor-v3.js');    // M5 室内小屋（门口触发 + 进屋 / 出屋转场）
+    add('js/scene/farm-v3.js');      // M3.6：农田牧场区的农田（开田 / 播种 / 收割）
     add('js/ui/i18n-shop-v3.js');
     add('js/world/places.js');
     add('js/scene/shop-v3.js');
     add('js/scene/click-v3.js');
     add('js/scene/bridge-v3.js');
     add('js/scene/coin-fx-v3.js');
+    add('js/scene/intro-v3.js');   // M2.5 开场定格：定住 → 推近 → 小人挥手
   }
   document.write(s.join(''));
 })();

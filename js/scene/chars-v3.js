@@ -50,6 +50,10 @@ window.CharsV3 = (function () {
     person: null, cat: null,
     graph: null,
     visible: false, inited: false,
+    region: null,          // 小人现在在哪个区（镜头在哪个区，人就在哪个区）
+    saved: null,           // 进农田区之前小人在小镇站的地方（回小镇时回到这儿）
+    indoor: false,         // M5：现在在屋里（小人挂在室内场景里，不在室外场景里）
+    catHidden: true,       // 进屋前猫本来是不是显示的（出屋照原样恢复）
     lastT: 0
   };
 
@@ -329,7 +333,7 @@ window.CharsV3 = (function () {
       av: av, g: g,
       x: 0, z: 0, face: 0,
       mode: "idle", path: [], wait: 1.5,
-      cheerUntil: 0, expr: null,
+      cheerUntil: 0, cheerBack: null, expr: null,
       hairV: 0, hairX: 0, turnSway: 0, prevFace: 0, walkPhase: 0, lastDx: 0, lastDz: 1,
       meshesBefore: before, meshesAfter: countMeshes(av.root)
     };
@@ -358,6 +362,9 @@ window.CharsV3 = (function () {
   var CAT_H = 0.9;            // 猫高：旧岛 0.52 / 小人 1.15，这里同比例 → 0.52 / 1.15 × 2.0 ≈ 0.9
   var CAT_ASP = 320 / 256;
   var CAT_FOOT_ROW = 250;     // characters.js 里画出来的脚踩在第 250 行（画布 256 高）
+  var CAT_FLIP = .30;         // 换朝向的门槛：左右分量的余弦，小于它就不换（一路走一路翻最难看）
+  var CAT_MIN_W = .5;         // 侧视图转到「正对镜头」时至少留一半宽（没有正面 / 背面贴图，只能收窄近似）
+  var CAT_JUMP = 1.0;         // 一帧位移超过 1 米算瞬移（调试挪猫），不拿它判朝向
   function buildCat(scene, frames) {
     var g = new T.Group();
     g.userData.who = "cat";        // M3：给点按检测用的标记（不改任何外观/动作）
@@ -380,7 +387,7 @@ window.CharsV3 = (function () {
     var set = { g: g, card: card, plane: plane, m: m, glowP: glowP, gm: gm, blob: blob, frames: frames, cur: null };
     return {
       set: set, x: 0, z: 0, mode: "sit", path: [], wait: 1, timer: 0, state: "sit",
-      face: 1, lastDx: 0, lastDz: 1, meshes: 4
+      face: 1, wScale: 1, px: 0, pz: 0, lastDx: 0, lastDz: 1, meshes: 4
     };
   }
   function catFrame(cat, name) {
@@ -397,7 +404,8 @@ window.CharsV3 = (function () {
       if (f.glow) { s.gm.map = tex(f.glow); s.gm.needsUpdate = true; s.gm.opacity = .55; }
     }
     // 走向和镜头左右相反时水平翻转（旧岛 faceTo 的做法）
-    s.plane.scale.set(CAT_H * CAT_ASP * cat.face, CAT_H, 1);
+    // wScale：身体横过来（朝镜头走）时把侧视图收窄，不然它看着像横着飘
+    s.plane.scale.set(CAT_H * CAT_ASP * cat.face * cat.wScale, CAT_H, 1);
     s.glowP.scale.copy(s.plane.scale);
     // 立牌底边比脚低那几行要补回来：脚才踩在地面上
     s.card.position.y = -CAT_H * (256 - CAT_FOOT_ROW) / 256;
@@ -515,8 +523,22 @@ window.CharsV3 = (function () {
     return out;
   }
   function key(n) { return n.x.toFixed(2) + "," + n.z.toFixed(2); }
-  // 出生点：开场镜头往前 8 米的路网点（保证开场就看得见人）
+  // 小人家门口（HOME 数据里定的出生点）
+  function homeSpot() {
+    try {
+      if (window.WorldHome && WorldHome.spawn) return WorldHome.spawn();
+    } catch (e) { }
+    return null;
+  }
+  // 出生点：M3.5 起是「小人的家」的门口（js/world/home.js 的 HOME 数据）；
+  // 拿不到 HOME 数据时才退回原来那个「开场镜头往前 8 米的路网点」
   function spawnSpot() {
+    try {
+      if (window.WorldHome && WorldHome.spawn) {
+        var sp = WorldHome.spawn();
+        if (sp) return { x: sp.x, z: sp.z };
+      }
+    } catch (e) { }
     var g = S.graph;
     if (!g || !g.nodes.length) return null;
     try {
@@ -536,6 +558,9 @@ window.CharsV3 = (function () {
   /* ==================== 行为 ==================== */
   var SPEED = 1.05;      // 小人走路的速度（米/秒）
   var CAT_SPEED = 1.25;
+  /* M3.5：点完地面走过去，走到那儿就站着不动。
+     多少秒内没人点才恢复原来的闲逛 —— 想改就改这个数（秒）。 */
+  var STAY_SECONDS = 90;
   function planNext(P) {
     var g = S.graph;
     if (!g || !g.stops.length) return;
@@ -547,7 +572,7 @@ window.CharsV3 = (function () {
     }
     if (!to) to = pick(g.stops);
     var p = findPath(from, to);
-    if (p && p.length) { P.path = p; P.mode = "walk"; }
+    if (p && p.length) { P.path = p; P.mode = "walk"; P.follow = false; }
     else { P.mode = "idle"; P.wait = rnd(2, 5); }
   }
   function moveAlong(P, dt, speed) {
@@ -571,18 +596,279 @@ window.CharsV3 = (function () {
     P.g.rotation.y = P.face;
   }
 
-  /* ==================== 区域可见性 ==================== */
-  function inTown() {
-    if (!window.WorldRegionsMgr) return false;
-    var built = WorldRegionsMgr.builtIds();
-    if (built.indexOf("town") < 0) return false;
-    var cur = WorldRegionsMgr.current();
-    return cur === "town" || cur === null;
+  /* ==================== 点哪儿走哪儿（M3.5） ==================== */
+  // 这个点能不能站人：不在房子里、不在农田里、不出小镇、不在碰撞体里
+  function walkable(x, z) {
+    // 房子：用和点按同一套判定盒（点按的盒子略大一圈，这里照用）
+    var hs = (window.WorldContent && WorldContent.town && WorldContent.town.data &&
+              WorldContent.town.data.HOUSES) || [];
+    for (var i = 0; i < hs.length; i++) {
+      var H = hs[i], cs = Math.cos(H.rot || 0), sn = Math.sin(H.rot || 0);
+      var lx = (x - H.x) * cs + (z - H.z) * sn;
+      var lz = -(x - H.x) * sn + (z - H.z) * cs;
+      if (Math.abs(lx) < 3.4 && Math.abs(lz) < 3.0) return false;   // 房子 + 屋前那一圈
+    }
+    // 农田：不许进
+    var fs = (window.WorldContent && WorldContent.town && WorldContent.town.data &&
+              WorldContent.town.data.FARMS) || [];
+    for (var j = 0; j < fs.length; j++) {
+      var F = fs[j];
+      if (Math.abs(x - F.x) < F.w / 2 + 1 && Math.abs(z - F.z) < F.d / 2 + 1) return false;
+    }
+    // 活动范围：小镇区 + 农田区（田边那一圈）+ 果园区
+    var inTownBox = (Math.abs(x) <= 45.5 && Math.abs(z) <= 45.5);
+    if (!inTownBox && !inFarmZone(x, z) && !inOrchZone(x, z)) return false;
+    // 田上不能站
+    if (window.FarmV3 && FarmV3.blocks && FarmV3.blocks(x, z)) return false;
+    // 陆地上（海在西边，出了陆地边界不算）
+    try {
+      var ctx = window.WorldRegionsMgr && WorldRegionsMgr.currentCtx ? WorldRegionsMgr.currentCtx() : null;
+      if (ctx && ctx.onIsland && !ctx.onIsland(x, z)) return false;
+    } catch (e) { }
+    // 栅栏 / 树 / 信箱这些登记过的碰撞体
+    if (window.WorldCollide) {
+      var r = WorldCollide.resolve(x, z, 1.0, .3);
+      if (Math.abs(r.x - x) > .05 || Math.abs(r.z - z) > .05) return false;
+    }
+    return true;
   }
-  function applyVisibility(v) {
+  // 点到不可走的位置 → 找离它最近的可走位置（同心圆往外找，步长 0.5m）
+  function nearestWalkable(x, z) {
+    if (walkable(x, z)) return { x: x, z: z };
+    for (var r = .5; r <= 14; r += .5) {
+      var n = Math.max(12, Math.round(r * 8));
+      for (var i = 0; i < n; i++) {
+        var a = i / n * Math.PI * 2;
+        var tx = x + Math.cos(a) * r, tz = z + Math.sin(a) * r;
+        if (walkable(tx, tz)) return { x: tx, z: tz };
+      }
+    }
+    return null;
+  }
+  // 目标点跟路网接不上（中间隔着栅栏 / 房子）→ 从目标点往外找，
+  // 找第一个「能直线连到路网」的可走点：最后一段路才走得通
+  function approach(t, g) {
+    var to = nearestNode(g.nodes, t.x, t.z);
+    if (to && clearLine(to.x, to.z, t.x, t.z)) return { p: t, node: to };
+    for (var r = .5; r <= 10; r += .5) {
+      var n = Math.max(12, Math.round(r * 8));
+      for (var i = 0; i < n; i++) {
+        var a = i / n * Math.PI * 2;
+        var tx = t.x + Math.cos(a) * r, tz = t.z + Math.sin(a) * r;
+        if (!walkable(tx, tz)) continue;
+        var nd = nearestNode(g.nodes, tx, tz);
+        if (nd && clearLine(nd.x, nd.z, tx, tz)) return { p: { x: tx, z: tz }, node: nd };
+      }
+    }
+    return null;
+  }
+  // 走过去：直线能走就直走，被挡了再绕（绕用现成的路网 + Dijkstra，没引寻路库）
+  // 从小人现在的位置走到目标点：一段路网 + 一段直线（和 M3.5 一样，走不通就少走一段）
+  function pathTo(t) {
+    var P = S.person;
+    var path = null;
+    if (clearLine(P.x, P.z, t.x, t.z)) {
+      path = [{ x: t.x, z: t.z }];
+    } else {
+      var g = S.graph;
+      if (!g || !g.nodes.length) return null;
+      var ap = approach(t, g);
+      if (!ap) return null;
+      var from = nearestNode(g.nodes, P.x, P.z);
+      var p = findPath(from, ap.node);
+      if (!p) return null;
+      // 先走到路上最近的那个点，再沿路走，最后一段接到目标点
+      path = [from].concat(p).concat([{ x: ap.p.x, z: ap.p.z }]);
+    }
+    if (!path || !path.length) return null;
+    // 每一段都得走得通（不许穿房子 / 栅栏）；有一段不通就走到那儿为止
+    var ok = [];
+    var cx = P.x, cz = P.z;
+    for (var i = 0; i < path.length; i++) {
+      if (!clearLine(cx, cz, path[i].x, path[i].z)) break;
+      ok.push(path[i]); cx = path[i].x; cz = path[i].z;
+    }
+    return ok.length ? ok : null;
+  }
+  function walkTo(x, z) {
+    var P = S.person;
+    if (!P || !S.visible) return false;
+    if (S.indoor) return false;                                    // M5：在屋里不接室外的点按
+    if (P.mode === "work" || P.mode === "workpose") return false;   // 干活的时候不接新的点击
+    var t = nearestWalkable(x, z);
+    if (!t) return false;
+    var path = pathTo(t);
+    if (!path) return false;
+    if (P.mode === "cheer") {
+      P.pendingPath = path;      // 正在庆祝 → 庆祝完再走
+      P.pendingTarget = t;
+    } else {
+      P.path = path;
+      P.mode = "walk";
+      P.follow = true;           // 到了就停住站着，别自己接着闲逛
+    }
+    P.expr = null;
+    return true;
+  }
+  /* 走到位再继续（M5）：走到门口 → 站稳了 → 才切场景进屋。
+     走不通（目标点站不了人 / 模式不对）就返回 false，调用方自己决定怎么办。 */
+  function walkToDone(x, z, cb) {
+    var P = S.person;
+    if (!P) return false;
+    P.onArrive = cb || null;
+    if (!walkTo(x, z)) { P.onArrive = null; return false; }
+    return true;
+  }
+  /* ==================== 干活（挖地 / 播种 / 收割） ====================
+     走到指定位置 → 做一个动作 → 回调。动作做完恢复成「站着不动」。 */
+  function workAt(x, z, kind, cb) {
+    var P = S.person;
+    if (!P || !S.visible) return false;
+    var t = nearestWalkable(x, z);
+    if (!t) return false;
+    var path = pathTo(t);
+    if (!path) return false;
+    P.path = path;
+    P.mode = "work";
+    P.workPose = kind === "dig" ? "dig" : kind === "sow" ? "sow" : kind === "cut" ? "cut" : "stand";
+    P.workMs = kind === "cut" ? 2200 : 2400;
+    P.workCb = cb || null;
+    P.workFace = { x: x, z: z };
+    P.expr = null;
+    return true;
+  }
+  // 临时摆个姿势（1.6 秒后自己回去）
+  function poseNow(p) {
+    var P = S.person;
+    if (!P) return;
+    P.pose = p || "stand";
+    P.poseUntil = performance.now() + 1600;
+  }
+  // 有人点了一下（不管点的是哪儿）→ 重新开始「站着不动」的计时
+  function noteClick() {
+    var now = performance.now();
+    S.lastClickAt = now;
+    var P = S.person;
+    if (!P) return true;
+    P.stayUntil = now + STAY_SECONDS * 1000;
+    // 正在闲逛的话，点一下就站住（规则：没人点满 STAY_SECONDS 才恢复闲逛）
+    if (P.mode === "idle") { P.mode = "stay"; P.wait = 0; P.path = []; }
+    return true;
+  }
+
+  /* ==================== 区域可见性 ====================
+     小镇区（town）、农田牧场区（farm）、果园（orch）都能出现小人：
+     镜头进到哪个区，小人就在哪个区。跨区的时候人「跟过来」——
+     进农田区就站到田边，进果园就站到园子门口，回小镇就回到进来前站的地方
+     （没有就回家门口）。 */
+  function activeRegion() {
+    if (!window.WorldRegionsMgr) return null;
+    var built = WorldRegionsMgr.builtIds();
+    if (built.indexOf("town") < 0 && built.indexOf("farm") < 0 && built.indexOf("orch") < 0) return null;
+    return WorldRegionsMgr.current();
+  }
+  function inActive(r) {
+    return r === "town" || r === "farm" || r === "orch" || r === null;
+  }
+  // 农田区里小人只在田边那一圈活动（别让他跑到区的另一头去）
+  function inFarmZone(x, z) {
+    var F = window.FarmV3 && FarmV3.zone ? FarmV3.zone() : null;
+    if (!F) return false;
+    return x >= F.x0 && x <= F.x1 && z >= F.z0 && z <= F.z1;
+  }
+  // 果园区（格子 [0,-1]，区心 (0,-96)，半径 48）
+  function inOrchZone(x, z) {
+    return x >= -48 && x <= 48 && z >= -144 && z <= -48;
+  }
+  // 小人跨区时要站到哪儿：农田 = 田边，果园 = 园子门口。小镇是家，不挪。
+  function regionSpot(r) {
+    if (r === "farm") {
+      return (window.FarmV3 && FarmV3.personSpot) ? FarmV3.personSpot() : null;
+    }
+    if (r === "orch") {
+      return { x: -13.0, z: -52.5 };   // 北门口往园子里一点，正好在主道边上
+    }
+    return null;
+  }
+  function applyVisibility(v, catV) {
     S.visible = v;
     if (S.person) S.person.g.visible = v;
-    if (S.cat) S.cat.set.g.visible = v;
+    if (S.cat) S.cat.set.g.visible = !!catV;
+  }
+  // 跨区：小人跟着镜头走
+  // 进到农田 / 果园 → 站到那个区的落脚点（进之前在哪儿，记住）；
+  // 回到小镇 → 回到进之前站的地方（没有就回家门口）。
+  function onRegionChange(from, to) {
+    var P = S.person;
+    if (!P) return;
+    var t = performance.now();
+    var sp = regionSpot(to);
+    if (sp) {
+      if (!S.saved) {
+        S.saved = {
+          x: P.x, z: P.z, mode: P.mode, path: (P.path || []).slice(), follow: P.follow,
+          wait: P.wait, stayUntil: P.stayUntil, face: P.face
+        };
+      }
+      P.x = sp.x; P.z = sp.z; P.path = []; P.mode = "stay"; P.wait = 0;
+      P.stayUntil = t + STAY_SECONDS * 1000;
+      P.face = 0; P.prevFace = undefined;
+    } else if (from && regionSpot(from)) {
+      var back = S.saved;
+      S.saved = null;
+      var h = back ? null : homeSpot();
+      if (back) {
+        P.x = back.x; P.z = back.z; P.path = back.path || [];
+        P.mode = back.mode === "walk" ? "stay" : (back.mode || "stay");
+        P.wait = back.wait || 0;
+        P.stayUntil = back.stayUntil || (t + STAY_SECONDS * 1000);
+        P.face = back.face || 0; P.prevFace = undefined;
+      } else if (h) {
+        P.x = h.x; P.z = h.z; P.path = []; P.mode = "stay"; P.wait = 0;
+        P.stayUntil = t + STAY_SECONDS * 1000;
+        P.face = 0; P.prevFace = undefined;
+      }
+    }
+  }
+
+  /* ==================== 屋里（M5：室内是另一个场景） ====================
+     进屋 = 把小人从室外场景搬到室内场景（换 parent），出屋再搬回来。
+     搬来搬去而不是建两个小人：chibi 的骨骼 / 表情 / 动作状态都在同一棵树上，
+     进出屋不用重建，进出屋也保留刚才的表情。 */
+  function enterIndoor(scene, x, z, face) {
+    var P = S.person;
+    if (!P || !scene) return false;
+    if (P.g.parent) P.g.parent.remove(P.g);
+    scene.add(P.g);
+    // P.x / P.z 也要换：step() 每帧都会用它们摆位置，只改 P.g 会被下一帧覆盖掉
+    P.x = x; P.z = z;
+    P.g.position.set(x, 0, z);                 // 屋里地板是平的
+    if (face != null) { P.face = face; P.prevFace = face; }
+    P.g.rotation.y = P.face;
+    P.path = []; P.pendingPath = null; P.onArrive = null;
+    P.mode = "stay"; P.wait = 0;
+    P.stayUntil = performance.now() + STAY_SECONDS * 1000;
+    S.indoor = true;
+    S.saved = null;
+    // 猫留在室外（屋里只有人）
+    if (S.cat) { S.catHidden = S.cat.set.g.visible; S.cat.set.g.visible = false; }
+    return true;
+  }
+  function leaveIndoor(scene, x, z, face) {
+    var P = S.person;
+    if (!P || !scene) return false;
+    if (P.g.parent) P.g.parent.remove(P.g);
+    scene.add(P.g);
+    P.x = x; P.z = z;
+    P.g.position.set(x, groundY(x, z), z);    // 室外：脚下高度看地形
+    if (face != null) { P.face = face; P.prevFace = face; }
+    P.g.rotation.y = P.face;
+    P.path = []; P.pendingPath = null; P.onArrive = null;
+    P.mode = "stay"; P.wait = 0;
+    P.stayUntil = performance.now() + STAY_SECONDS * 1000;
+    S.indoor = false;
+    if (S.cat) S.cat.set.g.visible = (S.catHidden === undefined ? true : S.catHidden);
+    return true;
   }
 
   /* ==================== 每帧 ==================== */
@@ -594,15 +880,29 @@ window.CharsV3 = (function () {
     var dtReal = Math.min(.5, Math.max(.001, (now - S.lastT) / 1000));
     var dt = Math.min(.08, dtReal);
     S.lastT = now;
-    var vis = inTown();
+    // 镜头进了哪个区，小人就在哪个区（跨区的时候人跟过来）
+    // M5：在屋里不跑区域这一套 —— 屋里是另一个场景，小人不在室外场景里
+    var reg = S.indoor ? S.region : activeRegion();
+    if (!S.indoor && reg !== S.region) {
+      var from = S.region;
+      S.region = reg;
+      onRegionChange(from, reg);
+    }
+    var vis = S.indoor ? true : inActive(reg);
     if (vis !== S.visible) {
-      applyVisibility(vis);
-      if (vis) {
+      applyVisibility(vis, reg === "town" || reg === null);
+      if (vis && reg !== "farm") {
         // 回到小镇区：位置和路线重新对一次（防止传送回来时站在半路上卡住）
+        // —— 除非人就站在自己家门口（M3.5：出生点），那就不动
         var g = S.graph;
-        if (g) {
+        var home = homeSpot();
+        var atHome = home && Math.abs(S.person.x - home.x) < .8 && Math.abs(S.person.z - home.z) < .8;
+        if (g && !atHome) {
           var nd = nearestNode(g.nodes, S.person.x, S.person.z);
           if (nd) { S.person.x = nd.x; S.person.z = nd.z; S.person.path = []; S.person.mode = "idle"; S.person.wait = rnd(.5, 2.5); }
+        } else if (atHome) {
+          S.person.path = []; S.person.mode = "stay"; S.person.wait = 0;
+          if (!S.person.stayUntil) S.person.stayUntil = now + STAY_SECONDS * 1000;
         }
       }
     }
@@ -610,23 +910,80 @@ window.CharsV3 = (function () {
     var P = S.person, C = S.cat;
 
     /* --- 小人 --- */
-    if (P.mode === "cheer") {
-      if (now > P.cheerUntil) { P.mode = "idle"; P.wait = rnd(.6, 2); }
+    if (S.indoor) {
+      // M5：屋里不闲逛 —— 室外的路网在另一个场景里，在屋里走会走到不存在的地方去
+      P.mode = "stay"; P.wait = 0; P.path = []; P.pendingPath = null;
+      P.stayUntil = now + STAY_SECONDS * 1000;
+    } else if (P.mode === "cheer") {
+      if (now > P.cheerUntil) {
+        var bk = P.cheerBack; P.cheerBack = null;
+        if (P.pendingPath && P.pendingPath.length) {
+          P.path = P.pendingPath; P.pendingPath = null;
+          P.mode = "walk"; P.follow = true;
+        } else if (bk && bk.mode === "stay") {
+          // 挥完手继续站着不动，并重新开始 90 秒计时（规则：没人点满 90 秒才闲逛）
+          P.mode = "stay"; P.wait = 0; P.path = [];
+          P.stayUntil = now + STAY_SECONDS * 1000;
+        } else if (bk && bk.mode === "walk" && bk.path && bk.path.length) {
+          // 被庆祝打断的走路接着走
+          P.path = bk.path; P.mode = "walk"; P.follow = bk.follow;
+        } else {
+          P.mode = "idle"; P.wait = rnd(.6, 2);
+        }
+      }
     } else if (P.mode === "walk") {
       var left = dtReal;
       while (left > .0001 && P.mode === "walk") {
         var st = Math.min(.05, left); left -= st;
         moveAlong(P, st, SPEED);
-        if (!P.path.length) { P.mode = "idle"; P.wait = rnd(2.5, 7.5); }
+        if (!P.path.length) {
+          if (P.follow) {
+            // M3.5：点完走到位 → 站着不动（不自己接着闲逛）
+            // 计时从「走到位」这一刻重新开始 —— 不能沿用点击那一刻的时间：
+            // 走太久（路上远 / 机器慢）的话，到站时计时早就过期了，
+            // 小人会「刚站定就立刻恢复闲逛」，等于没停住。
+            P.mode = "stay";
+            P.wait = 0;
+            P.stayUntil = now + STAY_SECONDS * 1000;
+            // M5：走到位了（回调一次就够，别留着）
+            var ar = P.onArrive; P.onArrive = null;
+            if (ar) ar();
+          } else { P.mode = "idle"; P.wait = rnd(2.5, 7.5); }
+        }
       }
+    } else if (P.mode === "work") {
+      // 干活：走到位 → 做动作（挖地 / 播种 / 收割）→ 回调
+      var wleft = dtReal;
+      while (wleft > .0001 && P.mode === "work") {
+        var wst = Math.min(.05, wleft); wleft -= wst;
+        moveAlong(P, wst, SPEED);
+        if (!P.path.length) {
+          P.mode = "workpose";
+          P.workUntil = now + (P.workMs || 2400);
+          if (P.workFace) { P.lastDx = P.workFace.x - P.x; P.lastDz = P.workFace.z - P.z; }
+          break;
+        }
+      }
+    } else if (P.mode === "workpose") {
+      if (now > P.workUntil) {
+        var wcb = P.workCb; P.workCb = null; P.workFace = null;
+        P.mode = "stay"; P.wait = 0;
+        P.stayUntil = now + STAY_SECONDS * 1000;
+        if (wcb) wcb();
+      }
+    } else if (P.mode === "stay") {
+      // M3.5：站着不动；过了 STAY_SECONDS 没人点才恢复原来的闲逛
+      if (P.stayUntil && now > P.stayUntil) { P.mode = "idle"; P.wait = rnd(.5, 2); }
     } else {
       P.wait -= dtReal;
       if (P.wait <= 0) planNext(P);
     }
-    P.g.position.set(P.x, groundY(P.x, P.z), P.z);
+    // M5：屋里地板是平的（落地高度 0），室外的地面高度用地形函数
+    P.g.position.set(P.x, S.indoor ? 0 : groundY(P.x, P.z), P.z);
     faceTo(P);
-    var walking = P.mode === "walk";
-    var pstate = P.mode === "cheer" ? "wave" : (walking ? "walk" : "stand");
+    var walking = P.mode === "walk" || P.mode === "work";
+    var pstate = P.mode === "cheer" ? "wave" : (P.mode === "workpose" ? (P.workPose || "stand") : (walking ? "walk" : "stand"));
+    if (P.poseUntil && now < P.poseUntil && P.mode !== "workpose") pstate = P.pose || pstate;
     P.av.update({ state: pstate, expr: P.expr, now: now, dt: dt });
     // 头发已经并进头的网格（省 draw call）：摆动改成整个头轻轻晃一下
     if (walking) P.walkPhase += dt * 9;
@@ -642,6 +999,10 @@ window.CharsV3 = (function () {
     if (P.av.head) { P.av.head.rotation.x = P.hairX; P.av.head.rotation.z = P.turnSway; }
 
     /* --- 猫 --- */
+    // 记下这帧走之前的落脚点：朝向要看「这一帧真的往哪儿走了」，
+    // 不能拿「下一个路点在哪儿」当方向 —— 那个向量好几米长，
+    // 左右分量会被算得虚高，猫走两步就翻一次
+    C.px = C.x; C.pz = C.z;
     if (C.mode === "walk") {
       var cleft = dtReal;
       while (cleft > .0001 && C.mode === "walk") {
@@ -672,12 +1033,33 @@ window.CharsV3 = (function () {
     C.set.g.position.set(C.x, groundY(C.x, C.z), C.z);
     // 猫是立牌：始终面向镜头
     if (S.cam) C.set.card.rotation.y = Math.atan2(S.cam.position.x - C.x, S.cam.position.z - C.z);
-    // 走路时按走向相对镜头左右翻转（旧岛 island3d.js 的 faceTo）
-    if (C.mode === "walk") {
+    /* 朝向按「在屏幕上往哪儿走」来定：
+       把这一帧真正走过的位移投影到镜头的左右 / 前后两个轴上 ——
+         hr = 左右分量（正 = 往屏幕右边走）
+         hd = 前后分量（正 = 朝镜头走过来）
+       贴图只有侧面图（characters.js 那 6 张全是侧视），左右只能靠水平翻转表示：
+         · 左右分量够大 → 朝这一边（带迟滞：换方向要更肯定，走两步翻一下最难看）
+         · 前后为主（朝镜头走 / 背镜头走）→ 左右分量几乎是 0，这时保持上一次的朝向，
+           同时把侧视图收窄（见下面 wScale），别让它横着飘过去。 */
+    var hr = 0, hd = 0, moved = 0;
+    var mdx = C.x - C.px, mdz = C.z - C.pz;
+    var mlen = Math.hypot(mdx, mdz);
+    if (mlen > 1e-4 && mlen < CAT_JUMP) {
+      moved = 1;
+      var vx = mdx / mlen, vz = mdz / mlen;
       var th = camTheta();
-      var side = C.lastDx * Math.cos(th) - C.lastDz * Math.sin(th);
-      if (Math.abs(side) > .12) C.face = side < 0 ? -1 : 1;
+      hr = vx * Math.cos(th) - vz * Math.sin(th);      // 屏幕左右
+      hd = vx * Math.sin(th) + vz * Math.cos(th);      // 屏幕前后（正 = 朝镜头）
+      C.hd = hd; C.hr = hr;
     }
+    if (moved) {
+      if (C.face > 0 && hr < -CAT_FLIP) C.face = -1;
+      else if (C.face < 0 && hr > CAT_FLIP) C.face = 1;
+    }
+    // 侧视图转到「正对镜头」的方向时该收窄：左右分量越小越收。
+    // 没有正面 / 背面贴图，这只是近似 —— 头还是侧着的，只能做到这儿。
+    var wantW = moved ? Math.max(CAT_MIN_W, Math.abs(hr)) : 1;
+    C.wScale += (wantW - C.wScale) * Math.min(1, dt * 5);
     // 状态：走的时候三张走姿轮播，停下来就蹲着
     if (C.mode === "walk") {
       C.timer += dt;
@@ -717,6 +1099,13 @@ window.CharsV3 = (function () {
   function celebrate() {
     var P = S.person;
     if (!P || !S.visible) return false;
+    // 正在干活（挖地 / 播种 / 收割）时不打断：动作的回调不能丢
+    if (P.mode === "work" || P.mode === "workpose") return false;
+    /* 记住庆祝前在干什么，庆祝完回到原来的状态 ——
+       M3.5 的规则是「90 秒没人点才恢复闲逛」。
+       原来挥完手直接 mode = "idle" → 小人自己跑掉了，把这条规则破了
+       （M2.5 的开场挥手也走这条路，所以一起修）。 */
+    P.cheerBack = { mode: P.mode, path: P.path, follow: P.follow, wait: P.wait };
     P.mode = "cheer";
     P.cheerUntil = performance.now() + 1900;
     P.path = [];
@@ -727,8 +1116,13 @@ window.CharsV3 = (function () {
     var P = S.person, C = S.cat;
     return {
       me: P ? (P.mode === "walk" ? "walk" : (P.mode === "cheer" ? "happy" : "stand")) : "none",
+      rawMode: P ? P.mode : "none",        // M3.5：区分「闲逛 idle」和「点完站着 stay」
       meFace: P ? P.face : 0,
       cat: C ? C.mode : "none",
+      catFace: C ? C.face : 0,                     // 猫朝左(-1)还是朝右(+1)
+      catW: C ? Math.round(C.wScale * 100) / 100 : 1,   // 侧面图横向收窄（朝镜头走时变小）
+      catDepth: C ? Math.round((C.hd || 0) * 100) / 100 : 0,   // 前后分量（正 = 朝镜头走）
+      catHR: C ? Math.round((C.hr || 0) * 100) / 100 : 0,      // 左右分量（正 = 往屏幕右边走）
       visible: S.visible,
       x: P ? P.x : 0, z: P ? P.z : 0
     };
@@ -760,12 +1154,14 @@ window.CharsV3 = (function () {
         S.cam = bench.cam;
         S.graph = buildGraph();
         S.person = buildPerson(S.scene);
-        // 出生点：开场镜头往前 8 米的路上那个点 ——
-        // 开场机位是「站在主街上往房子看」，站在那儿一眼就能看见人
+        // 出生点：小人家门口（HOME.door）—— 开场机位就对着家门口，一眼看得见他
         if (S.graph && S.graph.nodes.length) {
           var mid = spawnSpot();
           if (mid) { S.person.x = mid.x; S.person.z = mid.z; }
         }
+        // 刚出生先站着不动，等有人点（90 秒没人点才恢复原来的闲逛）
+        S.person.mode = "stay"; S.person.wait = 0; S.person.path = [];
+        S.person.stayUntil = performance.now() + STAY_SECONDS * 1000;
         // 猫：characters.js 画出 6 张图，加载完再建
         window.Characters.load(function (frames) {
           S.cat = buildCat(S.scene, frames && frames.cat ? frames.cat : {});
@@ -779,6 +1175,7 @@ window.CharsV3 = (function () {
             });
             n = n || g.nodes[(g.nodes.length / 2) | 0];
             S.cat.x = n.x; S.cat.z = n.z;
+            S.cat.px = n.x; S.cat.pz = n.z;   // 落脚点先对齐，别把出生那一帧当成一次瞬移
           }
           S.lastT = performance.now();
           (function loop() {
@@ -796,6 +1193,16 @@ window.CharsV3 = (function () {
   function debugHide(who) {
     if (S.person) S.person.g.visible = (who !== "person" && who !== "both");
     if (S.cat) S.cat.set.g.visible = (who !== "cat" && who !== "both");
+    return true;
+  }
+  // 调试用：把庆祝动作拉长（截图用）—— 沙箱里一帧就要好几秒，
+  // 1.9 秒的挥手在截图拍到之前就结束了
+  function debugCheer(ms) {
+    var P = S.person;
+    if (!P) return false;
+    P.mode = "cheer";
+    P.cheerUntil = performance.now() + (ms || 1900);
+    P.path = [];
     return true;
   }
   // 调试用：把小人 / 猫放到指定位置（拍照、排查用）
@@ -832,10 +1239,24 @@ window.CharsV3 = (function () {
   window.CharsV3 = {
     start: start,
     personRoot: personRoot,
+    // M3.5：点地面走过去 / 点击计时 / 站着不动的秒数（想改时长改 STAY_SECONDS）
+    walkTo: walkTo,
+    // M5：走到位再回调（进屋：先走到门口，站稳了再切场景）
+    walkToDone: walkToDone,
+    // M5：屋里 = 另一个场景，进屋 / 出屋 = 把小人搬来搬去
+    enterIndoor: enterIndoor,
+    leaveIndoor: leaveIndoor,
+    // M3.6 农场：走到位 → 做一个动作（挖地 / 播种 / 收割）→ 回调
+    workAt: workAt,
+    poseNow: poseNow,
+    region: activeRegion,
+    noteClick: noteClick,
+    STAY_SECONDS: STAY_SECONDS,
     catRoot: catRoot,
     personPos: personPos,
     catPos: catPos,
     debugHide: debugHide,
+    debugCheer: debugCheer,
     debugPlace: debugPlace,
     debugCat: debugCat,
     celebrate: celebrate,
