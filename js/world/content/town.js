@@ -481,6 +481,8 @@
           /* ================= 果树（7 棵，成两丛） ================= */
           FRUIT.forEach(function (T2, i) {
             var t = A.broadTree({ h: 4.3 + (i % 3) * .35, seed: 17 + i * 13, fruit: i % 3 === 0 ? 'orange' : 'red' });
+            // 这棵树的材质登记成「可镂空」：挡住镜头时变半透明，不是被打洞
+            if (window.WorldSeeThrough && WorldSeeThrough.ghostGroup) WorldSeeThrough.ghostGroup(t);
             t.position.set(T2.x, 0, T2.z); t.rotation.y = i * 1.1; A.mergeByMaterial(t); g.add(t);
             STATS.fruitTrees++;
             DENSE.push({ x: T2.x, z: T2.z, r: 2.6, w: .55 });
@@ -505,6 +507,7 @@
           /* ================= 松树 ================= */
           PINES.forEach(function (P, i) {
             var t = A.pineTree({ h: 5.4 + i * .4, seed: 19 + i * 7 });
+            if (window.WorldSeeThrough && WorldSeeThrough.ghostGroup) WorldSeeThrough.ghostGroup(t);   // 松树也登记成可镂空
             t.position.set(P.x, 0, P.z); A.mergeByMaterial(t); g.add(t);
             STATS.pines++;
             DENSE.push({ x: P.x, z: P.z, r: 2.3, w: .5 });
@@ -617,6 +620,8 @@
               return { x: 0, z: 18 };
             }
           });
+          // 灌木登记成「可镂空」：挡住镜头时变半透明，不是被打洞
+          if (window.WorldSeeThrough && WorldSeeThrough.ghostGroup) WorldSeeThrough.ghostGroup(bf);
           // 灌木不投影：脚下本来就有一块接触阴影，远处更看不出来 —— 省下一大笔阴影面数
           bf.traverse(function (o) { if (o.isMesh) o.castShadow = false; });
           g.add(bf);

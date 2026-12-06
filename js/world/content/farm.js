@@ -101,6 +101,7 @@
             var tree = t.k === 'p'
               ? A.pineTree({ h: t.h, seed: 3100 + i * 7 })
               : A.broadTree({ h: t.h, seed: 3200 + i * 11 });
+            if (window.WorldSeeThrough && WorldSeeThrough.ghostGroup) WorldSeeThrough.ghostGroup(tree);   // 可镂空：挡镜头时变半透明
             tree.position.set(t.x, 0, t.z);
             tree.rotation.y = i * 1.3;
             A.mergeByMaterial(tree);

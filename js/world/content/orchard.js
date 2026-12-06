@@ -232,6 +232,7 @@
           var gg = new T.Group();
           TR.forEach(function (t, i) {
             var tree = fruitTree(A, T, { h: t.h, seed: 4100 + i * 7, fruit: t.fruit });
+            if (window.WorldSeeThrough && WorldSeeThrough.ghostGroup) WorldSeeThrough.ghostGroup(tree);   // 可镂空：挡镜头时变半透明
             tree.position.set(t.x, 0, t.z);
             tree.rotation.y = (i * 2.399) % 6.28;      // 黄金角，转得均匀点
             gg.add(tree);

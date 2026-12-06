@@ -1,9 +1,16 @@
 /*
  * 镜头修穿模 · 小物件镂空（fix/camera-chars）
  *
- * 树、栅栏、灌木挡在镜头和小人之间时，不挪镜头，而是把挡住的那一块「点阵镂空」成半透明。
+ * 树、栅栏、灌木挡在镜头和小人之间时，不挪镜头，而是把挡住的那一块弄成半透明。
  * 做法：给场景材质打一个小补丁（onBeforeCompile），不新增材质、不加 draw call。
- * 一个像素只有同时满足下面几条才会被挖掉：
+ *
+ * ⚠️ 两种做法（5.22 改）：
+ *   A. 「可镂空材质」（树冠 / 树干 / 灌木，登记过 WorldSeeThrough.ghostGroup）：
+ *      **不打洞**，改成真的 alpha 混合 —— 树变成一层玻璃，人在树后面看得见，
+ *      没有点阵、没有白洞（这是用户手机实测最在意的那件事）。
+ *   B. 其他材质：还是老办法 —— 点阵 discard（在光照算之前就丢掉，省算力）。
+ *      这种只留给很细的东西（栅栏横杆之类），洞小、不刺眼。
+ * 一个像素只有同时满足下面几条才会被处理：
  *   1) 在「小人 → 镜头」这根管子里（离连线不到 R 米）；
  *   2) 在某一个挡路小物件的体积里（体积由 WorldCollide.seeList() 每帧给出：树按树冠、栅栏按盒子、灌木按圆）；
  *   3) 比那个物件脚下的地面高 0.35 米以上 —— 地面、草不会被挖；
@@ -65,10 +72,55 @@ var WorldSeeThrough = (function () {
     '  return best * smoothstep(r, r * 0.6, dist);',
     '}'
   ].join('\n');
-  var FS_BODY = 'if (uStN > 0) { float stA_ = stAmount(); if (stA_ > 0.0 && stBayer4(gl_FragCoord.xy) < stA_ * 0.86) discard; }';
+  // B 路：不是「可镂空材质」的老办法 —— 点阵 discard。
+  //    插在光照计算之前，被丢掉的像素不用再算光照（省算力）。
+  var FS_BODY = '#ifndef ST_GHOST\nif (uStN > 0) { float stA_ = stAmount(); if (stA_ > 0.0 && stBayer4(gl_FragCoord.xy) < stA_ * 0.86) discard; }\n#endif';
+  // A 路：「可镂空材质」—— 不打洞，改成真·半透明（alpha 混合）。
+  //    必须放在 gl_FragColor 算出来之后，所以插在片元着色器最后（main 的 } 之前）。
+  var FS_TAIL = '#ifdef ST_GHOST\nif (uStN > 0) { float stA_ = stAmount(); if (stA_ > 0.0) gl_FragColor.a *= (1.0 - stA_ * 0.78); }\n#endif';
 
   var OK_TYPES = { MeshStandardMaterial: 1, MeshToonMaterial: 1, MeshLambertMaterial: 1, MeshPhongMaterial: 1, MeshPhysicalMaterial: 1 };
   var patched = 0;
+
+  /* 「可镂空材质」：树冠 / 树干 / 灌木这一类。
+     登记过的材质：
+       1) 打 ST_GHOST 宏 —— 片元着色器走 alpha 半透明那一路，不走点阵 discard；
+       2) **要半透明就得 transparent = true**，不然没有混合，gl_FragColor.a 会被忽略。
+     ⚠️ transparent 的物体在 three.js 里进「透明队列」，排在所有不透明物体之后画，
+     没有 early-z —— 被前面挡住的像素也要照样算一遍光照，**帧会变慢**。
+     所以这里**不立刻**开 transparent，而是等到「真的有东西挡路」时才临时切过去，
+     挡完再切回来（这个版本没有 OPAQUE 宏，改 transparent 不会重新编译着色器，很便宜）。
+     注意：材质是全局共享的（art-spec 按颜色缓存），所以登记之后同一个材质
+     用到的别的东西也会一起进透明队列 —— 但 alpha 只在管子里才不是 1，
+     画面上看起来跟以前一样。 */
+  var ghostMats = [];
+  var ghostOn = false;
+  function ghostMat(m) {
+    if (!m || m.__stGhost) return;
+    m.__stGhost = true;
+    ghostMats.push(m);
+  }
+  // 管子里有东西时，才把这些材质切到透明队列
+  function setGhostTransparent(on) {
+    if (on === ghostOn) return;
+    ghostOn = on;
+    for (var i = 0; i < ghostMats.length; i++) ghostMats[i].transparent = on;
+  }
+  // 把一整组（树 / 灌木）里的材质都登记成「可镂空」
+  function ghostGroup(g) {
+    if (!g) return;
+    g.traverse(function (o) {
+      if (!o.isMesh || !o.material) return;
+      if (Array.isArray(o.material)) o.material.forEach(ghostMat); else ghostMat(o.material);
+    });
+  }
+
+  // 把代码插到片元着色器 main 的最后一个 } 之前（gl_FragColor 那时候才算好）
+  function injectTail(src, code) {
+    var i = src.lastIndexOf('}');
+    if (i < 0) return src + '\n' + code;
+    return src.slice(0, i) + '\n' + code + '\n' + src.slice(i);
+  }
 
   function patch(m) {
     if (!m || m.__st || !OK_TYPES[m.type]) return;
@@ -78,10 +130,12 @@ var WorldSeeThrough = (function () {
       if (orig) orig.call(this, sh, r);
       for (var k in U) sh.uniforms[k] = U[k];
       sh.vertexShader = VS_HEAD + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n' + VS_BODY);
-      sh.fragmentShader = FS_HEAD + '\n' + sh.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n' + FS_BODY);
+      var head = m.__stGhost ? '#define ST_GHOST 1\n' : '';
+      sh.fragmentShader = head + FS_HEAD + '\n' + sh.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n' + FS_BODY);
+      sh.fragmentShader = injectTail(sh.fragmentShader, FS_TAIL);
     };
     var ok = m.customProgramCacheKey;
-    m.customProgramCacheKey = function () { return (ok ? ok.call(m) : '') + '|st1'; };
+    m.customProgramCacheKey = function () { return (ok ? ok.call(m) : '') + '|st1' + (m.__stGhost ? 'g' : ''); };
     m.needsUpdate = true;
     patched++;
   }
@@ -149,6 +203,7 @@ var WorldSeeThrough = (function () {
       n++;
     }
     U.uStN.value = n;
+    setGhostTransparent(n > 0);   // 只有真的被挡路时才把树叶切进透明队列（平时保持 early-z，不掉帧）
     var P = U.uStP.value;
     P[0].set(0, -99, 0, 0); P[1].set(0, -99, 0, 0);
     if (protect) for (var j = 0; j < Math.min(2, protect.length); j++) {
@@ -156,7 +211,7 @@ var WorldSeeThrough = (function () {
     }
   }
   function stats() { return { patched: patched, active: U.uStN.value }; }
-  function off() { U.uStN.value = 0; fades = {}; }
+  function off() { U.uStN.value = 0; fades = {}; setGhostTransparent(false); }
 
-  return { scan: scan, update: update, setGround: setGround, stats: stats, off: off, U: U };
+  return { scan: scan, update: update, setGround: setGround, stats: stats, off: off, U: U, ghostMat: ghostMat, ghostGroup: ghostGroup, ghostOn: function () { return ghostOn; } };
 })();
