@@ -18,6 +18,7 @@ var IslandV3 = (function () {
   var A = window.ArtSpec;
 
   var renderer, scene, cam, composer, bloomPass, outPass, ssaoPass, tiltPass, FOG;
+  var GEST_API = null;   // 室外的手势参数表（M5：进屋时室内接管手势，出屋再要回来）
   var Q = new URLSearchParams(location.search);
   var DBG = Q.get('t') === '1';        // ?t=1 打开构建耗时日志（平时全关）
   var frameNo = 0, ready = false;
@@ -1384,7 +1385,7 @@ var IslandV3 = (function () {
   function setupGesturesNew() {
     if (!window.WorldGesture) return;
     var el = renderer.domElement;
-    WorldGesture.bind({
+    GEST_API = {
       /* 真实镜头的状态 */
       state: function () { return { th: CAM.th, x: CAM.t[0], z: CAM.t[2], d: CAM.d }; },
       /* 把真实镜头写到新位置 */
@@ -1407,7 +1408,8 @@ var IslandV3 = (function () {
       minD: function () { return CAMCFG.distMin; },
       maxD: function () { return CAMCFG.distMax; },
       size: function () { return { w: VW, h: VH }; }
-    });
+    };
+    WorldGesture.bind(GEST_API);
     WorldGesture.setMode('new');
     WorldGesture.setState({ th: CAM.th, ph: CAM.ph, d: CAM.d });
     WorldGesture.attach(el);
@@ -1528,6 +1530,8 @@ var IslandV3 = (function () {
     probe: probe,
     frames: function () { return frameNo; },
     ready: function () { return ready; },
+    // M5 室内用：把室外的手势参数表原样交回去（室内进屋时抢了手势，出屋还回来）
+    gestureApi: function () { return GEST_API; },
     cam: function () {
       return { pos: [cam.position.x, cam.position.y, cam.position.z], tgt: CAM.t.slice(), dist: CAM.d, theta: CAM.th, phi: CAM.ph };
     },

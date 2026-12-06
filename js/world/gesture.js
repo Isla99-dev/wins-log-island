@@ -67,8 +67,10 @@
   function pdist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
   function vw() { return api && api.size ? api.size().w : (W.innerWidth || 390); }
   function vh() { return api && api.size ? api.size().h : (W.innerHeight || 844); }
-  function phMin() { return CAMCFG.pitchMin * DEG; }
-  function phMax() { return CAMCFG.pitchMax * DEG; }
+  // 俯仰上下限：默认用 CAMCFG；场景可以自己给（api.pitchMin / api.pitchMax，返回角度）。
+  // 室外那套 api 没有这两个钩子 → 行为一个字都没变。
+  function phMin() { return (api && api.pitchMin ? api.pitchMin() : CAMCFG.pitchMin) * DEG; }
+  function phMax() { return (api && api.pitchMax ? api.pitchMax() : CAMCFG.pitchMax) * DEG; }
   function dMin() { return api && api.minD ? api.minD() : CAMCFG.distMin; }
   function dMax() { return api && api.maxD ? api.maxD() : CAMCFG.distMax; }
 

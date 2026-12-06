@@ -7,13 +7,13 @@
     zh: {
       "indoor.door": "小屋",
       "indoor.doorEnter": "进去坐坐",
-      "indoor.togetherHint": "先出去再一起做吧",
+      "indoor.togetherHint": "书桌这就接上，先随便看看",
       "indoor.leave": "出去"
     },
     en: {
       "indoor.door": "Cabin",
       "indoor.doorEnter": "step inside",
-      "indoor.togetherHint": "let's do that outside — come on out",
+      "indoor.togetherHint": "desk mode is next up — have a look around",
       "indoor.leave": "Step out"
     }
   };
