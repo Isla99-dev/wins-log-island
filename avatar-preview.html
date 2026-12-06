@@ -1,0 +1,511 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>角色画风对比 · 新旧并排（M5 第 1 步）</title>
+<style>
+  :root{ --ink:#3a3440; --paper:#fdf6e8; --line:#e3d6bd; --orange:#e3a072; }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:#9fc6e8;color:var(--ink);
+    font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;
+    -webkit-text-size-adjust:100%;}
+  body{overflow:hidden}
+  #c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+  #c.drag{cursor:grabbing}
+  .card{background:rgba(253,246,232,.93);border:2px solid var(--line);border-radius:14px;
+    box-shadow:0 6px 18px rgba(58,52,64,.18)}
+  #hd{position:fixed;left:12px;top:12px;padding:9px 12px;max-width:min(370px,64vw);z-index:5}
+  #hd h1{margin:0 0 4px;font-size:15px}
+  #hd p{margin:0;font-size:12px;line-height:1.5;opacity:.8}
+  #ctl{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:6;
+    display:flex;gap:6px;flex-wrap:wrap;justify-content:center;padding:8px;max-width:96vw}
+  #ctl .sep{width:1px;background:var(--line);margin:2px 2px}
+  button{font:inherit;font-size:12px;color:var(--ink);background:#fff;border:2px solid var(--line);
+    border-radius:10px;padding:6px 10px;cursor:pointer}
+  button.on{background:var(--orange);border-color:#c4825a;color:#fff}
+  .tag{position:fixed;z-index:4;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:700;
+    background:rgba(58,52,64,.8);color:#fff;pointer-events:none;white-space:nowrap;
+    box-shadow:0 2px 6px rgba(0,0,0,.25)}
+  .tag.new{background:rgba(227,160,114,.95)}
+  #chk{position:fixed;right:12px;top:12px;width:278px;max-height:calc(100vh - 24px);overflow:auto;
+    padding:10px 12px;z-index:5;font-size:12px;line-height:1.45}
+  #chk h2{margin:0 0 7px;font-size:13px}
+  #chk label{display:flex;gap:7px;align-items:flex-start;padding:2px 0;cursor:pointer}
+  #chk input{margin:2px 0 0;width:15px;height:15px;accent-color:#e3a072;flex:0 0 auto}
+  #chk .note{margin-top:8px;padding-top:8px;border-top:1px dashed var(--line);opacity:.85}
+  #chkToggle{position:fixed;right:12px;top:12px;z-index:7;display:none}
+  @media (max-width:860px){
+    #chk{display:none}
+    #chk.open{display:block;top:52px;max-height:calc(100vh - 120px)}
+    #chkToggle{display:block}
+    #hd{max-width:60vw;padding:6px 9px}
+    #hd h1{font-size:13px}
+    #hd p{display:none}      /* 手机上别挡住第一格 */
+    #ctl{bottom:10px;padding:6px}
+    button{padding:5px 8px;font-size:11px}
+  }
+  body.ui0 #hd,body.ui0 #ctl,body.ui0 #chk,body.ui0 #chkToggle{display:none!important}
+</style>
+</head>
+<body>
+
+<canvas id="c"></canvas>
+
+<header id="hd" class="card">
+  <h1>角色画风对比 · 新旧并排</h1>
+  <p>左边两个格子是<b>现在的小人</b>（旧），右边两个是<b>新画风</b>。
+     拖动画面可以 360° 转着看；下面能切视角和动作。</p>
+</header>
+
+<button id="chkToggle" type="button">自查清单</button>
+
+<aside id="chk" class="card">
+  <h2>自查清单（Mavis 核对结果，可自己改）</h2>
+  <label><input type="checkbox" data-k="hair" checked><span><b>黑长直齐刘海</b>：两侧垂发包住脸，长度到胸口</span></label>
+  <label><input type="checkbox" data-k="glasses" checked><span><b>白色粗框方形大眼镜</b>：镜框要明显（最重要识别点）</span></label>
+  <label><input type="checkbox" data-k="eyes" checked><span><b>棕色大眼睛</b>：带一点睫毛、淡粉腮红</span></label>
+  <label><input type="checkbox" data-k="dress" checked><span><b>橙底白花短袖连衣裙</b>：花纹是圆圈 / 星星 / 波浪</span></label>
+  <label><input type="checkbox" data-k="hand" checked><span><b>白手棕鞋</b>：手是圆的，鞋是棕色</span></label>
+  <label><input type="checkbox" data-k="cat" checked><span><b>黑色细长孟买猫</b>：四条腿细长、身条苗条，不圆滚滚</span></label>
+  <label><input type="checkbox" data-k="cateye" checked><span><b>金黄色眼睛</b>：猫脸上唯一的亮色</span></label>
+  <label><input type="checkbox" data-k="tail" checked><span><b>细长尾巴</b>：走路时轻轻摆</span></label>
+  <div class="note" id="chkNote">颜色全部沿用现有文件（chibi.js / characters.js），没有自己换色。<br>旧猫是 2D 立牌：背面/侧面看到的还是同一张侧视图；新猫是真 3D，四个角度各不相同。</div>
+</aside>
+
+<div id="ctl" class="card">
+  <button type="button" data-v="front">正面</button>
+  <button type="button" data-v="side">侧面</button>
+  <button type="button" data-v="back">背面</button>
+  <button type="button" data-v="top">俯视</button>
+  <span class="sep"></span>
+  <button type="button" data-a="stand" class="on">站立待机</button>
+  <button type="button" data-a="walk">走路</button>
+</div>
+
+<script src="lib/three.min.js"></script>
+<script src="lib/BufferGeometryUtils.js"></script>
+<script src="js/scene/art-spec.js"></script>
+<script src="js/scene/chibi.js"></script>
+<script src="js/scene/characters.js"></script>
+<script src="js/scene/avatar-v3.js"></script>
+<script>
+/* ============================================================================
+ * avatar-preview.html —— 新旧角色画风对比（M5 第 1 步）
+ * ----------------------------------------------------------------------------
+ * 四宫格：旧小人 | 新小人 | 旧猫 | 新猫，同一块新岛草地，同一个相机参数。
+ * 拖动画面 = 360° 转着看；下面切视角 / 动作。
+ *
+ * 颜色管线跟新岛完全一致（这是对比公平的前提）：
+ *   · 场景物件走 art-spec 的 mat()（颜色已转成线性）
+ *   · 旧小人：把 chars-v3.js 的 patchSoft / patchAll 原样搬过来（sRGB→线性）
+ *   · 新角色：avatar-v3.js 自己在着色器里 srgb2lin()
+ *   · 末端照抄新岛的 outPass：Khronos Neutral 色调映射 + 饱和 1.15 + 暗角 + toSRGB
+ * ========================================================================== */
+(function () {
+  var T = window.THREE, A = window.ArtSpec;
+  var Q = new URLSearchParams(location.search);
+  if (Q.get("ui") === "0") document.body.classList.add("ui0");
+
+  var cv = document.getElementById("c");
+  var renderer = new T.WebGLRenderer({ canvas: cv, antialias: true, powerPreference: "high-performance" });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setScissorTest(true);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = T.PCFSoftShadowMap;
+  renderer.shadowMap.autoUpdate = false;   // 四个格子共用一张阴影图：只算一次（SwiftShader 里这是大头）
+  renderer.toneMapping = T.NoToneMapping;
+  renderer.outputEncoding = T.LinearEncoding;
+  renderer.setClearColor(0x9fc6e8, 1);
+
+  function srgb(hex) { return new T.Color(hex).convertSRGBToLinear(); }
+
+  /* ---------------- 场景 ---------------- */
+  var scene = new T.Scene();
+  scene.background = srgb(0x9fc6e8);
+
+  var sun = new T.DirectionalLight(srgb(0xFFE2B0), 1.38);
+  sun.position.set(-30, 24, 25);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(1024, 1024);
+  sun.shadow.camera.left = -26; sun.shadow.camera.right = 26;
+  sun.shadow.camera.top = 26; sun.shadow.camera.bottom = -26;
+  sun.shadow.camera.near = 1; sun.shadow.camera.far = 140;
+  sun.shadow.bias = -0.0014; sun.shadow.normalBias = 0.02;
+  scene.add(sun); scene.add(sun.target);
+  scene.add(new T.HemisphereLight(srgb(0xBDB4E8), srgb(0xC9A27A), 0.46));
+  var fill = new T.DirectionalLight(srgb(0x9086DC), 0.20); fill.position.set(16, 10, -12); scene.add(fill);
+  var rim = new T.DirectionalLight(srgb(0xFFD9A8), 0.34); rim.position.set(30, 13, -26); scene.add(rim);
+  scene.add(new T.AmbientLight(srgb(0xC9A27A), 0.12));
+
+  var ground = new T.Mesh(new T.PlaneGeometry(200, 200), A.matFlat(A.PAL.grass, 0.95));
+  ground.rotation.x = -Math.PI / 2;
+  ground.receiveShadow = true;
+  scene.add(ground);
+
+  // 草地上的草丛（新岛那套：几档绿融在地面里）
+  scene.add(A.grassField({
+    x0: -26, x1: 26, z0: -26, z1: 26, count: 320, seed: 88,
+    avoid: function (x, z) { return Math.abs(z) < 1.6 && Math.abs(x) < 13; }
+  }));
+
+  // 背景：新岛的房子和树 —— 用来判断「是不是同一个世界的东西」
+  var house = A.house({ seed: 5, wall: A.PAL.wallCream, roof: A.PAL.roofBrick, door: A.PAL.doorRed });
+  house.position.set(-7.5, 0, -14); house.rotation.y = 0.38; scene.add(house);
+  var tree = A.broadTree({ h: 4.6, seed: 17 }); tree.position.set(6.5, 0, -12); scene.add(tree);
+  var pine = A.pineTree({ h: 5.4, seed: 9 }); pine.position.set(13, 0, -9); scene.add(pine);
+  var bush1 = A.bush({ s: 1.15, seed: 4 }); bush1.position.set(-1.2, 0, -10); scene.add(bush1);
+  var bush2 = A.bush({ s: 0.9, seed: 31 }); bush2.position.set(11.4, 0, -4.2); scene.add(bush2);
+
+  /* ---------------- 旧小人的 sRGB→线性补丁（照抄 chars-v3.js） ---------------- */
+  var SRGB_GLSL =
+    "vec3 srgb2lin(vec3 c){ return mix(c/12.92, pow((c+0.055)/1.055, vec3(2.4)), step(vec3(0.04045), c)); }\n";
+  function patchSoft(mat) {
+    if (!mat || !mat.onBeforeCompile || mat.__s2l) return mat;
+    mat.__s2l = 1;
+    var orig = mat.onBeforeCompile;
+    mat.onBeforeCompile = function (sh, r) {
+      if (orig) orig.call(mat, sh, r);
+      sh.fragmentShader = SRGB_GLSL + sh.fragmentShader.replace(
+        "vec3 outgoingLight = mix(diffuseColor.rgb * uShadow, diffuseColor.rgb, k) * uBright + totalEmissiveRadiance;",
+        "vec3 outgoingLight = srgb2lin(mix(diffuseColor.rgb * uShadow, diffuseColor.rgb, k)) * uBright + totalEmissiveRadiance;");
+    };
+    var ok = mat.customProgramCacheKey;
+    mat.customProgramCacheKey = function () { return (ok ? ok.call(mat) : "m") + "|s2l"; };
+    return mat;
+  }
+  function isOutline(m) { return !!(m && m.isMeshBasicMaterial && m.side === T.BackSide); }
+  function patchAll(root) {
+    root.traverse(function (o) {
+      if (!o.isMesh || !o.material) return;
+      if (isOutline(o.material)) {
+        if (!o.material.__lin) { o.material.__lin = 1; o.material.color.convertSRGBToLinear(); }
+        return;
+      }
+      if (o.material.onBeforeCompile) patchSoft(o.material);
+    });
+  }
+
+  /* ---------------- 四个角色 ---------------- */
+  function groundIt(obj, targetH) {
+    var wrap = new T.Group();
+    wrap.add(obj);
+    wrap.updateMatrixWorld(true);
+    var b = new T.Box3().setFromObject(obj);
+    var h = b.max.y - b.min.y;
+    wrap.scale.setScalar(targetH / h);
+    wrap.updateMatrixWorld(true);
+    b.setFromObject(wrap);
+    wrap.position.y -= b.min.y;
+    return wrap;
+  }
+
+  // ① 旧小人（chibi.js，一个字没改）
+  var oldPerson = Chibi.create({ glasses: true });
+  patchAll(oldPerson.root);
+  var oldPersonG = groundIt(oldPerson.root, 1.68);   // 岛上就是 0.84 × 2.0 = 1.68m
+  oldPersonG.position.x = -9;
+  scene.add(oldPersonG);
+
+  // ② 新小人（avatar-v3.js）
+  var newPerson = AvatarV3.person({ glasses: true });
+  var newPersonG = groundIt(newPerson.root, 1.68);   // 同一总高，比例才公平
+  newPersonG.position.x = -3;
+  scene.add(newPersonG);
+
+  // ③ 旧猫（characters.js 的 2D 立牌，永远面向镜头）
+  var CAT_H = 0.9, CAT_ASP = 320 / 256, CAT_FOOT_ROW = 250;
+  var oldCatFrames = null, oldCat = null;
+  function tex(img) { var t = new T.CanvasTexture(img); t.encoding = T.sRGBEncoding; return t; }
+  function softShadow(r, a, sx, sz) {
+    var c = document.createElement("canvas"); c.width = c.height = 64;
+    var x = c.getContext("2d"), gr = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gr.addColorStop(0, "rgba(255,255,255,1)");
+    gr.addColorStop(0.55, "rgba(255,255,255,.55)");
+    gr.addColorStop(1, "rgba(255,255,255,0)");
+    x.fillStyle = gr; x.fillRect(0, 0, 64, 64);
+    var m = new T.MeshBasicMaterial({
+      map: new T.CanvasTexture(c), color: new T.Color("#4a4372").convertSRGBToLinear(),
+      transparent: true, opacity: a, depthWrite: false,
+      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
+    });
+    var mesh = new T.Mesh(new T.PlaneGeometry(2, 2), m);
+    mesh.rotation.x = -Math.PI / 2; mesh.position.y = 0.03;
+    mesh.scale.set(r * (sx || 1), r * (sz || 1), 1);
+    mesh.renderOrder = 1; mesh.castShadow = false; mesh.receiveShadow = false;
+    mesh.raycast = function () { };
+    return mesh;
+  }
+  function buildOldCat(frames) {
+    oldCatFrames = frames;
+    var g = new T.Group();
+    var card = new T.Group(); g.add(card);
+    var planeG = new T.PlaneGeometry(1, 1); planeG.translate(0, 0.5, 0);
+    var m = new T.MeshBasicMaterial({ transparent: true, alphaTest: 0.35, side: T.DoubleSide });
+    var plane = new T.Mesh(planeG, m);
+    card.add(plane);
+    card.position.y = -CAT_H * (256 - CAT_FOOT_ROW) / 256;
+    g.add(softShadow(0.42, 0.42, 1.25, 0.55));   // 和岛上一样：脚下一团软影
+    g.position.x = 3;
+    scene.add(g);
+    oldCat = { g: g, card: card, plane: plane, m: m, cur: null };
+    setCatFrame("sit");
+  }
+  function setCatFrame(name) {
+    if (!oldCat || !oldCatFrames) return;
+    var f = oldCatFrames[name] || oldCatFrames[Object.keys(oldCatFrames)[0]];
+    if (!f || oldCat.cur === f) return;
+    oldCat.cur = f;
+    oldCat.m.map = tex(f.image);
+    oldCat.m.needsUpdate = true;
+  }
+  Characters.load(function (frames) { buildOldCat(frames.cat || {}); });
+
+  // ④ 新猫（avatar-v3.js 的真 3D 模型）
+  var newCat = AvatarV3.cat();
+  // 按 1.4 倍放进世界：实际高度 ~0.51m、身长 ~0.85m，
+  // 跟旧猫那张立牌画出来的（0.57m 高、0.81m 长）差不多大
+  var newCatG = new T.Group();
+  newCatG.add(newCat.root);
+  newCatG.scale.setScalar(1.4);
+  newCatG.updateMatrixWorld(true);
+  var cbox = new T.Box3().setFromObject(newCatG);
+  newCatG.position.y = -cbox.min.y;
+  newCatG.position.x = 9;
+  newCatG.rotation.y = -Math.PI / 2;   // 猫模型本体朝 +x，转成跟小人一样朝 +z，四个视角才有意义
+  scene.add(newCatG);
+
+  /* ---------------- 相机 / 四宫格 ---------------- */
+  var VIEWS = {
+    front: { az: 0, el: 0.14, dist: 4.0, ty: 0.85 },
+    side: { az: Math.PI / 2, el: 0.14, dist: 4.0, ty: 0.85 },
+    back: { az: Math.PI, el: 0.14, dist: 4.0, ty: 0.85 },
+    top: { az: 0, el: 1.33, dist: 2.7, ty: 0.55 }
+  };
+  var view = VIEWS[Q.get("view")] ? Q.get("view") : "front";
+  var action = Q.get("action") === "walk" ? "walk" : "stand";
+  var az = VIEWS[view].az, el = VIEWS[view].el;
+
+  var SLOTS = [
+    { name: "旧小人", x: -9, kind: "oldP" },
+    { name: "新小人", x: -3, kind: "newP" },
+    { name: "旧猫", x: 3, kind: "oldC" },
+    { name: "新猫", x: 9, kind: "newC" }
+  ];
+  var panels = [];
+  SLOTS.forEach(function (s, i) {
+    var tag = document.createElement("div");
+    tag.className = "tag" + (i % 2 === 1 ? " new" : "");
+    tag.textContent = s.name;
+    document.body.appendChild(tag);
+    s.tag = tag;
+    s.cam = new T.PerspectiveCamera(30, 1, 0.05, 400);
+  });
+
+  var rt = new T.WebGLRenderTarget(2, 2, {
+    minFilter: T.LinearFilter, magFilter: T.LinearFilter, format: T.RGBAFormat,
+    type: T.UnsignedByteType, depthBuffer: true, stencilBuffer: true
+  });
+  // 末端：新岛 outPass 的同款（Khronos Neutral 色调映射 + 饱和 + 暗角 + toSRGB）
+  var outMat = new T.ShaderMaterial({
+    uniforms: { tDiffuse: { value: rt.texture }, exposure: { value: 1 }, sat: { value: 1.15 }, vig: { value: 0.15 } },
+    vertexShader: "varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }",
+    fragmentShader: [
+      "uniform sampler2D tDiffuse; uniform float exposure; uniform float sat; uniform float vig; varying vec2 vUv;",
+      "vec3 neutral(vec3 color){",
+      "  const float startCompression = 0.8 - 0.04;",
+      "  const float desaturation = 0.15;",
+      "  float peak = max(color.r, max(color.g, color.b));",
+      "  if (peak < startCompression) return color;",
+      "  float d = 1.0 - startCompression;",
+      "  float newPeak = 1.0 - d * d / (peak + d - startCompression);",
+      "  color *= newPeak / peak;",
+      "  float g = 1.0 - 1.0 / (desaturation * (peak - newPeak) + 1.0);",
+      "  return mix(color, vec3(newPeak), g);",
+      "}",
+      "vec3 toSRGB(vec3 c){ return mix(c*12.92, 1.055*pow(max(c,vec3(0.0)),vec3(0.4166667))-0.055, step(vec3(0.0031308),c)); }",
+      "void main(){",
+      "  vec3 c = texture2D(tDiffuse, vUv).rgb * exposure;",
+      "  c = neutral(c);",
+      "  float l = dot(c, vec3(0.2126,0.7152,0.0722));",
+      "  c = mix(vec3(l), c, sat);",
+      "  vec2 q = vUv - 0.5;",
+      "  float v = 1.0 - dot(q,q) * vig * 1.9;",
+      "  c *= clamp(v, 0.0, 1.0);",
+      "  gl_FragColor = vec4(toSRGB(c), 1.0);",
+      "}"
+    ].join("\n")
+  });
+  var quadScene = new T.Scene();
+  // near 要留负值，不然贴片正好压在近平面上会被裁掉（画面就只剩清屏色）
+  var quadCam = new T.OrthographicCamera(-1, 1, 1, -1, -1, 1);
+  quadScene.add(new T.Mesh(new T.PlaneGeometry(2, 2), outMat));
+
+  function layout() {
+    var w = cv.clientWidth, h = cv.clientHeight;
+    var dpr = renderer.getPixelRatio();
+    renderer.setSize(w, h, false);
+    rt.setSize(Math.max(2, Math.floor(w * dpr)), Math.max(2, Math.floor(h * dpr)));
+    var cols = w < 820 ? 1 : 2;
+    var rows = w < 820 ? 4 : 2;
+    var pw = Math.floor(w / cols), ph = Math.floor(h / rows);
+    SLOTS.forEach(function (s, i) {
+      var c = i % cols, r = Math.floor(i / cols);
+      // 剪裁原点在左下角
+      var px = c * pw, py = h - (r + 1) * ph;
+      panels[i] = { x: px * dpr, y: py * dpr, w: pw * dpr, h: ph * dpr };
+      s.cam.aspect = pw / ph;
+      s.tag.style.left = (px + 8) + "px";
+      s.tag.style.top = (r * ph + 8) + "px";
+    });
+  }
+  window.addEventListener("resize", layout);
+
+  /* ---------------- 交互 ---------------- */
+  var dragging = false, lx = 0, ly = 0;
+  cv.addEventListener("pointerdown", function (e) {
+    dragging = true; lx = e.clientX; ly = e.clientY;
+    cv.classList.add("drag");
+    if (cv.setPointerCapture) { try { cv.setPointerCapture(e.pointerId); } catch (err) { } }
+  });
+  cv.addEventListener("pointermove", function (e) {
+    if (!dragging) return;
+    az += (e.clientX - lx) * 0.009;
+    el = Math.max(0.02, Math.min(1.45, el + (e.clientY - ly) * 0.006));
+    lx = e.clientX; ly = e.clientY;
+    syncViewBtns();
+  });
+  function endDrag(e) {
+    dragging = false; cv.classList.remove("drag");
+    if (e && e.pointerId != null && cv.releasePointerCapture) { try { cv.releasePointerCapture(e.pointerId); } catch (err) { } }
+  }
+  cv.addEventListener("pointerup", endDrag);
+  cv.addEventListener("pointercancel", endDrag);
+  cv.addEventListener("pointerleave", endDrag);
+
+  function syncViewBtns() {
+    var names = ["front", "side", "back", "top"], best = null, bd = 1e9;
+    names.forEach(function (n) {
+      var v = VIEWS[n], d = Math.abs(v.az - az) + Math.abs(v.el - el) * 0.5;
+      if (d < bd) { bd = d; best = n; }
+    });
+    document.querySelectorAll("#ctl [data-v]").forEach(function (b) {
+      b.classList.toggle("on", b.dataset.v === best);
+    });
+  }
+  document.querySelectorAll("#ctl [data-v]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var v = VIEWS[b.dataset.v];
+      az = v.az; el = v.el; syncViewBtns();
+    });
+  });
+  document.querySelectorAll("#ctl [data-a]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      action = b.dataset.a;
+      document.querySelectorAll("#ctl [data-a]").forEach(function (x) { x.classList.toggle("on", x === b); });
+    });
+  });
+  document.getElementById("chkToggle").addEventListener("click", function () {
+    document.getElementById("chk").classList.toggle("open");
+  });
+
+  /* ---------------- 主循环 ---------------- */
+  var last = 0, frames = 0, frozen = false;
+  var maxFrames = Q.get("frames") ? parseInt(Q.get("frames"), 10) : 0;
+  function loop(ms) {
+    var now = ms || 0;
+    var dt = last ? Math.min(0.05, (now - last) / 1000) : 0.016;
+    last = now;
+    if (!frozen) {
+      // 角色动画
+      oldPerson.update({ state: action === "walk" ? "walk" : "stand", expr: "normal", now: now, dt: dt });
+      newPerson.update({ state: action === "walk" ? "walk" : "stand", expr: "normal", now: now, dt: dt });
+      newCat.update({ state: action === "walk" ? "walk" : "stand", expr: "normal", now: now, dt: dt });
+      if (oldCat) {
+        if (action === "walk") {
+          var fi = Math.floor(now / 220) % 3;
+          setCatFrame("walk" + (fi + 1));
+        } else {
+          setCatFrame("sit");
+        }
+        oldCat.card.rotation.y = az;   // 立牌永远面向镜头
+      }
+      render();
+      frames++;
+      if (maxFrames && frames >= maxFrames) {
+        frozen = true;
+        window.__AV_READY = true;
+        return;   // 停住，别再占 GPU
+      }
+    }
+    requestAnimationFrame(loop);
+  }
+
+  var shadowDone = false;
+  function render() {
+    var v = { az: az, el: el };
+    var dist = VIEWS[view].dist, ty = VIEWS[view].ty;
+    if (!shadowDone) { renderer.shadowMap.needsUpdate = true; shadowDone = true; }
+    SLOTS.forEach(function (s, i) {
+      var p = panels[i]; if (!p) return;
+      var cam = s.cam;
+      cam.updateProjectionMatrix();
+      var h = Math.sin(v.el) * dist, r = Math.cos(v.el) * dist;
+      cam.position.set(s.x + Math.sin(v.az) * r, ty + h, Math.cos(v.az) * r);
+      cam.lookAt(s.x, ty, 0);
+      // 裁剪矩形必须挂在 RT 上再 setRenderTarget：
+      // setRenderTarget() 会把 scissorTest 重置成关的（阴影 pass 也会重置一次），
+      // 直接用 renderer.setScissor() 的话每格都会把整张 RT 清掉，只剩最后一格。
+      rt.viewport.set(p.x, p.y, p.w, p.h);
+      rt.scissor.set(p.x, p.y, p.w, p.h);
+      rt.scissorTest = true;
+      renderer.setRenderTarget(rt);
+      renderer.render(scene, cam);
+    });
+    renderer.setRenderTarget(null);
+    renderer.setScissorTest(false);
+    renderer.setViewport(0, 0, cv.clientWidth, cv.clientHeight);   // setViewport 内部会乘像素比，这里给 CSS 尺寸
+    renderer.render(quadScene, quadCam);
+  }
+
+  layout();
+  syncViewBtns();
+  document.querySelectorAll("#ctl [data-a]").forEach(function (x) {
+    x.classList.toggle("on", x.dataset.a === action);
+  });
+  window.__AV_DEBUG = function () {
+    var out = { panels: panels, slots: [], kids: scene.children.length };
+    SLOTS.forEach(function (s, i) {
+      var cam = s.cam;
+      cam.updateMatrixWorld();
+      var v = new T.Vector3(s.x, 0.6, 0).project(cam);
+      out.slots.push({ name: s.name, pos: cam.position.toArray().map(function (n) { return Math.round(n * 100) / 100; }),
+        ndc: v.toArray().map(function (n) { return Math.round(n * 1000) / 1000; }), aspect: cam.aspect,
+        fov: cam.fov, near: cam.near, far: cam.far });
+    });
+    out.oldCat = !!oldCatFrames;
+    try {
+      var hb = new T.Box3().setFromObject(newPerson.hair);
+      out.hairBox = [hb.min.toArray().map(function(n){return Math.round(n*1000)/1000;}), hb.max.toArray().map(function(n){return Math.round(n*1000)/1000;})];
+      out.hairKids = newPerson.hair.children.length;
+      var kb = new T.Box3().setFromObject(newPerson.hair.children[4]);
+      out.backBox = [kb.min.toArray().map(function(n){return Math.round(n*1000)/1000;}), kb.max.toArray().map(function(n){return Math.round(n*1000)/1000;})];
+      var headB = new T.Box3().setFromObject(newPerson.head);
+      out.headBox = [headB.min.toArray().map(function(n){return Math.round(n*1000)/1000;}), headB.max.toArray().map(function(n){return Math.round(n*1000)/1000;})];
+    } catch (e) { out.hairErr = String(e).slice(0,200); }
+    out.calls = renderer.info.render.calls;
+    out.rtSize = [rt.width, rt.height];
+    out.canvas = [cv.width, cv.height];
+    out.dpr = renderer.getPixelRatio();
+    return out;
+  };
+  window.__AV = {
+    setView: function (n) { if (VIEWS[n]) { view = n; az = VIEWS[n].az; el = VIEWS[n].el; syncViewBtns(); } },
+    setAction: function (a) { action = a; },
+    frames: function () { return frames; }
+  };
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
