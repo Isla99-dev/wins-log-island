@@ -114,10 +114,13 @@ var WorldSeeThrough = (function () {
   var groundAt = null;
   function setGround(fn) { groundAt = fn; }
 
-  function update(focus, camPos, dt, protect, extra) {
+  /* focusPt（可选）：管子的起点。镜头平移走开之后，管子要跟着「看的那个点」走，
+     不是一直跟着小人 —— 不然平移之后镂空的位置就错了。 */
+  function update(focus, camPos, dt, protect, extra, focusPt) {
     // 圆锥的尖在镜头，底在小人身体中间（有小人位置就用小人，没有就用镜头看的点）
     var pp = protect && protect[0];
-    if (pp) U.uStA.value.set(pp.x, (pp.y || 0) + .9, pp.z); else U.uStA.value.set(focus[0], focus[1], focus[2]);
+    if (focusPt) U.uStA.value.set(focusPt[0], focusPt[1], focusPt[2]);
+    else if (pp) U.uStA.value.set(pp.x, (pp.y || 0) + .9, pp.z); else U.uStA.value.set(focus[0], focus[1], focus[2]);
     U.uStB.value.copy(camPos);
     var want = (window.WorldCollide && WorldCollide.seeList) ? WorldCollide.seeList(U.uStA.value.x, U.uStA.value.z, camPos.x, camPos.z, MAX) : [];
     if (extra && extra.length) want = extra.concat(want).slice(0, MAX);

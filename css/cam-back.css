@@ -1,0 +1,27 @@
+/* ============ 右下角「回到我」按钮（M5 室外手势这一轮）============
+   镜头被平移带离小人之后才出现；点一下镜头平滑回到小人身上。
+   样式沿用现有的玻璃胶囊（.togo.glass / .chip 那套颜色、圆角、描边），不新增美术资源。 */
+.camback {
+  position: fixed; z-index: 22;
+  right: calc(12px + env(safe-area-inset-right, 0px));
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  display: none; align-items: center; gap: 6px;
+  height: 38px; padding: 0 14px;
+  border-radius: 999px; cursor: pointer;
+  border: 1px solid rgba(184, 115, 92, .35);
+  background: rgba(246, 226, 214, .62);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  box-shadow: 0 4px 12px rgba(74, 58, 46, .18);
+  font-family: inherit; color: var(--clay-text, #a8644e);
+  -webkit-tap-highlight-color: transparent;
+  transition: opacity .18s;
+}
+.camback.is-on { display: inline-flex; }
+.camback b { font-size: 13px; font-weight: 700; letter-spacing: .5px; }
+.camback .ico { flex: none; opacity: .9; }
+.camback:active { background: rgba(246, 226, 214, .92); }
+/* 竖屏：底部是抽屉，按钮抬到抽屉上沿 */
+body.layout-portrait .camback { bottom: calc(var(--sheet-vis, 60px) + 10px); }
+/* 陪伴模式：主界面都让开了，这个也藏起来 */
+body.is-companion .camback { display: none !important; }
+.low-perf .camback { background: #f6e2d6; -webkit-backdrop-filter: none; backdrop-filter: none; }

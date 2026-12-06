@@ -279,9 +279,19 @@
   function hideCard() { if (card) card.hidden = true; }
 
   /* ==================== 点按判定 ==================== */
+  /* 触屏的「轻点」判定和鼠标不一样：
+     浏览器自己知道这次是不是轻点 —— 只有真的轻点（没长按、没拖）才合成 click 事件。
+     所以触屏的点击一律等 click 事件来做判定；
+     鼠标还是用 pointerup（要区分左右键、要自己判断长按）。 */
+  var pendingTap = null;      // 触屏：等 click 事件确认的这一次轻点
+  var suppressClick = false;  // 触屏：这一次是拖动 → 后面那个 click 不算数
+  var tapTimer = 0;
   function onDown(e) {
     if (e.button != null && e.button !== 0) return;      // 右键不点
-    down = { x: e.clientX, y: e.clientY, t: Date.now(), id: e.pointerId };
+    // 新的一次按下：把上一次的残留清掉（否则上一次没等到 click 的轻点会串到这一次）
+    pendingTap = null; suppressClick = false;
+    if (tapTimer) { clearTimeout(tapTimer); tapTimer = 0; }
+    down = { x: e.clientX, y: e.clientY, t: Date.now(), id: e.pointerId, touch: e.pointerType === "touch" };
     dragged = false;
   }
   function onMove(e) {
@@ -295,10 +305,36 @@
     var wasDrag = dragged;
     var d = down;
     down = null; dragged = false;
-    if (!d || wasDrag) return;                            // 拖动不算点击
-    if (Date.now() - d.t > TIME_LIMIT) return;
+    if (!d) return;
+    if (d.touch) {
+      /* 触屏：**不看**「按住多久」。
+         主线程一忙（手机上掉一帧），pointerup 会晚好几秒才派发，
+         拿时间差判断就会把「轻点」误判成「长按」→ 点击直接被丢掉 ——
+         手机上「点小人没反应」「点地面走不过去」就是这么来的。
+         浏览器自己知道这次是不是轻点：只有真的轻点才合成 click 事件。 */
+      if (wasDrag) { suppressClick = true; return; }      // 拖动不算点击
+      pendingTap = { x: e.clientX, y: e.clientY };
+      if (tapTimer) clearTimeout(tapTimer);
+      tapTimer = setTimeout(function () {                   // 浏览器万一不发 click，1.2 秒后照常算点击
+        tapTimer = 0;
+        if (!pendingTap) return;
+        var p = pendingTap; pendingTap = null;
+        handleClick(p.x, p.y, true);
+      }, 1200);
+      return;
+    }
+    if (wasDrag) return;                                   // 拖动不算点击
+    if (Date.now() - d.t > TIME_LIMIT) return;             // 鼠标：长按不算点击
     if (!e || e.button != null && e.button !== 0) return;
-    handleClick(e.clientX, e.clientY);
+    handleClick(e.clientX, e.clientY, false);
+  }
+  /* 浏览器合成的 click：触屏轻点的最终判定（长按不会发 click，拖动会被上面的标记挡掉） */
+  function onClickEvt(e) {
+    if (suppressClick) { suppressClick = false; return; }
+    if (!pendingTap) return;
+    var p = pendingTap; pendingTap = null;
+    if (tapTimer) { clearTimeout(tapTimer); tapTimer = 0; }
+    handleClick(p.x, p.y, true);
   }
 
   // 地面：镇子里的草是平的（y=0，只有农田下沉 0.22）→ 射线和 y=0 平面求交
@@ -316,7 +352,7 @@
     return { x: o.x + d.x * t, z: o.z + d.z * t, dist: t };
   }
 
-  function handleClick(cx, cy) {
+  function handleClick(cx, cy, isTouch) {
     // M5：在屋里的时候，室外这一套点按（走地面 / 弹信息卡 / 农田 / 摆放格子）全不生效
     if (window.IndoorV3 && IndoorV3.active()) { hideCard(); return; }
     // 开田模式：点田片区里的空地 → 交给农场玩法（farm-ui.js 弹窗问价格）
@@ -343,7 +379,14 @@
     // 任何一次点击都算「有人在操作」→ 重置小人站着不动的计时
     if (window.CharsV3 && CharsV3.noteClick) CharsV3.noteClick();
     var hit = pick(cx, cy);
-    if (hit) { showCard(hit, cx, cy); return; }
+    if (hit) {
+      showCard(hit, cx, cy);
+      // 手机上「轻点小人」= 镜头平滑回到小人（电脑上留给双击，鼠标单击还是出信息卡）
+      if (hit.kind === "person" && isTouch) {
+        if (window.IslandV3 && IslandV3.focusPerson) IslandV3.focusPerson();
+      }
+      return;
+    }
     // 点到一块田：播种 / 看进度 / 收割，都交给农场玩法
     if (window.FarmV3 && FarmV3.hitField) {
       var fid = FarmV3.hitField(cx, cy);
@@ -368,6 +411,7 @@
     started = true;
     el = b.renderer.domElement;
     el.addEventListener("pointerdown", onDown, { passive: true });
+    el.addEventListener("click", onClickEvt);
     window.addEventListener("pointermove", onMove, { passive: true });
     window.addEventListener("pointerup", onUp);
     window.addEventListener("pointercancel", function () { down = null; dragged = false; });

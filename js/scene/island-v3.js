@@ -792,7 +792,14 @@ var IslandV3 = (function () {
     if (v > hi) return hi + (v - hi) * .25;
     return v;
   }
-  var CAM = { t: [-1.0, EYE, -1.5], d: 28, th: .18, ph: 0, autoPitch: false, dodge: 0 };
+  /* 镜头状态（M5 这一轮拆开了三件事）：
+       d    = 用户要的缩放值（手势改的就是它，**谁都不许改写**）
+       rd   = 渲染距离（防穿模算出来的那个）：镜头真钻进模型里才收，松开了平滑长回去
+       away = 镜头已经离开小人（平移走过之后不再自动跟回，除非小人走出屏幕边缘）
+       push = 镜头被模型挤开的那点位移（平滑，不跳） */
+  var CAM = { t: [-1.0, EYE, -1.5], d: 28, rd: 28, th: .18, ph: 0, autoPitch: false, dodge: 0, away: false, push: { x: 0, z: 0 } };
+  /* 这一帧的时间步（updateCam 里要用来做平滑，用真实墙钟，不受分帧动画的 dt 影响） */
+  var FRAME_DT = 1 / 60;
   /* —— 手势模式：?gesture=old 用原来的手势，?gesture=new（默认）用第 7 步的新手势 —— */
   var GESTURE_MODE = (function () {
     var m = 'new';
@@ -828,7 +835,7 @@ var IslandV3 = (function () {
     var L = Math.sqrt(Math.max(1, dHouse * dHouse - off * off));
     var cx = fx + ux * L, cz = fz + uz * L;          // 相机站在街心
     CAM.t = [H.x, EYE, H.z];
-    CAM.d = dHouse;
+    CAM.d = dHouse; CAM.rd = dHouse;
     CAM.th = Math.atan2(cx - H.x, cz - H.z);
     CAM.ph = 0; CAM.autoPitch = false;
     CAM.dodge = 0; dodgeWant = 0;
@@ -846,6 +853,13 @@ var IslandV3 = (function () {
     return [p.x, stageY(p.x, p.z) + (window.CAMCFG ? CAMCFG.focusY : 1.1), p.z];
   }
   var lastPP = null;
+  /* 小人还在不在画面里（走出屏幕边缘了才需要镜头跟一下） */
+  function personOnScreen(f) {
+    if (!cam || !f) return true;
+    var v = new T.Vector3(f[0], f[1], f[2]).project(cam);
+    if (v.z > 1) return false;                                  // 在相机背后
+    return v.x > -1.08 && v.x < 1.08 && v.y > -1.08 && v.y < 1.08;
+  }
   function followPerson(dt) {
     if (GESTURE_MODE === 'old' || !window.CAMCFG) return;
     var f = focusPoint();
@@ -854,21 +868,26 @@ var IslandV3 = (function () {
     lastPP = f;
     if (CAM.free) { if (moved) CAM.free = false; else return; }
     var k = 1 - Math.exp(-CAMCFG.followRate * dt);
+    /* 镜头已经离开小人（用户平移走过）：
+       小人走路时**不自动拉回**；只有小人走出屏幕边缘了，才平滑跟一下。 */
+    if (CAM.away && personOnScreen(f)) return;
     CAM.t[0] += (f[0] - CAM.t[0]) * k;
     CAM.t[1] += (f[1] - CAM.t[1]) * k;
     CAM.t[2] += (f[2] - CAM.t[2]) * k;
   }
-  // 双击小人：回到默认视角（方向回到开场的方向、俯仰 25°、默认距离）
-  function resetView() {
-    var home = window.WorldHome && window.WorldHome.HOME;
-    var f = focusPoint();
-    if (f) CAM.t = f;
+  /* 回到小人：镜头平滑回到小人身上（方向和距离都不变，镜头不跳）。
+     平滑是 followPerson 每帧追（速率 CAMCFG.followRate），不是一下瞬移。 */
+  function focusPerson() {
+    CAM.away = false;
     CAM.free = false;
-    var th = home && home.cam ? home.cam.th : 0;
-    // 转最近的那一边，别绕一大圈
-    var d = th - CAM.th; d -= Math.round(d / (Math.PI * 2)) * Math.PI * 2;
-    // 只改目标：真镜头带着阻尼平滑地转过去，不会一下跳
-    if (window.WorldGesture && WorldGesture.setTarget) WorldGesture.setTarget(CAM.th + d, CAMCFG.pitchDefault * Math.PI / 180, CAMCFG.distDefault);
+    var f = focusPoint();
+    if (f) lastPP = f;
+  }
+  /* 镜头是不是已经离开小人了（右下角「回到我」按钮据此出现） */
+  function camAway() {
+    var f = focusPoint();
+    if (!f) return false;
+    return Math.hypot(f[0] - CAM.t[0], f[2] - CAM.t[2]) > (window.CAMCFG && CAMCFG.awayDist || 2.5);
   }
   function hitPerson(cx, cy) {
     if (!cam || !window.CharsV3 || !CharsV3.personRoot) return false;
@@ -900,7 +919,7 @@ var IslandV3 = (function () {
       if (f || (home && home.door)) {
         if (!f) f = [home.door.x, stageY(home.door.x, home.door.z) + CAMCFG.focusY, home.door.z];
         CAM.t = f; CAM.free = false;
-        CAM.d = CAMCFG.distDefault; CAM.ph = CAMCFG.pitchDefault * Math.PI / 180;
+        CAM.d = CAMCFG.distDefault; CAM.rd = CAM.d; CAM.ph = CAMCFG.pitchDefault * Math.PI / 180;
         CAM.th = home && home.cam ? home.cam.th : 0;
         CAM.autoPitch = false; CAM.dodge = 0; dodgeWant = 0;
         updateCam(); syncTarget();
@@ -909,7 +928,7 @@ var IslandV3 = (function () {
     }
     if (home && home.cam) {
       CAM.t = [home.cam.t[0], home.cam.t[1], home.cam.t[2]];
-      CAM.d = home.cam.d; CAM.th = home.cam.th; CAM.ph = home.cam.ph;
+      CAM.d = home.cam.d; CAM.rd = home.cam.d; CAM.th = home.cam.th; CAM.ph = home.cam.ph;
       CAM.autoPitch = false; CAM.dodge = 0; dodgeWant = 0;
       updateCam(); syncTarget();
       return;
@@ -927,19 +946,58 @@ var IslandV3 = (function () {
     if (aspect >= 1) return 46;
     return clamp(46 / Math.max(.60, aspect), 46, 74);
   }
-  // 镜头被房子挡住时拉近到多少（d 是当前允许的最远距离；want 是这一刻算出来的）
-  var PULL = { d: Infinity, want: Infinity, MIN: .35, MARGIN: .6, OVER: 2.4, UP: 2.8, inRate: .55, outPerSec: 2.2 };
-  function relaxPull(dt) {
-    if (PULL.d === Infinity && PULL.want < CAM.d) PULL.d = CAM.d;
-    if (PULL.want < PULL.d - 1e-3 && PULL.d !== Infinity) {   // 还挡着、而且要再近一点：快速拉近
-      PULL.d += (PULL.want - PULL.d) * Math.min(1, dt * 14);
-      return true;
+  /* ---------- 防穿模 v2（M5 这一轮改的）----------
+     旧版：房子挡路就把镜头拉近（PULL），拉得太近还会把镜头顶到小人头顶（PULL.UP）——
+           用户反馈「镜头莫名跳到小人头顶」「绕着房子转一圈就跳」，就是这两条干的。
+     新版：
+       1) CAM.d  = 用户要的缩放值（手势改它，谁都不许改写）
+          CAM.rd = 渲染距离（防穿模算出来的那个）：只有镜头真钻进模型里才收，松开了平滑长回去
+       2) 房子挡在中间 → 镜头**一点都不动**，改成让那栋房子半透明（seethrough 镂空）
+       3) 镜头真在模型里 → 把它推开（平滑，不跳）；实在推不动才收渲染距离 */
+  var CLIP = {
+    goal: Infinity,             // 这一帧算出来的「不撞模型的渲染距离」
+    hit: null,                  // 挡在中间的那栋房子（交给 seethrough 镂空）
+    pushWant: { x: 0, z: 0 },   // 要把镜头推开多少
+    inRate: 7,                  // 收得快（≈0.15 秒）
+    outRate: 2.2,               // 放得慢（≈0.45 秒）：慢慢长回去
+    pushRate: 6,                // 推开模型的速度（1/秒）
+    pushFade: 2.5,              // 推完 / 出来了以后，把推开的位移慢慢收回
+    MIN: .8, MARGIN: .6
+  };
+  // 某个点是不是在这个盒子里（镜头是不是钻进去了）
+  function insideBox(it, x, z) {
+    var dx = x - it.x, dz = z - it.z;
+    var lx = dx * it.c - dz * it.s, lz = dx * it.s + dz * it.c;
+    return Math.abs(lx) < it.hw && Math.abs(lz) < it.hd;
+  }
+  /* 镜头钻进房子里 → 推出去：沿那栋房子**最浅的那面墙**推。
+     推的方向是固定的（不是每帧重算），所以不会来回摆、不会跳。 */
+  function pushOutOfBuilding(px, pz, py, camR) {
+    if (!window.WorldCollide || !WorldCollide.near) return null;
+    var near = WorldCollide.near(px, pz, 2.5);
+    for (var i = 0; i < near.length; i++) {
+      var c = near[i];
+      if (!c.box) continue;
+      if (c.tag !== 'house' && c.tag !== 'windmill') continue;
+      if (c.top <= py - camR) continue;                    // 比镜头矮 → 从上面飞过去
+      var dx = px - c.x, dz = pz - c.z;
+      var lx = dx * c.c - dz * c.s, lz = dx * c.s + dz * c.c;
+      if (Math.abs(lx) >= c.hw || Math.abs(lz) >= c.hd) continue;   // 不在里面
+      var ox = c.hw - Math.abs(lx), oz = c.hd - Math.abs(lz);
+      var tx, tz;
+      if (ox < oz) { tx = (lx >= 0 ? 1 : -1) * (c.hw + camR); tz = lz; }
+      else { tz = (lz >= 0 ? 1 : -1) * (c.hd + camR); tx = lx; }
+      return { x: (c.x + tx * c.c + tz * c.s) - px, z: (c.z - tx * c.s + tz * c.c) - pz };
     }
-    if (PULL.d === Infinity || PULL.want <= PULL.d + 1e-3) return false;
-    var goal = PULL.want === Infinity ? CAM.d + 1.5 : PULL.want;   // 不挡了：慢慢放回去
-    PULL.d += (goal - PULL.d) * Math.min(1, dt * PULL.outPerSec);
-    if (PULL.want === Infinity && PULL.d >= CAM.d + 1) PULL.d = Infinity;
-    return true;
+    return null;
+  }
+  // 渲染距离平滑追目标（用户缩放值不动；遮挡没了再平滑长回去）
+  function updateClip(dt) {
+    if (!isFinite(CAM.rd)) CAM.rd = CAM.d;
+    var goal = Math.min(CAM.d, CLIP.goal);
+    var rate = goal < CAM.rd ? CLIP.inRate : CLIP.outRate;
+    CAM.rd += (goal - CAM.rd) * (1 - Math.exp(-rate * dt));
+    if (Math.abs(goal - CAM.rd) < .01) CAM.rd = goal;
   }
   function updateCam() {
     if (CAM.autoPitch) CAM.ph = pitchOf(CAM.d);
@@ -947,45 +1005,46 @@ var IslandV3 = (function () {
     // dodge 只是把相机挪开一点，不改用户的旋转角（拖动时手不会跟错）
     var th = CAM.th + (CAM.dodge || 0);
     // 相机别跑到未开放区里去：目标点靠着边的时候把相机拉近（至少 MINCAM 米）
-    var d = CAM.d;
+    var d = CAM.rd;
     if (window.WorldBoundary && WorldBoundary.rects().length) {
       d = Math.min(d, WorldBoundary.cameraDist(CAM.t, th, d, CAM.ph));
     }
     var px = CAM.t[0] + Math.sin(th) * cp * d;
     var py = CAM.t[1] + sp * d;
     var pz = CAM.t[2] + Math.cos(th) * cp * d;
-    /* 防穿模：镜头当成一个小球，撞到东西贴着表面滑过去（不穿进去、不弹回） */
+    /* 防穿模：镜头当成一个小球，撞到东西就贴着表面滑过去（不穿进去、不弹回）。
+       推开是**平滑**的：算出「要推开多少」，每帧只挪一点，镜头不会跳。 */
     var col = null;
+    CLIP.goal = CAM.d;
+    CLIP.hit = null;
     if (COLLIDE_ON && window.WorldCollide) {
       var camR = window.WorldGesture ? WorldGesture.P.camRadius : .65;
+      /* 镜头钻进房子里 → 平滑推出去（方向固定，不会来回摆） */
+      var po = pushOutOfBuilding(px, pz, py, camR);
+      var pk = 1 - Math.exp(-(po ? CLIP.pushRate : CLIP.pushFade) * FRAME_DT);
+      CAM.push.x += ((po ? po.x : 0) - CAM.push.x) * pk;
+      CAM.push.z += ((po ? po.z : 0) - CAM.push.z) * pk;
+      px += CAM.push.x; pz += CAM.push.z;
+      /* 小物件（树干 / 栅栏 / 邮筒）：照旧直接推开（最多 0.45m，小到看不出来） */
       var rr = WorldCollide.resolve(px, pz, py, camR);
-      px = rr.x; pz = rr.z;
+      if (rr.hit && rr.hit.tag !== 'house' && rr.hit.tag !== 'windmill') { px = rr.x; pz = rr.z; }
       if (rr.hit) col = { tag: rr.hit.tag, n: rr.n };
-    }
-    /* 镜头修穿模：从小人（看的那个点）往镜头拉一条线，先撞到房子 / 风车就把镜头拉到它前面。
-       拉近要快、放开要慢（PULL.d 在渲染循环里慢慢放回去），这样绕着房子转时镜头不会一跳一跳。 */
-    if (COLLIDE_ON && window.WorldCollide && WorldCollide.segment) {
-      var full = Math.hypot(px - CAM.t[0], py - CAM.t[1], pz - CAM.t[2]) || 1;
-      var hit = WorldCollide.segment(CAM.t[0], CAM.t[1], CAM.t[2], px, py, pz, .35);
-      var hd0 = hit ? hit.t * full : 0;
-      PULL.hit = hit ? hit.it : null;
-      PULL.want = hit ? Math.max(PULL.MIN, hd0 - Math.min(PULL.MARGIN, hd0 * .5)) : Infinity;
-      if (PULL.want < Math.min(PULL.d, full)) { if (PULL.d > full) PULL.d = full; PULL.d += (PULL.want - PULL.d) * PULL.inRate; }   // 拉近：每次算都追一大截
-      if (PULL.d < full) {
-        var k = PULL.d / full;
-        var ux = (px - CAM.t[0]) / full, uz = (pz - CAM.t[2]) / full;
-        px = CAM.t[0] + (px - CAM.t[0]) * k;
-        py = CAM.t[1] + (py - CAM.t[1]) * k;
-        pz = CAM.t[2] + (pz - CAM.t[2]) * k;
-        /* 离墙太近（小人背贴着墙）：镜头没法再往前了，就慢慢升到小人头顶上方往下看，
-           而不是穿进墙里，也不是钻进小人身体里 */
-        if (PULL.d < PULL.OVER) {
-          var b = clamp((PULL.OVER - PULL.d) / (PULL.OVER - PULL.MIN), 0, 1);
-          b = b * b * (3 - 2 * b);
-          var back = Math.max(.2, PULL.d * .5);
-          px += (CAM.t[0] + ux * back - px) * b;
-          pz += (CAM.t[2] + uz * back - pz) * b;
-          py += (CAM.t[1] + PULL.UP - py) * b;
+      /* 从看的那个点往镜头拉一条线：
+         · 房子挡在中间 → 记下来交给 seethrough 镂空（镜头一点都不动）
+         · 镜头自己钻在那栋房子里 → 渲染距离收到「刚好在外面」（用户的缩放值不动） */
+      var seg = WorldCollide.segment(CAM.t[0], CAM.t[1], CAM.t[2], px, py, pz, 0);
+      if (seg && seg.it && seg.it.box) {
+        CLIP.hit = seg.it;
+        /* 关键：**比高度**。
+           镜头从房子「头顶上方」飞过去（比屋顶还高）时，脚下那个房子的影子范围里有它，
+           但镜头根本没进房子 —— 这时候把渲染距离收短，镜头就会被硬拽下去贴屋顶，
+           绕房子转一圈就变成「忽上忽下」（用户说的「镜头会跳」）。
+           只有镜头真的比屋顶低（掉进房子的体积里）才算钻进去了。 */
+        var inVol = seg.it.top > py - camR;     // 镜头底部比屋顶低 → 才算在房子里
+        if (inVol && insideBox(seg.it, px, pz)) {
+          var full = Math.hypot(px - CAM.t[0], py - CAM.t[1], pz - CAM.t[2]) || 1;
+          var dExit = Math.max(CLIP.MIN, seg.t * full - CLIP.MARGIN);
+          if (dExit < CLIP.goal) CLIP.goal = dExit;
         }
       }
     }
@@ -1091,15 +1150,15 @@ var IslandV3 = (function () {
     dodgeWant = 0;
     clearFades();
     var cp0 = Math.cos(CAM.ph);
-    var lst = blockersInView(CAM.t[0] + Math.sin(CAM.th) * cp0 * CAM.d, CAM.t[2] + Math.cos(CAM.th) * cp0 * CAM.d, CAM.t[0], CAM.t[2]);
+    var lst = blockersInView(CAM.t[0] + Math.sin(CAM.th) * cp0 * CAM.rd, CAM.t[2] + Math.cos(CAM.th) * cp0 * CAM.rd, CAM.t[0], CAM.t[2]);
     for (var q = 0; q < lst.length; q++) if (lst[q].obj) fadeObj(lst[q].obj);
     if (CAM.ph > -1) return;
     var cp = Math.cos(CAM.ph), sp = Math.sin(CAM.ph);
     var bestList = null, bestTh = CAM.th, bestCount = 1e9;
     for (var i = 0; i < DODGE_CAND.length; i++) {
       var th = CAM.th + DODGE_CAND[i];
-      var px = CAM.t[0] + Math.sin(th) * cp * CAM.d;
-      var pz = CAM.t[2] + Math.cos(th) * cp * CAM.d;
+      var px = CAM.t[0] + Math.sin(th) * cp * CAM.rd;
+      var pz = CAM.t[2] + Math.cos(th) * cp * CAM.rd;
       var list = blockersInView(px, pz, CAM.t[0], CAM.t[2]);
       if (!list.length) { dodgeWant = DODGE_CAND[i]; clearFades(); return; }
       if (list.length < bestCount) { bestCount = list.length; bestTh = th; bestList = list; }
@@ -1185,8 +1244,15 @@ var IslandV3 = (function () {
     function loop() {
       requestAnimationFrame(loop);
       var now = performance.now();
-      var dt = Math.min(.05, (now - lastT) / 1000);
+      var raw = (now - lastT) / 1000;
+      var dt = Math.min(.05, raw);            // 动画用的 dt（钳住，防大跳）
+      /* 相机平滑用**真实墙钟**：掉帧的时候（手机上后台切回来、低端机），
+         用钳过的 0.05 秒算，镜头会「慢半拍」—— 点了「回到我」之后，
+         镜头要好几秒才挪得到小人身上。0.5 秒是上限，防止卡了一分钟后一下跳到位。 */
+      FRAME_DT = Math.min(.5, raw);
       lastT = now;
+      // 防穿模：渲染距离平滑追目标（用户的缩放值一个字都不动，遮挡没了再平滑长回去）
+      if (window.WorldGesture) { updateClip(FRAME_DT); updateCam(); }
       // M5：屋里是另一个场景 —— 这一帧只画室内，室外那套逻辑一行都不跑
       if (window.IndoorV3 && IndoorV3.active()) {
         IndoorV3.render(dt);
@@ -1196,7 +1262,7 @@ var IslandV3 = (function () {
       if (GESTURE_MODE === 'old') {
         updateInertiaOld(dt);
         legacyFeed(dt);
-      } else if (window.WorldGesture) { followPerson(dt); WorldGesture.update(dt); }
+      } else if (window.WorldGesture) { followPerson(FRAME_DT); WorldGesture.update(dt); }
       // 区域：相机中心在哪个区，哪个区就是当前区（全细节）
       var curId = WorldRegionsMgr.update(CAM.t[0], CAM.t[2]);
       // 分帧加载：一帧只建一段
@@ -1226,8 +1292,6 @@ var IslandV3 = (function () {
       if (now - lastDodge > 240) { lastDodge = now; updateDodge(); }
       // 挪动位置平滑过渡（一下跳过去会看成抖动）
       if (smoothDodge(dt)) updateCam();
-      // 镜头修穿模：被房子挡住后慢慢放回去 + 树 / 栅栏 / 灌木镂空
-      if (relaxPull(dt)) updateCam();
       if (window.WorldSeeThrough) {
         if (now - lastSeeScan > 1000) { lastSeeScan = now; WorldSeeThrough.scan(scene); }
         var prot = [];
@@ -1235,10 +1299,11 @@ var IslandV3 = (function () {
           var pp = CharsV3.personPos && CharsV3.personPos(); if (pp) prot.push({ x: pp.x, y: stageY(pp.x, pp.z), z: pp.z, r: .8, h: 1.9 });
           var cpos = CharsV3.catPos && CharsV3.catPos(); if (cpos) prot.push({ x: cpos.x, y: cpos.y, z: cpos.z, r: .7, h: 1.05 });
         }
-        // 小人背贴着房子、镜头只能升到头顶时：房子在视线上的那一块（比如门口的雨篷）也镂空
-        var ex = null, H = PULL.hit;
-        if (H && PULL.d < PULL.OVER && H.box) ex = [{ x: H.x, z: H.z, r: 0, hw: H.hw + .9, hd: H.hd + .9, c: H.c, s: H.s, top: H.top + 3 }];
-        WorldSeeThrough.update(CAM.t, cam.position, dt, prot, ex);
+        // 房子挡在中间 → 让它半透明（复用 seethrough 的镂空），镜头一点都不动、不拉近
+        var ex = null, H = CLIP.hit;
+        if (H && H.box) ex = [{ x: H.x, z: H.z, r: 0, hw: H.hw + .9, hd: H.hd + .9, c: H.c, s: H.s, top: H.top + 3 }];
+        // 最后一个参数 = 镂空管子的起点（看的那个点）：平移走开之后管子跟着目标点走，不是跟着小人
+        WorldSeeThrough.update(CAM.t, cam.position, dt, prot, ex, CAM.t);
       }
       updatePollen(clock.getElapsedTime());
       composer.render();
@@ -1382,6 +1447,77 @@ var IslandV3 = (function () {
      每帧转角/位移/缩放都有上限；松手有惯性（末几帧平均 + 限幅 + 固定衰减），
      再次按下立刻打断。灵敏度按屏幕尺寸归一化。
      逻辑全在 js/world/gesture.js 里，这里只把「镜头」和「边界」接给它。 */
+  /* ---------- 平移：手指按住的地面点 1:1 跟手 ----------
+     手指按下去的那一刻，记下手指底下的地面点；之后每一帧都把镜头挪
+     「锚点 → 当前手指底下」这一段位移 —— 手指按住的那块地面就一直跟着手指走。
+     打不到地面（手指指着天）时退回按屏幕位移平移。 */
+  var _ray = null, _ndc = null;
+  function groundPoint(cx, cy) {
+    if (!cam || !renderer) return null;
+    if (!_ray) { _ray = new T.Raycaster(); _ndc = new T.Vector2(); }
+    var rect = renderer.domElement.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    _ndc.x = (cx - rect.left) / rect.width * 2 - 1;
+    _ndc.y = -((cy - rect.top) / rect.height) * 2 + 1;
+    // 镜头这一帧可能刚被平移过：矩阵不刷新的话，射线算的是**上一次渲染**的镜头
+    // → 平移的锚点就错了（手指底下的地面点会飘）
+    cam.updateMatrixWorld();
+    _ray.setFromCamera(_ndc, cam);
+    var o = _ray.ray.origin, d = _ray.ray.direction;
+    if (d.y > -1e-4) return null;                 // 手指指着天 → 没有地面交点
+    var t = -o.y / d.y;
+    if (t <= 0) return null;
+    return { x: o.x + d.x * t, z: o.z + d.z * t };
+  }
+  /* 橡皮筋：越界时还能再拉出去一点点（最多 1.2m），越拉越沉；
+     松手不弹回（镜头不自己跳），回到里面了橡皮筋自己慢慢收回去。 */
+  var RB = { x: 0, z: 0, MAX: 1.2 };
+  function panLimit(x0, z0, nx, nz) {
+    var lim = GEST_API.limit(x0, z0, nx, nz);
+    var inside = !(window.WorldBoundary && WorldBoundary.insideOpen) || WorldBoundary.insideOpen(x0, z0);
+    if (inside) {
+      var rx = nx - lim.x, rz = nz - lim.z, L = Math.hypot(rx, rz);
+      if (L > 1e-4) {
+        var room = Math.max(0, RB.MAX - Math.hypot(RB.x, RB.z));
+        var add = Math.min(L * .3, room);
+        if (add > 0) { RB.x += rx / L * add; RB.z += rz / L * add; }
+      }
+    } else {
+      RB.x *= .85; RB.z *= .85;                  // 回到里面了：橡皮筋慢慢收回去
+    }
+    return { x: lim.x + RB.x, z: lim.z + RB.z };
+  }
+  /* 平移（世界坐标）：镜头挪过去；边界是软阻力 */
+  function panBy(dx, dz) {
+    if (!dx && !dz) return;
+    var lim = panLimit(CAM.t[0], CAM.t[2], CAM.t[0] + dx, CAM.t[2] + dz);
+    var moved = Math.hypot(lim.x - CAM.t[0], lim.z - CAM.t[2]);
+    CAM.t[0] = lim.x; CAM.t[2] = lim.z;
+    if (moved > CAMCFG.panAwayDist) CAM.away = true;   // 镜头离开小人了 → 之后不自动跟回
+    else if (CAM.away && !camAway()) CAM.away = false; // 又走回小人身边了 → 恢复跟随
+    updateCam();
+  }
+  /* 平移（屏幕像素）：手指指着天时的兜底 */
+  function panScreen(dx, dy) {
+    var fwX = -Math.sin(CAM.th), fwZ = -Math.cos(CAM.th);   // 相机前方
+    var rtX = Math.cos(CAM.th), rtZ = -Math.sin(CAM.th);    // 相机右方
+    var k = CAM.d * .0016;
+    panBy(-(dx * rtX + dy * fwX) * k, -(dx * rtZ + dy * fwZ) * k);
+  }
+  /* 缩放（带锚点）：以屏幕某点为中心缩放，那个点底下的世界位置不变 */
+  function zoomToAt(nd, sx, sy) {
+    nd = clamp(nd, CAMCFG.distMin, CAMCFG.distMax);
+    var off = zoomAnchor({ th: CAM.th, x: CAM.t[0], y: CAM.t[1], z: CAM.t[2], d: CAM.d }, nd, sx, sy);
+    if (off) {
+      var lim = panLimit(CAM.t[0], CAM.t[2], CAM.t[0] + off.dx, CAM.t[2] + off.dz);
+      var moved = Math.hypot(lim.x - CAM.t[0], lim.z - CAM.t[2]);
+      CAM.t[0] = lim.x; CAM.t[2] = lim.z;
+      if (moved > .05) CAM.away = true;      // 缩放把目标点挪走了 → 镜头不再锁小人
+    }
+    CAM.d = nd; CAM.rd = nd;
+    CAM.autoPitch = false;
+    updateCam();
+  }
   function setupGesturesNew() {
     if (!window.WorldGesture) return;
     var el = renderer.domElement;
@@ -1405,6 +1541,14 @@ var IslandV3 = (function () {
       },
       /* 缩放锚点：捏合中心（或屏幕中心）下面的世界位置，缩放前后不变 */
       anchor: zoomAnchor,
+      /* 手指底下的地面点（平移 1:1 跟手用） */
+      groundAt: function (cx, cy) { return groundPoint(cx, cy); },
+      /* 平移（世界坐标位移） */
+      panBy: function (dx, dz) { panBy(dx, dz); },
+      /* 平移（屏幕像素，手指指着天时的兜底） */
+      panScreen: function (dx, dy) { panScreen(dx, dy); },
+      /* 缩放（带锚点，以两指中点 / 光标为中心） */
+      zoomTo: function (nd, sx, sy) { zoomToAt(nd, sx, sy); },
       minD: function () { return CAMCFG.distMin; },
       maxD: function () { return CAMCFG.distMax; },
       size: function () { return { w: VW, h: VH }; }
@@ -1413,10 +1557,10 @@ var IslandV3 = (function () {
     WorldGesture.setMode('new');
     WorldGesture.setState({ th: CAM.th, ph: CAM.ph, d: CAM.d });
     WorldGesture.attach(el);
-    // 双击小人 → 回到默认视角
+    // 双击小人 → 回到小人（镜头平滑回去，方向和距离都不变）
     el.addEventListener('dblclick', function (e) {
       if (window.IndoorV3 && IndoorV3.active && IndoorV3.active()) return;
-      if (hitPerson(e.clientX, e.clientY)) resetView();
+      if (hitPerson(e.clientX, e.clientY)) focusPerson();
     });
   }
 
@@ -1532,6 +1676,12 @@ var IslandV3 = (function () {
     ready: function () { return ready; },
     // M5 室内用：把室外的手势参数表原样交回去（室内进屋时抢了手势，出屋还回来）
     gestureApi: function () { return GEST_API; },
+    // 镜头是不是已经离开小人了（右下角「回到我」按钮据此出现）
+    camAway: camAway,
+    // 屏幕坐标 → 地面点（平移 1:1 跟手用；自动测试脚本也用它核对跟手）
+    groundAt: function (cx, cy) { return groundPoint(cx, cy); },
+    // 回到小人：镜头平滑回到小人身上（方向和距离都不变）
+    focusPerson: focusPerson,
     cam: function () {
       return { pos: [cam.position.x, cam.position.y, cam.position.z], tgt: CAM.t.slice(), dist: CAM.d, theta: CAM.th, phi: CAM.ph };
     },
@@ -1543,7 +1693,7 @@ var IslandV3 = (function () {
         CAM.free = !fp || Math.hypot(t[0] - fp[0], t[2] - fp[2]) > 2.5;
         lastPP = fp;
       }
-      if (d) CAM.d = d;
+      if (d) { CAM.d = d; CAM.rd = d; }
       if (th != null) CAM.th = th;
       if (ph != null) { CAM.ph = ph; CAM.autoPitch = false; }
       CAM.dodge = 0; dodgeWant = 0;
@@ -1553,6 +1703,7 @@ var IslandV3 = (function () {
     // 缩放（带俯仰）：d 变化时俯角自动跟着走
     zoomTo: function (d) {
       CAM.d = clamp(d, ZOOM_NEAR, ZOOM_FAR);
+      CAM.rd = CAM.d;
       CAM.autoPitch = true;
       CAM.dodge = 0; dodgeWant = 0;
       updateCam();
@@ -1585,12 +1736,13 @@ var IslandV3 = (function () {
         CAM.autoPitch = false; CAM.noTilt = true;
       }
       CAM.dodge = 0; dodgeWant = 0;
+      CAM.rd = CAM.d;
       updateCam();
       syncTarget();
     },
     zoom: function () {
       return {
-        d: CAM.d, z: zoomOf(CAM.d), ph: CAM.ph, th: CAM.th, dodge: CAM.dodge || 0,
+        d: CAM.d, rd: CAM.rd, away: !!CAM.away, z: zoomOf(CAM.d), ph: CAM.ph, th: CAM.th, dodge: CAM.dodge || 0,
         camY: cam ? cam.position.y : 0, tgt: CAM.t.slice(),
         cam: cam ? [cam.position.x, cam.position.y, cam.position.z] : null,
         fov: cam ? cam.fov : 0, tilt: tiltPass ? tiltPass.uniforms.amount.value : 0
@@ -1617,7 +1769,7 @@ var IslandV3 = (function () {
       var a = window.WorldAnchors ? window.WorldAnchors.get(id) : null;
       if (!a || !a.cam) return null;
       CAM.t = [a.cam.t[0], a.cam.t[1], a.cam.t[2]];
-      CAM.d = a.cam.d; CAM.th = a.cam.th; CAM.ph = a.cam.ph;
+      CAM.d = a.cam.d; CAM.rd = a.cam.d; CAM.th = a.cam.th; CAM.ph = a.cam.ph;
       CAM.autoPitch = false; CAM.dodge = 0; dodgeWant = 0;
       updateCam();
       syncTarget();
