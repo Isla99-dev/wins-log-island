@@ -97,9 +97,17 @@
       var grassAvoid = B.grassAvoid, tuftGeoLod = B.tuftGeoLod, clumpGeoLod = B.clumpGeoLod;
 
           /* ================= 房子（9 栋，同画风不同配色） ================= */
+          /* 每栋房子的材质清单：房子挡在镜头前面时，镜头要把这一栋淡成半透明。
+             只有「这栋独有的材质」能淡（墙 / 屋顶 / 烟囱 / 玻璃都是当场新建的）；
+             门框 / 台阶 / 花那种全局共享的材质淡了会连别的房子一起淡，所以要筛掉。 */
+          var houseMats = [];
           HOUSES.forEach(function (H, i) {
             var h = A.house({ w: 5.2, d: 4.4, h: 3.2, rise: 1.4, wall: A.PAL[H.wall], roof: A.PAL[H.roof], door: A.PAL[H.door], seed: 5 + i * 11 });
             h.position.set(H.x, 0, H.z); h.rotation.y = H.rot; A.mergeByMaterial(h); g.add(h);
+            // 抓一份这栋房子的材质（合并之后网格会被区里再合一次，但材质对象还是这一份）
+            var hm = [];
+            h.traverse(function (o) { if (o.isMesh && o.material && !Array.isArray(o.material)) hm.push(o.material); });
+            houseMats.push(hm);
             PROPS.push({ name: 'house' + i, x: H.x, z: H.z, rot: H.rot, w: 5.5, d: 4.7, base: 0 });
             STATS.houses++;
             DENSE.push({ x: H.x, z: H.z, r: 3.8, w: .62 });
@@ -194,6 +202,25 @@
               addBlocker(bb[0], bb[1], .62);
             }
           });
+
+          /* 登记给镜头：房子挡在中间时**整栋**淡成半透明（不是在房子身上打个洞）。
+             先统计每个材质被几栋房子用，只把「只有这一栋在用」的交出去。 */
+          if (B.addHouse) {
+            var matUse = {};
+            houseMats.forEach(function (list) {
+              var seen = {};
+              for (var mi = 0; mi < list.length; mi++) {
+                var mm = list[mi];
+                if (seen[mm.uuid]) continue;
+                seen[mm.uuid] = 1;
+                matUse[mm.uuid] = (matUse[mm.uuid] || 0) + 1;
+              }
+            });
+            for (var hi = 0; hi < houseMats.length; hi++) {
+              var uniq = houseMats[hi].filter(function (m2) { return matUse[m2.uuid] === 1; });
+              B.addHouse(HOUSES[hi].x, HOUSES[hi].z, uniq);
+            }
+          }
 
     } },
     { name: 'town', target: 'main', build: function (B) {

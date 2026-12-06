@@ -549,6 +549,7 @@ var IslandV3 = (function () {
       FL: [A.PAL.flowerWhite, A.PAL.flowerYellow, A.PAL.flowerCoral, A.PAL.flowerBlue, A.PAL.flowerPink],
       PATHS: [], ZONE_PATHS: [], HOUSES: [], FARMS: [],
       shadowAt: shadowAt, addBlocker: addBlocker, addThin: addThin,
+      addHouse: function (x, z, mats) { addHouseObj(x, z, mats); },
       stageY: stageY, grassDensity: grassDensity, grassClumpDensity: grassClumpDensity,
       grassAvoid: grassAvoid, tuftGeoLod: tuftGeoLod, clumpGeoLod: clumpGeoLod,
       // 地形/边界助手：内容模块自己撒草、撒石子时得知道哪儿是陆地、哪儿是镇子核心
@@ -1064,6 +1065,49 @@ var IslandV3 = (function () {
     }
   }
 
+  /* ---------- 房子挡在中间 → 整栋半透明（不打洞） ----------
+     上一版是「让 seethrough 在房子身上打一根锥形的洞」—— 结果那个洞又大又噪，
+     手机上看着就像房子被穿模了（用户实测：屏幕中间一个白白的洞，能透视一大堆东西）。
+     改成：挡在中间的那栋房子**整栋变成半透明的玻璃壳** —— 没有洞、没有噪点，
+     镜头依然一点都不动、不拉近（用户的缩放值一个字都不改）。
+
+     实现要点：**不能按「房子那个对象」淡**——
+     分区建完之后，区里的网格会再按材质合并一次（房子组会被清空，网格并进区的组里），
+     到那时候已经找不到「这栋房子」这个对象了。
+     能按材质淡：每栋房子的**墙 / 屋顶 / 烟囱 / 玻璃**都是当场新建的材质（全局唯一），
+     合并之后还是那一份材质对象 → 把它的 opacity 调低，就是这一栋房子在变透明。
+     门框 / 台阶 / 花这种全局共享的材质**不能动**（淡一栋会连别的房子一起淡），
+     所以建区的时候先统计一遍「哪些材质是这栋独有的」，只登记独有的那些。 */
+  var HOFADE = [];      // { x, z, mats: [材质], a }
+  function addHouseObj(x, z, mats) {
+    HOFADE.push({ x: x, z: z, mats: mats || [], a: 0 });
+  }
+  function applyHouseFade(f, a) {
+    var op = 1 - .68 * a;               // 1 → 0.32
+    for (var i = 0; i < f.mats.length; i++) {
+      var m = f.mats[i];
+      var wantT = op < .999;
+      if (m.transparent !== wantT) {
+        m.transparent = wantT;
+        m.depthWrite = !wantT;
+        m.needsUpdate = true;
+      }
+      m.opacity = op;
+    }
+  }
+  function updateHouseFade(dt) {
+    if (!HOFADE.length) return;
+    var H = CLIP.hit;
+    var k = 1 - Math.exp(-6 * Math.min(.5, dt || .016));   // 淡入淡出各约 0.17 秒
+    for (var i = 0; i < HOFADE.length; i++) {
+      var f = HOFADE[i];
+      var want = (H && H.box && Math.abs(H.x - f.x) < .8 && Math.abs(H.z - f.z) < .8) ? 1 : 0;
+      if (want === 0 && f.a < .002) { applyHouseFade(f, 0); continue; }
+      f.a += (want - f.a) * k;
+      applyHouseFade(f, f.a);
+    }
+  }
+
   /* ---------- 挡脸自动避开 ----------
      镜头和目标之间被路灯 / 栅栏角柱 / 稻草人挡住时：
      先换几个方位角找一个没被挡的站位；都挡不住就把挡脸的那几个半透明。
@@ -1253,6 +1297,8 @@ var IslandV3 = (function () {
       lastT = now;
       // 防穿模：渲染距离平滑追目标（用户的缩放值一个字都不动，遮挡没了再平滑长回去）
       if (window.WorldGesture) { updateClip(FRAME_DT); updateCam(); }
+      // 房子挡在中间 → 整栋淡成半透明（不打洞，见 updateHouseFade）
+      updateHouseFade(FRAME_DT);
       // M5：屋里是另一个场景 —— 这一帧只画室内，室外那套逻辑一行都不跑
       if (window.IndoorV3 && IndoorV3.active()) {
         IndoorV3.render(dt);
@@ -1299,11 +1345,11 @@ var IslandV3 = (function () {
           var pp = CharsV3.personPos && CharsV3.personPos(); if (pp) prot.push({ x: pp.x, y: stageY(pp.x, pp.z), z: pp.z, r: .8, h: 1.9 });
           var cpos = CharsV3.catPos && CharsV3.catPos(); if (cpos) prot.push({ x: cpos.x, y: cpos.y, z: cpos.z, r: .7, h: 1.05 });
         }
-        // 房子挡在中间 → 让它半透明（复用 seethrough 的镂空），镜头一点都不动、不拉近
-        var ex = null, H = CLIP.hit;
-        if (H && H.box) ex = [{ x: H.x, z: H.z, r: 0, hw: H.hw + .9, hd: H.hd + .9, c: H.c, s: H.s, top: H.top + 3 }];
+        /* 房子挡在中间 → 整栋淡成半透明（updateHouseFade 管），**不再在房子身上打洞**。
+           上一版是把房子塞进 seethrough 的镂空管子，结果管子在房子身上戳出一个又大又噪的洞，
+           手机上看着就像房子被穿模了。现在房子是整栋的玻璃壳，没有洞，镜头照样不拉近、不动。 */
         // 最后一个参数 = 镂空管子的起点（看的那个点）：平移走开之后管子跟着目标点走，不是跟着小人
-        WorldSeeThrough.update(CAM.t, cam.position, dt, prot, ex, CAM.t);
+        WorldSeeThrough.update(CAM.t, cam.position, dt, prot, null, CAM.t);
       }
       updatePollen(clock.getElapsedTime());
       composer.render();
@@ -1747,6 +1793,15 @@ var IslandV3 = (function () {
         cam: cam ? [cam.position.x, cam.position.y, cam.position.z] : null,
         fov: cam ? cam.fov : 0, tilt: tiltPass ? tiltPass.uniforms.amount.value : 0
       };
+    },
+    // 房子淡出状态（调试用）
+    houseFade: function () {
+      var out = [];
+      for (var i = 0; i < HOFADE.length; i++) {
+        var f = HOFADE[i];
+        out.push({ x: f.x, z: f.z, a: Math.round(f.a * 100) / 100, mats: f.mats.length });
+      }
+      return { list: out, hit: CLIP.hit ? { x: CLIP.hit.x, z: CLIP.hit.z } : null };
     },
     // 挡脸物清单（调试用）：看是谁挡了镜头
     blockers: function () {
