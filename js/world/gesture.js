@@ -1,4 +1,12 @@
-/* 室外手势（重做：平移为主）
+/* 室外手势（fix/gesture-old-feel：照老岛的手感重做）
+   室外（能平移的场景）：
+     · 单指 / 鼠标左键拖 = 转镜头（横拖转方向、不限圈数；竖拖调俯仰）—— 像素 1:1 跟手，没有惯性：手指停镜头就停
+     · 鼠标右键 / 中键 / Shift 拖 = 平移（手指按住的地面点跟着走）
+     · 双指 = 捏合缩放（以两指中点为中心、比例跟手）+ 两指中点移动 = 平移；缩放到头平滑贴住、不弹回
+     · 滚轮 = 朝光标缩放；触控板双指滑 = 平移；触控板捏合 = 缩放
+     · 轻点 = 点地面走路 / 点小人回镜头；双击小人 = 回到小人
+   室内（没有平移的场景）：下面「旧版说明」里的手势一个字没变。
+   旧版说明（重做之前，室内仍然用）：
    手机：
      · 单指拖 = 平移地图 —— 手指按住的**地面点一直跟着手指走**（1:1，不缩放不变速）
      · 双指捏合 = 缩放，以**两指中点**为中心
@@ -20,11 +28,11 @@
   /* ================= 参数表 CAMCFG ================= */
   var CAMCFG = {
     /* —— 俯仰（度）：15° 贴地看、65° 俯视；开场 25° —— */
-    pitchMin: 15,
-    pitchMax: 65,
+    pitchMin: 10,            // 原 15（老岛约 10°）；镜头贴地由 groundClear 兜住
+    pitchMax: 74,            // 原 65（老岛约 74°）
     pitchDefault: 25,
     /* —— 距离（米）：用户要的缩放值，遮挡不许改写它 —— */
-    distMin: 5,
+    distMin: 4.5,            // 原 5（老岛 4.5）
     distMax: 150,
     distDefault: 14,
     focusY: 1.1,             // 看小人身上多高的位置
@@ -40,7 +48,12 @@
     panVelMax: 30,           // 平移速度上限（米/秒）：防止甩飞
     panAwayDist: 0.15,       // 平移超过这个距离就算「镜头离开小人」了（之后不再自动跟回）
 
-    /* —— 旋转 —— */
+    /* —— 室外单指 / 左键旋转（照老岛：按像素算，不按屏幕比例）—— */
+    rotYawPerPx: 0.007,      // 横拖 1 像素转多少弧度（老岛 .007；约 900 像素转一圈）
+    rotPitchPerPx: 0.005,    // 竖拖 1 像素俯仰变多少弧度（老岛 .005）
+    panStepMaxD: 0.5,        // 平移：一次移动最多挪「镜头距离 × 这个数」米（低俯仰角贴地时防止一下飞出去）
+
+    /* —— 旋转（室内沿用）—— */
     dragYawPerScreen: 2.2,   // 电脑右键拖：横拖一整屏宽 → 转多少弧度（原来 3.4，太快不跟手）
     dragPitchPerScreen: 1.6, // 竖拖一整屏高 → 俯仰变多少弧度
     legacyDragYawPerScreen: 3.4, // 不能平移的场景（室内）沿用老灵敏度，屋里的手感一个字没变
@@ -50,7 +63,8 @@
     rotVelMaxPitch: 0.7,     // 俯仰惯性速度上限（弧度/秒）
 
     /* —— 缩放 —— */
-    wheelZoomPerPx: 0.0012,  // 鼠标滚轮：每像素距离变多少比例
+    wheelZoomPerPx: 0.0015,  // 鼠标滚轮：每像素距离变多少比例（原 0.0012；老岛 0.0015）
+    wheelClamp: 80,          // 滚轮一格最多按这么多像素算（老岛 80），快滚不会一下飞出去
     padPinchPerPx: 0.010,    // 触控板捏合（ctrl + wheel）：每像素距离变多少比例
     touchPinchPerScreen: 0.45, // 手机双指张开「0.45 个屏宽」→ 距离减半
 
@@ -147,6 +161,10 @@
     if (e.altKey) return true;                                    // option / alt
     return false;
   }
+  // 室外：右键 / 中键 / Shift 拖 = 平移（鼠标）；其余（单指、左键）= 旋转
+  function isPanBtn(e) {
+    return e.pointerType === 'mouse' && (e.button === 2 || e.button === 1 || e.shiftKey);
+  }
   /* 这个场景能不能平移？
      室外能（api 给了 groundAt / panBy）→ 一指拖 = 平移；
      室内那套 api 没有平移 → 沿用老样子：一指拖 = 转镜头（屋里的手感一个字没变）。 */
@@ -154,7 +172,7 @@
   function yawK() { return canPan() ? CAMCFG.dragYawPerScreen : CAMCFG.legacyDragYawPerScreen; }
   function onDown(e) {
     if (!api || !S.tgt) return;
-    if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 2) return;
+    if (e.pointerType === 'mouse' && e.button > 2) return;
     try { cv.setPointerCapture(e.pointerId); } catch (err) { }
     try { e.preventDefault(); } catch (err) { }
     S.pts[e.pointerId] = { x: e.clientX, y: e.clientY };
@@ -165,7 +183,7 @@
       S.down = { x: e.clientX, y: e.clientY, t: now(), rot: isRotBtn(e) };
       S.last = { x: e.clientX, y: e.clientY };
       S.pinch = null; S.gest = null;
-      S.mode = (S.down.rot || !canPan()) ? 'rot' : 'pan';
+      S.mode = !canPan() ? 'rot' : (isPanBtn(e) ? 'pan' : 'rot');
       S.lastRotT = now();
       if (S.mode === 'pan') {
         // 按住的地面点：之后一直是它跟着手指走（1:1）
@@ -182,7 +200,7 @@
         dist0: Math.max(24, pdist(a[0], a[1])),
         ang0: pang(a[0], a[1])
       };
-      S.gest = { midY: (a[0].y + a[1].y) / 2 };
+      S.gest = { midY: (a[0].y + a[1].y) / 2, mid: pmid(a[0], a[1]) };
       S.lastRotT = now();
     }
     S.lastMoveT = now();
@@ -194,6 +212,28 @@
     var a = pts();
 
     /* ---------- 双指：捏合 + 旋转 + 上下拖调俯仰 ---------- */
+    if (a.length === 2 && S.mode === 'gest' && S.pinch && canPan()) {
+      /* 室外：捏合缩放 + 两指中点移动 = 平移（老岛的双指）。
+         不再等「两根都动过」：缩放和平移只看两指**当前**位置，一根不动另一根动也照样跟手。
+         缩放比例 = 两指距离的比例（手指张开 2 倍，画面近 2 倍）。 */
+      var distO = Math.max(24, pdist(a[0], a[1]));
+      var midO = pmid(a[0], a[1]);
+      var prevMid = S.gest.mid || midO;
+      var ndO = S.pinch.d0 * S.pinch.dist0 / distO;
+      var ndC = clamp(ndO, dMin(), dMax());
+      if (ndC !== ndO) { S.pinch.d0 = ndC; S.pinch.dist0 = distO; }   // 顶到头：以此刻为新起点，反向立刻有反应、不弹回
+      zoomTo(ndC, prevMid.x, prevMid.y);                             // 先以「上一刻中点」为中心缩放
+      if (api.groundAt && api.panBy) {                                // 再把中点的位移补成平移
+        var g0 = api.groundAt(prevMid.x, prevMid.y), g1 = api.groundAt(midO.x, midO.y);
+        if (g0 && g1) {
+          var mxx = g0.x - g1.x, mzz = g0.z - g1.z, lm = Math.hypot(mxx, mzz), cap2 = S.tgt.d * CAMCFG.panStepMaxD;
+          if (lm > cap2) { mxx *= cap2 / lm; mzz *= cap2 / lm; }
+          api.panBy(mxx, mzz);
+        }
+      }
+      S.gest.mid = midO;
+      return;
+    }
     if (a.length === 2 && S.mode === 'gest' && S.pinch) {
       /* Chrome / Safari 是**一根手指一个 pointermove**：
          只动了一根手指的时候，两指之间的几何是「半截」的（另一根还停在旧位置），
@@ -228,6 +268,7 @@
     }
 
     if (a.length !== 1 || !S.last) return;
+    if (S.mode === 'idle') return;      // 室外双指抬起一根后，剩下那根不再动镜头
     var dx = e.clientX - S.last.x, dy = e.clientY - S.last.y;
 
     /* ---------- 电脑：右键 / option 拖 = 旋转 ---------- */
@@ -239,6 +280,10 @@
         return;
       }
       S.last = { x: e.clientX, y: e.clientY };
+      if (canPan()) {                    // 室外：照老岛，按像素 1:1，没有惯性
+        orbit(-dx * CAMCFG.rotYawPerPx, dy * CAMCFG.rotPitchPerPx);
+        return;
+      }
       var dth = -dx / Math.max(1, vw()) * yawK();
       var dph = dy / Math.max(1, vh()) * CAMCFG.dragPitchPerScreen;
       orbit(dth, dph);
@@ -263,6 +308,8 @@
       var cur = api.groundAt(e.clientX, e.clientY);
       if (cur) {
         var mx = S.anchor.x - cur.x, mz = S.anchor.z - cur.z;
+        var lmv = Math.hypot(mx, mz), capv = S.tgt.d * CAMCFG.panStepMaxD;
+        if (lmv > capv) { mx *= capv / lmv; mz *= capv / lmv; }   // 贴地角度太低时防飞
         api.panBy(mx, mz);
         /* 再收敛一次：镜头挪过去以后它**转了个角度**（还看着目标点），
            手指底下的地面点会差一点点 → 补一次（差值是平方级，越补越小）。
@@ -298,6 +345,10 @@
       // 松手：平移 / 旋转的速度留着 → 缓停惯性（update 里继续推）
       S.mode = 'none'; S.last = null; S.pinch = null; S.dragging = false; S.down = null;
       S.anchor = null; S.gest = null;
+      if (canPan()) killVel();            // 室外没有惯性：手指抬起镜头就停
+    } else if (a.length === 1 && canPan()) {
+      S.mode = 'idle'; S.dragging = true; S.last = null;   // 室外：双指抬起一根，剩下的不动镜头
+      S.pinch = null; S.gest = null; S.dirty = {}; S.anchor = null;
     } else if (a.length === 1) {
       // 双指变单指：以剩下的这根手指为基准接着平移（不能平移的场景就接着转），不跳
       S.mode = canPan() ? 'pan' : 'rot'; S.dragging = true;
@@ -341,7 +392,8 @@
       if (api.panScreen) api.panScreen(-e.deltaX * k, -e.deltaY * k);
     } else {
       // 鼠标滚轮 = 缩放（以光标为中心）
-      zoomTo(S.tgt.d * (1 + e.deltaY * k * CAMCFG.wheelZoomPerPx), e.clientX, e.clientY);
+      var wy = clamp(e.deltaY * k, -CAMCFG.wheelClamp, CAMCFG.wheelClamp);
+      zoomTo(S.tgt.d * (1 + wy * CAMCFG.wheelZoomPerPx), e.clientX, e.clientY);
     }
   }
   // Safari 的捏合是 gesture 事件，不是 wheel
