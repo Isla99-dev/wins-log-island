@@ -356,6 +356,36 @@
     // M5：在屋里的时候，室外这一套点按（弹信息卡 / 农田 / 摆放格子）全不生效
     if (window.IndoorV3 && IndoorV3.active()) {
       hideCard();
+      // M5 第 3 步：专注模式下点小人 → 她头顶冒一句话（先于「点地面走过去」）
+      if (IndoorV3.focusOn && IndoorV3.focusOn() && IndoorV3.focusTap) {
+        var hitPerson = false;
+        if (window.CharsV3 && CharsV3.personRoot) {
+          var pr = CharsV3.personRoot();
+          if (pr && pr.visible) {
+            var pp0 = CharsV3.personPos ? CharsV3.personPos() : null;
+            if (pp0) {
+              var bench = window.__bench;
+              if (!bench || !bench.cam) return;
+              var r = bench.renderer.domElement.getBoundingClientRect();
+              ndc.x = ((cx - r.left) / r.width) * 2 - 1;
+              ndc.y = -((cy - r.top) / r.height) * 2 + 1;
+              ray.setFromCamera(ndc, bench.cam);
+              if (ray.intersectObject(pr, true).length) hitPerson = true;
+              if (!hitPerson) {
+                // 屏幕空间兜底：离小人身体中心 48 像素内也算点到（跟室外一样好点中）
+                var v = new T.Vector3(pp0.x, 1.0, pp0.z).project(bench.cam);
+                var sx = r.left + (v.x + 1) / 2 * r.width, sy = r.top + (1 - v.y) / 2 * r.height;
+                if (Math.hypot(sx - cx, sy - cy) < 48) hitPerson = true;
+              }
+            }
+          }
+        }
+        if (hitPerson) {
+          if (window.CharsV3 && CharsV3.noteClick) CharsV3.noteClick();
+          IndoorV3.focusTap();
+          return;
+        }
+      }
       // M5 第 1b 步：屋里点地面 → 小人走过去（家具和墙挡路）
       if (window.CharsV3 && CharsV3.noteClick) CharsV3.noteClick();
       if (window.CharsV3 && CharsV3.walkTo) {

@@ -157,3 +157,26 @@ body.layout-portrait .comp-fg { bottom: calc(118px + env(safe-area-inset-bottom,
   .comp-hint { font-size: 13px; }
   .comp-fg { height: 30vh; }
 }
+
+/* ---------- 点小人：头顶的陪伴气泡 ---------- */
+/* 玻璃质感直接用 .glass 类（数值全来自 css/glass-tokens.css，不新增自定义值）。
+   气泡跟着小人头顶走：left/top 由 js/scene/indoor-v3.js 每帧算（transform 定位，不引起重排）。 */
+.comp-bubble {
+  position: fixed; left: 0; top: 0; z-index: 22;
+  max-width: min(240px, calc(100vw - 48px));
+  padding: 9px 13px 10px;
+  font-size: 14px; line-height: 1.4; color: var(--text);
+  pointer-events: none;                 /* 气泡本身不挡点击 */
+  opacity: 0; transform: translate(-50%, -100%) scale(.9);
+  transition: opacity .22s ease, transform .22s ease;
+}
+.comp-bubble.is-on { opacity: 1; transform: translate(-50%, -100%) scale(1); }
+.comp-bubble::after {                   /* 小尾巴，指向小人 */
+  content: ""; position: absolute; left: 50%; bottom: -6px; width: 12px; height: 12px;
+  margin-left: -6px; transform: rotate(45deg);
+  background: var(--glass-bg); border-right: 1px solid rgba(255,255,255,.7); border-bottom: 1px solid rgba(255,255,255,.7);
+}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {
+  .comp-bubble::after { background: var(--glass-bg-fallback); }
+}
+@media (max-height: 520px) { .comp-bubble { font-size: 13px; padding: 7px 11px 8px; } }

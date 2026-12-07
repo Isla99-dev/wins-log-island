@@ -71,7 +71,8 @@
         if (tries > 40) clearInterval(wait);           // 大约 20 秒还没进去：算了
       }, 500);
     },
-    leave: function () { var I = window.IndoorV3; if (I && I.focusLeave) I.focusLeave(); },
+    // 「结束整个陪伴」（Companion.quit）→ 盆栽复位；只是出门不走这里（走 IndoorV3.leaveRoom）
+    leave: function () { var I = window.IndoorV3; if (I && I.focusLeave) I.focusLeave(true); },
     pose: function (st) { var I = window.IndoorV3; if (I && I.focusPose) I.focusPose(st); },
     progress: function (k) { var I = window.IndoorV3; if (I && I.focusProgress) I.focusProgress(k); },
     startReward: function () { var I = window.IndoorV3; if (I && I.focusReward) I.focusReward(); },

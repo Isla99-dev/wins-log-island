@@ -47,3 +47,40 @@
 .indoor-notice button:hover { background: #f6f0e2; }
 
 body.layout-portrait .indoor-notice { bottom: 132px; left: 16px; right: 16px; transform: none; justify-content: space-between; }
+
+/* ---------- 小屋里的常驻「出去」按钮 ---------- */
+/* 位置：竖屏放**右上角**（拇指够得到，又不会和底部抽屉、底部按钮条打架）；
+   横屏/桌面端放**左下角**（避开计时卡片和底部按钮）。 */
+.indoor-out {
+  position: fixed; z-index: 21;
+  display: none; align-items: center; gap: 7px;
+  padding: 8px 14px 8px 11px;
+  font: inherit; font-size: 13.5px; line-height: 1;
+  color: var(--text); cursor: pointer;
+  border: 0;                       /* .glass 已经给了边框 */
+  opacity: 0; visibility: hidden; pointer-events: none;
+  transition: opacity .2s ease, visibility .2s ease;
+}
+.indoor-out.on { display: inline-flex; opacity: 1; visibility: visible; pointer-events: auto; }
+.indoor-out:hover { filter: brightness(1.03); }
+.indoor-out .ico { flex: none; }
+/* 手机竖屏：右上角。避开顶栏（顶栏在左上是 logo）和计时卡片（顶部居中）——
+   计时卡片宽 min(320px, 100%-32px)，居中；按钮在右上角，窄屏(320) 时会压到卡片右边，
+   所以竖屏用 top 偏下一点，落在卡片下方。 */
+@media (max-width: 560px) {
+  .indoor-out {
+    top: calc(196px + env(safe-area-inset-top, 0px));
+    right: 12px; left: auto;
+  }
+}
+/* 宽屏 / 桌面：右上角，避开顶栏（顶栏高约 56px） */
+@media (min-width: 561px) {
+  .indoor-out {
+    top: calc(68px + env(safe-area-inset-top, 0px));
+    right: 16px; left: auto;
+  }
+}
+/* 矮屏（手机横着放）：计时卡片在左上角，按钮挪到右上角，别打架 */
+@media (max-height: 520px) {
+  .indoor-out { top: calc(10px + env(safe-area-inset-top, 0px)); right: 12px; }
+}

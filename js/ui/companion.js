@@ -150,12 +150,24 @@ var Companion = (function () {
     render();
   }
   function moreFive() { if (!s) return; s.minutes = Math.ceil(focusedMs() / 60000) + 5; resume(); }
+  /* 出门：只离开小屋，**不结束专注计时**。
+     计时条留在屏幕上，盆栽进度照常；回到屋里再进去接着看同一个计时。
+     「结束整个陪伴」是另一件事（专注卡右上角的 × → quit）。 */
+  function leaveRoom() {
+    var I = window.IndoorV3;
+    if (I && I.leaveRoom) { I.leaveRoom(); return; }
+    // 没有小屋可退（比如旧世界）→ 退回结束陪伴
+    quit();
+  }
   function quit() {
     clearInterval(tick); tick = 0;
     s = null; save();
     $("comp-hud").hidden = true;
     document.body.classList.remove("is-companion", "comp-asking");
-    var d = scene(); if (d) d.leave();
+    var d = scene(); if (d) d.leave();   // 结束专注区（盆栽复位）
+    // 文案是「结束陪伴，回到小岛」→ 真的要回小岛
+    var I = window.IndoorV3;
+    if (I && I.active && I.active() && I.leaveRoom) I.leaveRoom();
   }
 
   /* ---------------- 每 0.25 秒画一次 ---------------- */
@@ -220,19 +232,33 @@ var Companion = (function () {
     $("comp-t-more").addEventListener("click", moreFive);
     $("comp-t-break").addEventListener("click", takeBreak);
     $("comp-p-done").addEventListener("click", done);
-    $("comp-home").addEventListener("click", quit);
+    $("comp-home").addEventListener("click", leaveRoom);
     $("comp-quit").addEventListener("click", quit);
-    document.addEventListener("keydown", function (e) { if (e.key === "Escape" && !$("comp-setup").hidden) closeSetup(); });
+    // Esc：先关选任务面板；在屋里 → 出门（桌面端快捷键）
+    document.addEventListener("keydown", function (e) {
+      if (e.key !== "Escape") return;
+      if (!$("comp-setup").hidden) { closeSetup(); return; }
+      var I = window.IndoorV3;
+      if (I && I.active && I.active() && I.leaveRoom) { e.preventDefault(); I.leaveRoom(); }
+    });
     // 入口
     $("comp-open").addEventListener("click", function () { openSetup(); });
     document.addEventListener("companion:start", function (e) { openSetup(e.detail && e.detail.text); });
-    // 刷新页面前在陪伴中：接着来（12 小时以内）
+    // 刷新页面前在陪伴中：接着来（12 小时以内）。
+    // M5：屋里 / 屋外是两个场景了 —— 刷新后**不自动进屋**（那是「卡在屋里」），
+    // 只把计时接上（计时条留在屏幕上），用户自己点「进去坐坐」再进去。
     var old = load();
     if (old && old.state && old.state !== "done" && Date.now() - old.startedAt < 12 * 3600 * 1000) {
-      s = old; setTimeout(function () { enterScene(false); }, 1200);
+      s = old;
+      setTimeout(function () {
+        document.body.classList.add("is-companion");
+        showHud();
+        clearInterval(tick); tick = setInterval(render, 250);
+        render();
+      }, 1200);
     } else if (old) { s = null; save(); }
     if (/[#&]companion\b/.test(location.hash)) setTimeout(function () { openSetup(); }, 600); // 截图检查用
   }
 
-  return { init: init, open: openSetup, quit: quit, state: function () { return s; } };
+  return { init: init, open: openSetup, quit: quit, leaveRoom: leaveRoom, state: function () { return s; } };
 })();
