@@ -9,7 +9,7 @@
 var Homeland = (function () {
   var D = window.HomelandData;
   var T = function (k, p) { return HomeI18n.t(k, p); };
-  var S = { open: false, tab: "mine", layer: "cabin", sort: "wins", visit: null, vlayer: "farm", liked: {}, noting: false, noteText: "", note: "", series: "kenney", fitem: null };
+  var S = { open: false, tab: "mine", layer: "cabin", sort: "wins", visit: null, vlayer: "farm", liked: {}, noting: false, noteText: "", note: "", series: "kenney", fitem: null, cat: "all", fview: "iso", fscroll: { grid: 0, main: 0 }, _fb: false };
   var LAYERS = ["avatar", "cabin", "farm", "office"];
   var root, scrim, navBtn;
 
@@ -52,14 +52,16 @@ var Homeland = (function () {
   }
   function avatarBig(color, ch) { return '<span class="hp-av" style="background:' + color + '">' + esc(ch) + "</span>"; }
 
-  /* ---------------- 小屋：家具目录（M5 第 2 步 · 商品化） ----------------
-  /* 目录数据在 js/data/furniture-catalog.js，缩略图在 js/data/furn-thumbs.js（打开这一栏时才加载）
-     模型不进面板：进小屋时才加载 js/scene/furn-<系列>.js。这里只显示缩略图、名字和价格。 */
+  /* ---------------- 小屋：家具目录（M5 第 2 步 · 商品化） ---------------- */
+  /* 目录数据在 js/data/furniture-catalog.js；缩略图在 js/data/furn-thumbs.js（第一次进这一栏才加载）；
+     详情页的大图是实时渲染的（js/ui/furn-view.js：和屋里同一套灯 + 调色），打开详情时才画。
+     模型本身页面一打开就在取（进小屋要用），所以打开面板不会因此变慢。 */
   var SERIES_UI = {
     kenney: { ico: "chair", name: "furn.series.kenney" },
     kaykit: { ico: "building", name: "furn.series.kaykit" },
     sjolle: { ico: "sprout", name: "furn.series.sjolle" }
   };
+  var VIEWS = ["iso", "front", "side", "back"];
   var THUMB_STATE = 0;              // 0 没开始 · 1 加载中 · 2 好了 · 3 失败
   function ensureThumbs() {
     if (THUMB_STATE) return;
@@ -76,38 +78,66 @@ var Homeland = (function () {
     var m = window.FURN_THUMBS, u = m && m[id];
     return '<span class="hp-thumb ' + (cls || "") + '">' + (u ? '<img src="' + esc(u) + '" alt="" decoding="async">' : "") + "</span>";
   }
+  /* 这一系列里有哪些分类（按目录里的固定顺序） */
+  function catsOf(series) {
+    var C = window.FurnitureCatalog, seen = {}, out = [];
+    if (!C) return out;
+    C.bySeries(series).forEach(function (it) { seen[it.cat] = 1; });
+    C.cats().forEach(function (c) { if (seen[c]) out.push(c); });
+    return out;
+  }
+  /* 「进入小屋 / 在岛上看看」：小屋这一栏把它们收成两颗小按钮放在顶上，把高度让给列表 */
+  function miniActions() {
+    return '<span class="hp-minis"><button type="button" class="hp-mini" data-act="go" data-go="enter">' + esc(T("hl.go.cabin")) + "</button>" +
+      '<button type="button" class="hp-mini" data-act="look">' + esc(T("hl.look")) + "</button></span>";
+  }
   function furnGrid() {
     var C = window.FurnitureCatalog;
-    var h = '<div class="hp-sertabs" role="tablist" aria-label="' + esc(T("furn.shop.title")) + '">';
+    var h = '<div class="hp-frow"><div class="hp-sertabs" role="tablist" aria-label="' + esc(T("furn.shop.title")) + '">';
     Object.keys(SERIES_UI).forEach(function (k) {
       var u = SERIES_UI[k];
       h += '<button type="button" role="tab" class="hp-sertab' + (S.series === k ? " on" : "") + '" data-series="' + k + '" aria-selected="' + (S.series === k) + '">' + lico(u.ico, 18) + "<span>" + esc(T(u.name)) + "</span></button>";
     });
-    h += "</div>";
-    var list = C.bySeries(S.series);
-    h += '<p class="hp-fhint">' + esc(T("furn.shop.hint")) + " · " + esc(T("furn.shop.count", { n: list.length })) + "</p>";
+    h += '</div><span class="hp-sp"></span>' + miniActions() + "</div>";
+    var all = C.bySeries(S.series), cats = catsOf(S.series);
+    if (S.cat !== "all" && cats.indexOf(S.cat) < 0) S.cat = "all";
+    var show = S.cat === "all" ? all : all.filter(function (it) { return it.cat === S.cat; });
+    h += '<div class="hp-frow"><div class="hp-cats" role="tablist" aria-label="' + esc(T("furn.shop.cat")) + '">';
+    h += '<button type="button" role="tab" class="hp-catchip' + (S.cat === "all" ? " on" : "") + '" data-cat="all" aria-selected="' + (S.cat === "all") + '">' + esc(T("furn.cat.all")) + "</button>";
+    cats.forEach(function (c) {
+      h += '<button type="button" role="tab" class="hp-catchip' + (S.cat === c ? " on" : "") + '" data-cat="' + c + '" aria-selected="' + (S.cat === c) + '">' + esc(T("furn.cat." + c)) + "</button>";
+    });
+    h += '</div><span class="hp-sp"></span><span class="hp-fcount">' + esc(T("furn.shop.seriesCount", { series: T("furn.series." + S.series), n: show.length })) + "</span></div>";
     h += '<div class="hp-fgrid">';
-    list.forEach(function (it) {
-      h += '<button type="button" class="hp-fcard" data-act="fitem" data-id="' + esc(it.id) + '">' + thumbBox(it.thumb) + "<b>" + esc(nm(it)) + '</b><span class="pr"><i class="coin"></i>' + it.price + "</span></button>";
+    show.forEach(function (it) {
+      h += '<button type="button" class="hp-fcard" data-act="fitem" data-id="' + esc(it.id) + '">' + thumbBox(it.thumb) +
+        "<b>" + esc(nm(it)) + '</b><span class="pr"><i class="coin"></i>' + it.price + "</span>" +
+        '<span class="hp-fpeek" aria-hidden="true">' + lico("eye", 15) + "</span></button>";
     });
     h += "</div>";
     return h;
   }
   function furnDetail(it) {
-    function row(k, v, cls) { return '<div' + (cls ? ' class="' + cls + '"' : "") + "><dt>" + esc(k) + "</dt><dd>" + esc(v) + "</dd></div>"; }
+    function row(k, v) { return "<div><dt>" + esc(k) + "</dt><dd>" + esc(v) + "</dd></div>"; }
     var h = '<div class="hp-fdetail">';
-    h += '<button type="button" class="hp-fback" data-act="fback">' + ico("back", 18) + "<span>" + esc(T("furn.shop.back")) + "</span></button>";
-    h += '<div class="hp-fd-wrap"><div class="hp-fd-main">' + thumbBox(it.thumb, "hp-thumb--big") + "</div>";
-    h += '<div class="hp-fd-info"><h4>' + esc(nm(it)) + "</h4>";
-    h += '<div class="hp-fd-price"><i class="coin"></i><b>' + it.price + "</b><span>" + esc(T("furn.shop.price")) + "</span></div>";
+    h += '<div class="hp-frow"><button type="button" class="hp-fback" data-act="fback">' + ico("back", 18) + "<span>" + esc(T("furn.shop.back")) + "</span></button>";
+    h += '<span class="hp-sp"></span>' + miniActions() + "</div>";
+    h += '<div class="hp-fd-wrap"><div class="hp-fd-left">';
+    h += '<div class="hp-fd-stage" data-fid="' + esc(it.id) + '">' + thumbBox(it.thumb, "hp-thumb--big") + "</div>";
+    h += '<div class="hp-fd-views" role="group" aria-label="' + esc(T("furn.view.label")) + '">';
+    VIEWS.forEach(function (v) {
+      h += '<button type="button" class="hp-viewbtn' + (S.fview === v ? " on" : "") + '" data-view="' + v + '">' + esc(T("furn.view." + v)) + "</button>";
+    });
+    h += "</div></div>";
+    h += '<div class="hp-fd-info"><h4>' + esc(nm(it)) + '<span class="hp-fd-price"><i class="coin"></i>' + esc(T("furn.shop.coins", { n: it.price })) + "</span></h4>";
     h += '<dl class="hp-fd-list">';
     h += row(T("furn.shop.series"), T("furn.series." + it.series));
     h += row(T("furn.shop.cat"), T("furn.cat." + it.cat));
     h += row(T("furn.shop.place"), T("furn.place." + it.place));
     h += row(T("furn.shop.cells"), T("furn.shop.cellsVal", { w: it.cells[0], d: it.cells[1] }));
     h += row(T("furn.shop.size"), T("furn.shop.sizeVal", { w: it.size[0].toFixed(2), h: it.size[1].toFixed(2), d: it.size[2].toFixed(2) }));
-    h += row(T("furn.shop.source"), it.source, "wide");
     h += row(T("furn.shop.license"), it.license);
+    h += row(T("furn.shop.source"), it.source);
     h += row(T("furn.shop.modelId"), it.id);
     h += "</dl>";
     h += '<p class="hp-fd-state">' + esc(T(it.inRoom ? "furn.shop.inRoom" : "furn.shop.notInRoom")) + "</p>";
@@ -123,6 +153,24 @@ var Homeland = (function () {
     if (!C) return '<div class="hp-furn"><p class="hp-fhint">' + esc(T("furn.shop.loading")) + "</p></div>";
     var it = S.fitem ? C.item(S.fitem) : null;
     return '<div class="hp-furn">' + (it ? furnDetail(it) : furnGrid()) + "</div>";
+  }
+  /* 详情页的大图：把实时渲染的画布挂进舞台（模型还没取回来 / 没有这个模型时，留着缩略图） */
+  function mountStage() {
+    var st = root && root.querySelector(".hp-fd-stage");
+    var F = window.FurnView;
+    if (!st || !F) return;
+    var id = st.dataset.fid;
+    var dpr = Math.min(2, window.devicePixelRatio || 1);
+    var w = Math.max(160, Math.round(st.clientWidth * dpr)), h = Math.max(160, Math.round(st.clientHeight * dpr));
+    function draw() {
+      if (!F.has(id)) return;
+      st.innerHTML = "";
+      st.appendChild(F.canvas());
+      F.show(id, S.fview);
+    }
+    F.setSize(w, h, 2);
+    if (F.ready()) { draw(); return; }
+    F.whenLoaded(function (ok) { if (ok && root.contains(st)) draw(); });
   }
   /* ---------------- 我的家园 ---------------- */
   function switchHtml(on, act, layer, label) {
@@ -155,9 +203,11 @@ var Homeland = (function () {
       h += '<h4 class="hp-h4">' + esc(T("hl.dress." + L)) + '</h4><div class="hp-cards">' + itemCards(L) + "</div>";
     }
     if (S.note) h += '<p class="hp-note" role="status">' + esc(T(S.note)) + "</p>";
-    h += '<div class="hp-actions"><button type="button" class="hp-primary" data-act="go" data-go="' + go + '">' + esc(T("hl.go." + L)) + "</button>";
-    if (L === "cabin") h += '<button type="button" class="hp-ghost" data-act="look">' + esc(T("hl.look")) + "</button>";
-    h += "</div></div></div>";
+    if (L !== "cabin") {          // 小屋这一栏的两颗按钮收在列表顶上（miniActions），底下不再占高度
+      h += '<div class="hp-actions"><button type="button" class="hp-primary" data-act="go" data-go="' + go + '">' + esc(T("hl.go." + L)) + "</button>";
+      h += "</div>";
+    }
+    h += "</div></div>";
     return h;
   }
 
@@ -248,6 +298,13 @@ var Homeland = (function () {
     root.innerHTML = h;
     root.dataset.tab = S.tab + (S.tab === "visit" && S.visit ? "-v" : "");
     var sc = root.querySelector(".hp-main, .hp-list"); if (sc && S._keepScroll == null) sc.scrollTop = 0;
+    if (S._fb) {                              // 从详情回列表：系列标签本来就还在，把滚动位置还回去
+      S._fb = false;
+      var g2 = root.querySelector(".hp-fgrid"), m2 = root.querySelector(".hp-main");
+      if (g2) g2.scrollTop = S.fscroll.grid;
+      if (m2) m2.scrollTop = S.fscroll.main;
+    }
+    mountStage();
     if (S.noting) { var i = root.querySelector("#hp-note-in"); if (i) i.focus(); }
   }
 
@@ -336,16 +393,29 @@ var Homeland = (function () {
     if (a === "tomine") { S.tab = "mine"; S.visit = null; S.noting = false; S.note = ""; return render(); }
     if (a === "like") { S.liked[S.visit] = !S.liked[S.visit]; return render(); }
     if (a === "note") { S.noting = !S.noting; S.note = ""; return render(); }
-    if (a === "fitem") { S.fitem = el.dataset.id; return render(); }
-    if (a === "fback") { S.fitem = null; return render(); }
+    if (a === "fitem") {                       // 记住列表滚到哪了，返回时原样还回去
+      var fg = root.querySelector(".hp-fgrid"), fm = root.querySelector(".hp-main");
+      S.fscroll = { grid: fg ? fg.scrollTop : 0, main: fm ? fm.scrollTop : 0 };
+      S.fitem = el.dataset.id; S.fview = "iso";
+      return render();
+    }
+    if (a === "fback") { S.fitem = null; S._fb = true; return render(); }
   }
   function onClick(e) {
-    var t = e.target.closest("[data-act],[data-tab],[data-layer],[data-vlayer],[data-sort],[data-series]");
+    var t = e.target.closest("[data-act],[data-tab],[data-layer],[data-vlayer],[data-sort],[data-series],[data-cat],[data-view]");
     if (!t || !root.contains(t)) return;
     if (t.dataset.tab) { S.tab = t.dataset.tab; S.visit = null; S.noting = false; S.note = ""; return render(); }
     if (t.dataset.sort) { S.sort = t.dataset.sort; return render(); }
     if (t.dataset.vlayer) { S.vlayer = t.dataset.vlayer; S.note = ""; return render(); }
     if (t.dataset.series) { S.series = t.dataset.series; S.fitem = null; return render(); }
+    if (t.dataset.cat) { S.cat = t.dataset.cat; S.fitem = null; return render(); }
+    if (t.dataset.view) {                      // 换视角：只重画大图，不重排整个面板
+      S.fview = t.dataset.view;
+      root.querySelectorAll(".hp-viewbtn").forEach(function (b) { b.classList.toggle("on", b.dataset.view === S.fview); });
+      var stg = root.querySelector(".hp-fd-stage");
+      if (stg && window.FurnView && FurnView.has(stg.dataset.fid)) FurnView.show(stg.dataset.fid, S.fview);
+      return;
+    }
     if (t.dataset.layer && !t.dataset.act) { S.layer = t.dataset.layer; S.fitem = null; S.note = ""; return render(); }
     if (t.dataset.act) act(t);
   }
