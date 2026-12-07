@@ -358,6 +358,11 @@ var Store = (function () {
       return { summary: data.meta.userSummary || "", energy: (d && d.energy) || null };
     },
     // 「第一次打开的 2 分钟」走过没有
+    // 家园：每一层「邻居可见」开不开（默认开）、办公室「显示任务内容」（默认关）。放在 meta 里，不改存档版本
+    homeVis: function (layer) { var v = data.meta.homeVis; return !v || v[layer] !== false; },
+    setHomeVis: function (layer, on) { if (!data.meta.homeVis) data.meta.homeVis = {}; data.meta.homeVis[layer] = !!on; save(); },
+    officeShowTasks: function () { return !!data.meta.officeShowTasks; },
+    setOfficeShowTasks: function (on) { data.meta.officeShowTasks = !!on; save(); },
     onboarded: function () { return !!data.meta.onboarded; },
     markOnboarded: function () { if (!data.meta.onboarded) { data.meta.onboarded = Date.now(); save(); } },
     // 今天的电量："low" | "mid" | "high"；null = 跳过了。每天问一次（存在当天的记录里）
