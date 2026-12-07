@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>家具模型预览 · M5</title>
+<style>
+  html,body{margin:0;height:100%;background:#efe4d2;color:#3a3440;overflow:hidden;
+    font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif}
+  #c{position:fixed;inset:0;width:100%;height:100%;display:block}
+  #hd{position:fixed;left:12px;top:12px;padding:8px 12px;background:rgba(255,255,255,.9);
+    border-radius:12px;font-size:13px;line-height:1.5;z-index:5;max-width:min(420px,64vw)}
+  #hd b{font-size:15px}
+  #st{position:fixed;right:12px;top:12px;padding:8px 12px;background:rgba(255,255,255,.9);
+    border-radius:12px;font-size:12px;z-index:5}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hd"><b>家具模型预览</b><br>每个包的真实尺寸（不缩放），卡通材质 + 3 档渐变 + #1b2133 轮廓线<br>
+  名字后面的数字 = 缩放后 x宽 × y高 × z深（米）</div>
+<div id="st">加载中…</div>
+
+<script src="lib/three.min.js"></script>
+<script src="lib/GLTFLoader.js"></script>
+<script src="js/scene/furn-kenney.js"></script>
+<script src="js/scene/furn-kaykit.js"></script>
+<script src="js/scene/furn-sjolle.js"></script>
+<script src="js/scene/furn-sizes.js"></script>
+<script src="js/scene/furn-v3.js"></script>
+<script>
+(function () {
+  var T = THREE;
+  var cv = document.getElementById('c');
+  var renderer = new T.WebGLRenderer({ canvas: cv, antialias: true });
+  renderer.setPixelRatio(1);
+  renderer.setSize(innerWidth, innerHeight);
+  renderer.outputEncoding = T.sRGBEncoding;
+  var scene = new T.Scene();
+  scene.background = new T.Color(0xefe4d2);
+  var cam = new T.PerspectiveCamera(38, innerWidth / innerHeight, .1, 200);
+
+  var hemi = new T.HemisphereLight(0xfff3e0, 0xc9a98a, .85); scene.add(hemi);
+  var sun = new T.DirectionalLight(0xffe6c0, .9); sun.position.set(3, 6, 4); scene.add(sun);
+  var fill = new T.DirectionalLight(0xd8e8f6, .35); fill.position.set(-4, 3, -3); scene.add(fill);
+
+  // 名字 → 尺寸（转换脚本那边量好的，写成 js 是因为 file:// 下 fetch 会被 CORS 挡）
+  var SIZES = window.FURN_SIZES || {};
+  start();
+
+  function label(text) {
+    var c = document.createElement('canvas');
+    c.width = 512; c.height = 96;
+    var x = c.getContext('2d');
+    x.fillStyle = 'rgba(255,255,255,.88)'; x.fillRect(0, 0, 512, 96);
+    x.strokeStyle = '#c8b79a'; x.strokeRect(1, 1, 510, 94);
+    x.fillStyle = '#3a3440'; x.font = 'bold 34px sans-serif'; x.textAlign = 'center';
+    x.fillText(text, 256, 60);
+    var tex = new T.CanvasTexture(c);
+    var sp = new T.Sprite(new T.SpriteMaterial({ map: tex, depthTest: false }));
+    sp.scale.set(1.7, .32, 1);
+    sp.renderOrder = 999;
+    return sp;
+  }
+
+  function start() {
+    window.FurnV3.load(function () {
+      if (window.__ready) return;
+      var ids = window.FurnV3.ids();
+      var info = SIZES || {};
+      var COLS = 5, GAP = 3.4;
+      var rows = Math.ceil(ids.length / COLS);
+      var i = 0;
+      ids.forEach(function (id) {
+        var col = i % COLS, row = Math.floor(i / COLS);
+        var x = (col - (COLS - 1) / 2) * GAP;
+        var z = (row - (rows - 1) / 2) * GAP;
+        var inst = window.FurnV3.make(id, { cast: false });
+        if (!inst) return;
+        inst.position.set(x, 0, z);
+        scene.add(inst);
+        var sz = info[id] ? info[id].size : null;
+        var nm = id + (sz ? '  ' + sz.join(' x ') : '');
+        var lb = label(nm);
+        lb.position.set(x, 0.12, z + 1.0);
+        scene.add(lb);
+        // 垫子（看得出底面在哪）
+        var pad = new T.Mesh(new T.BoxGeometry(1.6, .04, 1.6),
+          new T.MeshToonMaterial({ color: 0xd8c49a }));
+        pad.position.set(x, .02, z);
+        scene.add(pad);
+        i++;
+      });
+      document.getElementById('st').textContent = ids.length + ' 个模型';
+      var w = (COLS * GAP), h = (rows * GAP);
+      cam.position.set(0, h * .62 + 2, h * .78 + 4);
+      cam.lookAt(0, .4, 0);
+      window.__ready = true;
+    });
+  }
+
+  function loop() {
+    requestAnimationFrame(loop);
+    renderer.render(scene, cam);
+  }
+  loop();
+  addEventListener('resize', function () {
+    renderer.setSize(innerWidth, innerHeight);
+    cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix();
+  });
+})();
+</script>
+</body>
+</html>

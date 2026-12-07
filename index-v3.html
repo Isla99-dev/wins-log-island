@@ -584,6 +584,8 @@
     add('js/world/home.js');
     add('js/scene/chars-v3.js');
     add('js/ui/i18n-indoor.js');     // M5 屋里的新文案（中英各一份）
+    add('lib/GLTFLoader.js');         // M5 真模型家具用（js/scene/furn-*.js 是 base64 GLB）
+    add('js/scene/furn-v3.js');       // M5 真模型家具运行时（进屋时才动态加载那三个系列）
     add('js/scene/indoor-v3.js');    // M5 室内小屋（门口触发 + 进屋 / 出屋转场）
     add('js/scene/farm-v3.js');      // M3.6：农田牧场区的农田（开田 / 播种 / 收割）
     add('js/ui/i18n-shop-v3.js');

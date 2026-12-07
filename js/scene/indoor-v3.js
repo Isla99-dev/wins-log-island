@@ -73,7 +73,11 @@ window.IndoorV3 = (function () {
     fade: null, doorEl: null, noticeEl: null,
     near: false,
     pendingExit: null,        // 转场中点的「出去」：排队，等这一轮转场结束再执行
-    savedCam: null            // 进屋前室外的相机状态（出屋还原）
+    savedCam: null,           // 进屋前室外的相机状态（出屋还原）
+    roomRoot: null,           // 房间根节点（真模型家具要挂上去）
+    furnReady: false,         // 真模型家具加载好了没
+    furnCbs: [],              // 等家具加载的回调
+    furnAdded: false          // 真模型家具已经挂进房间了没
   };
 
   function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
@@ -97,35 +101,53 @@ window.IndoorV3 = (function () {
   }
   function hit(x0, x1, z0, z1) { BOXES.push({ x0: x0, x1: x1, z0: z0, z1: z1 }); }
 
-  // 桌子：桌面 + 四条腿
-  function table(g, cx, cz, w, d, h, mat, matTop) {
-    bx(g, w, .08, d, matTop || mat, cx, h, cz);
-    var lx = w / 2 - .08, lz = d / 2 - .08;
-    [[-lx, -lz], [lx, -lz], [-lx, lz], [lx, lz]].forEach(function (p) {
-      bx(g, .09, h - .04, .09, mat, cx + p[0], (h - .04) / 2, cz + p[1]);
-    });
+  /* ---------- 轮廓线：和室外同一种（#1b2133 / 0.7）----------
+     规则照抄 island3d.js 的 edgeAngle()：方块 25°、圆柱/圆锥/圆环 40°、拉伸体 30°，
+     球（叶子、灯泡）不画 —— 圆形的东西不描边，不然会多出一圈硬邦邦的多边形。
+     每块几何体按自己的规则算边 → 变换到组的坐标 → 按材质合并成一个 LineSegments，
+     所以一份材质只多 1 个 draw call（不是每个零件一条线）。
+     线不投影、不挡点选。 */
+  var EDGE = new T.LineBasicMaterial({ color: 0x1b2133, transparent: true, opacity: .7 });
+
+  function edgeAngle(geo) {
+    var t = geo.type;
+    if (t === "BoxGeometry" || t === "BoxBufferGeometry") return 25;
+    if (/Cylinder|Cone|Torus/.test(t)) return 40;
+    if (/Extrude/.test(t)) return 30;
+    return 0;                                  // 球：不描边
   }
-  // 椅子：座面 + 靠背 + 四条腿
-  function chair(g, cx, cz, mat) {
-    bx(g, .46, .08, .46, mat, cx, .44, cz);
-    bx(g, .46, .46, .08, mat, cx, .68, cz + .19);
-    [[-.17, -.17], [.17, -.17], [-.17, .17], [.17, .17]].forEach(function (p) {
-      bx(g, .08, .44, .08, mat, cx + p[0], .22, cz + p[1]);
-    });
+
+  function relMatrix(o, root) {               // 和 art-spec 合并时用的是同一套算法
+    var m = new T.Matrix4().copy(o.matrix);
+    var p = o.parent;
+    while (p && p !== root) { m.premultiply(p.matrix); p = p.parent; }
+    return m;
   }
-  // 书架：两片侧板 + 四层板 + 几本书
-  function shelf(g, cx, cz, mat) {
-    var w = .46, d = 1.9, h = 1.5;
-    bx(g, .06, h, d, mat, cx - w / 2, h / 2, cz);
-    bx(g, .06, h, d, mat, cx + w / 2, h / 2, cz);
-    [.06, .56, 1.06, 1.46].forEach(function (y) { bx(g, w, .05, d, mat, cx, y, cz); });
-    var cols = [A.PAL.doorRed, A.PAL.doorTeal, A.PAL.doorMustard, A.PAL.doorBlue, A.PAL.flowerCoral, A.PAL.leafMid];
-    for (var i = 0; i < 6; i++) {
-      var bw = .1 + (i % 3) * .04, bh = .3 + (i % 2) * .08;
-      var base = (i < 3) ? .09 : .59;
-      bx(g, bw, bh, .26, A.matFlat(cols[i % cols.length], .9),
-        cx - .14 + (i % 3) * .13, base + bh / 2, cz - .62 + Math.floor(i / 3) * 1.2);
-    }
+
+  function addOutlines(group) {
+    group.updateMatrixWorld(true);
+    var buckets = {}, order = [];
+    group.traverse(function (o) {
+      if (!o.isMesh) return;
+      var th = edgeAngle(o.geometry);
+      if (!th) return;
+      var eg = new T.EdgesGeometry(o.geometry, th);
+      if (!eg.attributes.position || !eg.attributes.position.count) { eg.dispose(); return; }
+      eg.applyMatrix4(relMatrix(o, group));
+      var k = o.material.uuid;
+      if (!buckets[k]) { buckets[k] = { geos: [] }; order.push(k); }
+      buckets[k].geos.push(eg);
+    });
+    order.forEach(function (k) {
+      var b = buckets[k], geo = null;
+      try { geo = T.BufferGeometryUtils.mergeBufferGeometries(b.geos, false); } catch (err) { geo = null; }
+      b.geos.forEach(function (gg) { gg.dispose(); });
+      if (!geo) return;
+      var l = new T.LineSegments(geo, EDGE);
+      l.raycast = function () {};              // 线不挡点选
+      l.castShadow = l.receiveShadow = false;
+      group.add(l);
+    });
   }
 
   /* ---------- 墙：每面墙一份材质副本（淡出时只动自己那面） ---------- */
@@ -138,7 +160,13 @@ window.IndoorV3 = (function () {
       teal: A.matFlat(A.PAL.doorTeal, .88).clone(),
       mustard: A.matFlat(A.PAL.doorMustard, .4).clone(),
       rug: A.matFlat(A.PAL.path4, .95).clone(),
-      glass: A.mat(A.PAL.glassDay, { rough: .35, ei: .12, emissive: 0x6d8fa4, transparent: true, opacity: .5 }).clone()
+      // 窗玻璃：给一点暖光（屋里要暖，窗是屋里唯一的「外面」，偏蓝会显冷）
+      glass: A.mat(A.PAL.glassDay, { rough: .35, ei: .32, emissive: 0xffdcae, transparent: true, opacity: .55 }).clone(),
+      // —— 小屋这一版新增的墙上材料（每面墙一份副本，淡出时各自独立）——
+      white: A.matFlat(A.PAL.wallWhite, .92).clone(),      // 挂钟表盘 / 架上的小罐
+      pink: A.matFlat(A.PAL.wallPink, .95).clone(),        // 窗帘
+      amber: A.matFlat(A.PAL.doorMustard, .9).clone(),      // 不透明的琥珀色（灯罩、纸条）
+      glow: A.mat(0xfff2d2, { rough: .5, ei: .95, emissive: 0xffc878 }).clone()   // 暖色小灯串
     };
   }
   // 墙上的材质统一设成 transparent：opacity 要能逐帧改（改了还不用重编译 shader）
@@ -189,6 +217,26 @@ window.IndoorV3 = (function () {
     // 墙上的画
     bx(g, .9, .7, .05, m.wood, -.7, 1.8, R.z0 + .03, false);
     bx(g, .72, .52, .06, m.coral, -.7, 1.8, R.z0 + .07, false);
+    /* —— 窗帘（窗两侧各一片）+ 窗帘杆 ——
+       三条竖褶做出布的起伏，比一块平板像窗帘。帘子挡在玻璃前面一点点。 */
+    var rodY = R.win.y1 + .18, rodW = ww + 1.0;
+    bx(g, rodW, .045, .045, m.wood, wcx, rodY, R.z0 + .17, false);
+    [[R.win.x0 - .32], [R.win.x1 + .02]].forEach(function (c) {
+      for (var i = 0; i < 3; i++) {
+        bx(g, .10, 1.32, .11 + (i === 1 ? .035 : 0), m.pink,
+          c[0] + i * .105, 1.56, R.z0 + .16, false);
+      }
+    });
+    /* —— 软木板（窗右边，专注区那块）——
+       板是软木色（path4），上下压一条深木条，板上钉几张小纸条。 */
+    bx(g, .85, .85, .045, m.rug, 3.14, 1.62, R.z0 + .035, false);
+    bx(g, .91, .05, .06, m.wood, 3.14, 2.06, R.z0 + .045, false);
+    bx(g, .91, .05, .06, m.wood, 3.14, 1.18, R.z0 + .045, false);
+    [[2.90, 1.80, m.coral, .1], [3.24, 1.70, m.amber, -.16],
+    [3.03, 1.42, m.teal, .07], [3.34, 1.44, m.coral, -.22]].forEach(function (n) {
+      var note = bx(g, .15, .19, .012, n[2], n[0], n[1], R.z0 + .07, false);
+      note.rotation.z = n[3];
+    });
     // 踢脚线
     bx(g, R.x1 - R.x0, .16, .06, m.trim, 0, .08, R.z0 + .03, false);
     regWall(g, 'z', nz, R.x0 - t, R.x1 + t);
@@ -211,6 +259,16 @@ window.IndoorV3 = (function () {
     bx(g, dw + .2, .1, .1, m.trim, R.doorX, dh + .05, R.z1 + .03, false);
     bx(g, .08, .08, .08, m.mustard, R.doorX + .42, 1.02, R.z1 + .11, false);
     bx(g, 1.2, .04, .55, m.rug, R.doorX, .02, R.z1 - .42, false);
+    /* —— 墙上置物架（门右边，陪伴区上方）——
+       一块搁板 + 两个托架 + 架上的小东西（书、小罐、一只小瓶）。 */
+    var shy = 1.68, shx = .95, shz = R.z1 - .11;
+    bx(g, 1.30, .05, .22, m.wood, shx, shy, shz, false);
+    bx(g, .06, .17, .16, m.wood, shx - .52, shy - .10, shz, false);
+    bx(g, .06, .17, .16, m.wood, shx + .52, shy - .10, shz, false);
+    bx(g, .10, .26, .16, m.coral, shx - .44, shy + .155, shz, false);
+    bx(g, .085, .22, .16, m.teal, shx - .31, shy + .135, shz, false);
+    bx(g, .13, .19, .13, m.white, shx - .09, shy + .12, shz, false);
+    bx(g, .11, .21, .11, m.amber, shx + .16, shy + .13, shz, false);
     // 踢脚线
     bx(g, R.x1 - R.x0, .16, .06, m.trim, 0, .08, R.z1 - .03, false);
     regWall(g, 'z', sz, R.x0 - t, R.x1 + t);
@@ -224,6 +282,33 @@ window.IndoorV3 = (function () {
     var wx = R.x0 - t / 2;
     bx(g, t, H, R.z1 - R.z0 + t, m.wall, wx, H / 2, 0, false);
     bx(g, .06, .16, R.z1 - R.z0, m.trim, R.x0 + .03, .08, 0, false);
+    /* —— 挂画（床上方）—— */
+    bx(g, .05, .58, .74, m.wood, R.x0 + .035, 1.60, -1.75, false);
+    bx(g, .07, .44, .60, m.teal, R.x0 + .045, 1.60, -1.75, false);
+    bx(g, .09, .17, .23, m.coral, R.x0 + .05, 1.53, -1.68, false);
+    /* —— 墙上的一串暖色小灯（休息区）——
+       一条下垂的细线（深木色）+ 一串小灯泡（自发光暖黄）。
+       灯泡只是「看起来是亮的」，不额外加光源（屋里最多两盏暖色点光源）。 */
+    var LP = [], li, lu, lz, ly;
+    for (li = 0; li <= 8; li++) {
+      lu = li / 8;
+      lz = -3.05 + lu * 2.35;
+      ly = 2.42 - .30 * Math.sin(lu * Math.PI);
+      LP.push([R.x0 + .18, ly, lz]);
+    }
+    function strut(a, b, w, mat) {
+      var dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
+      var len = Math.hypot(dx, dy, dz);
+      var mm = A.add(g, new T.BoxGeometry(w, len, w), mat,
+        (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2, false);
+      mm.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), new T.Vector3(dx, dy, dz).normalize());
+      return mm;
+    }
+    for (li = 0; li < LP.length - 1; li++) strut(LP[li], LP[li + 1], .022, m.wood);
+    for (li = 0; li < LP.length; li++) {
+      var bl = A.add(g, new T.SphereGeometry(.05, 10, 8), m.glow, LP[li][0] + .03, LP[li][1] - .08, LP[li][2], false);
+      bl.scale.set(1, 1.25, 1);
+    }
     regWall(g, 'x', wx, R.z0 - t, R.z1 + t);
     return g;
   }
@@ -235,7 +320,124 @@ window.IndoorV3 = (function () {
     var wx = R.x1 + t / 2;
     bx(g, t, H, R.z1 - R.z0 + t, m.wall, wx, H / 2, 0, false);
     bx(g, .06, .16, R.z1 - R.z0, m.trim, R.x1 - .03, .08, 0, false);
+    /* —— 挂钟（沙发正上方）—— */
+    var kx = R.x1 - .07, ky = 2.02, kz = .30;
+    var kb = A.add(g, new T.CylinderGeometry(.17, .17, .07, 24), m.wood, kx, ky, kz, false);
+    kb.rotation.z = Math.PI / 2;
+    var kf = A.add(g, new T.CylinderGeometry(.145, .145, .085, 24), m.white, kx - .012, ky, kz, false);
+    kf.rotation.z = Math.PI / 2;
+    var khg = new T.BoxGeometry(.022, .10, .016); khg.translate(0, .05, 0);
+    var kh1 = A.add(g, khg, m.coral, kx - .058, ky, kz, false); kh1.rotation.x = .75;
+    var khg2 = new T.BoxGeometry(.018, .14, .013); khg2.translate(0, .07, 0);
+    var kh2 = A.add(g, khg2, m.coral, kx - .058, ky, kz, false); kh2.rotation.x = -.45;
     regWall(g, 'x', wx, R.z0 - t, R.z1 + t);
+    return g;
+  }
+
+  /* ==================== 家具位置表（下一步做室内走路 / 碰撞直接用） ====================
+     屋里每一件家具都登记在这张表里：id、分区、名字、中心点、尺寸（宽 x 深 x 高）、占位盒。
+     尺寸按屋里的小人身高校准 —— 小人实高 1.69m（chibi 本体 0.84 × 场景缩放 2.0）：
+       床   长 3.00 = 1.78 × 身高   宽 2.35 = 1.39 × 身高
+       桌   高 0.76 = 0.45 × 身高   椅 座高 0.44 = 0.26 × 身高
+       沙发 坐高 0.44 / 背高 0.88   书架 高 1.55   绿植 高 1.50
+     坐标：x 左右（-3.8 左墙 / 3.8 右墙），z 前后（-3.3 后墙 = 窗 / 3.3 前墙 = 门）。
+     box 是「占位盒」：下一步做室内碰撞时直接拿去当挡路矩形。
+     这一版只登记、不做碰撞逻辑（碰撞是下一步的事）。 */
+  var FURN = [];
+  function reg(id, zone, name, cx, cz, w, d, h, box, note) {
+    FURN.push({ id: id, zone: zone, name: name, c: [cx, cz], size: [w, d, h], box: box, note: note || "" });
+    if (box) hit(box[0], box[1], box[2], box[3]);
+  }
+
+  /* 家具用的材质：全部沿用 art-spec 的色板 / 木纹贴图，不新增任何美术资源。
+     同一件东西共用同一份材质实例 —— 合并之后一份材质 = 1 个 draw call。 */
+  function furnMats() {
+    return {
+      floor: A.matWood(5, false),           // 木地板
+      wood: A.matWood(2, true),             // 深木：床架 / 桌腿 / 椅 / 柜 / 书架 / 茶几
+      woodL: A.matWood(1, false),           // 浅木：桌面 / 层板
+      white: A.matFlat(A.PAL.wallWhite, .92),
+      cream: A.matFlat(A.PAL.wallCream, .95),
+      pink: A.matFlat(A.PAL.wallPink, .95),
+      amber: A.matFlat(A.PAL.doorMustard, .9),
+      coral: A.matFlat(A.PAL.flowerCoral, .9),
+      clay: A.matFlat(A.PAL.roofClay, .9),
+      teal: A.matFlat(A.PAL.doorTeal, .88),
+      leaf: A.matFlat(A.PAL.leafMid, .9),
+      leaf2: A.matFlat(A.PAL.leafTop, .9),
+      soil: A.matFlat(A.PAL.soil, .95),
+      lamp: A.mat(0xfff2d2, { rough: .55, ei: .95, emissive: 0xffc878 }),   // 灯泡（暖）
+      screen: A.mat(0xd8ecf6, { rough: .35, ei: .8, emissive: 0x8ec4dc })   // 笔记本屏幕
+    };
+  }
+
+  /* 真模型家具加载好了：挂进房间，放行等着进屋的人 */
+  function onFurnLoaded() {
+    if (S.furnReady) return;
+    S.furnReady = true;
+    attachReal();          // 房间还没建好也没关系：start() 会补挂一次
+    var cbs = S.furnCbs; S.furnCbs = [];
+    cbs.forEach(function (cb) { try { cb(); } catch (e) { } });
+  }
+  /* 把真模型家具挂进房间（只挂一次） */
+  function attachReal() {
+    if (!S.roomRoot || S.furnAdded) return;
+    S.furnAdded = true;
+    S.roomRoot.add(buildRealFurniture());
+  }
+  /* 进屋前等家具 —— 转场那 300ms 黑屏正好把加载藏住 */
+  function furnReady(cb) {
+    if (S.furnReady) { cb(); return; }
+    S.furnCbs.push(cb);
+  }
+
+  /* ==================== 家具（M5：换成安装包里的真模型） ====================
+     这屋里的家具原来是我用方块拼的，现在换成 Kenney / KayKit / sjolle 三个包里的 3D 模型。
+     **位置、朝向、碰撞表（hit 进去的那些矩形）一个字没改** —— 变的只有模型本身：
+       · 家具还是原来那些槽位（床 -2.54/-1.72、书桌 1.50/-2.92 …）
+       · 碰撞盒（reg 的 box）还是原来那些，人走的路线、挡路的范围一点没变
+       · 屋子尺寸、地板、墙、门、窗、镜头、淡出逻辑一点没动
+     每个模型 = 1 个网格（共享卡通材质：白 + 顶点色 + 3 档渐变）+ 1 份轮廓线（#1b2133 / 0.7）。
+     模型的缩放和「原点在底部中心」在转换期就烘进 GLB 了（见 js/scene/furn-*.js 的生成脚本）。
+
+     摆放表：[模型id, x, z, 离地y, 绕Y转, 是否投影, 说明]
+     —— 「原朝向」统一是 +z。审核时逐个量过：椅背 / 床头 / 柜门 / 书架开口在哪一头。
+        椅子朝 -z（正对书桌）；书架和沙发转 -90°（开口/靠背贴右墙，开口朝屋里）。 */
+  var REAL = [
+    /* 休息区（左后角） */
+    ['bed_single_A', -2.54, -1.72, 0, 0, true, 'KayKit 单人床：长 3.00 正好顶到后墙，床头在 -z'],
+    ['cabinetBed', -1.02, -2.86, 0, 0, true, 'Kenney 床头柜：抽屉面朝屋里'],
+    ['books', -1.12, -2.88, .536, 0, false, '床头柜上的一摞书'],
+    ['tablecupwood01', -0.90, -2.80, .536, 0, false, '床头柜上的杯子'],
+    /* 专注区（后右，靠窗） */
+    ['desk', 1.50, -2.84, 0, 0, true, 'Kenney 书桌：抽屉面朝屋里，背板贴后墙'],
+    ['chair', 1.50, -2.12, 0, Math.PI, true, 'Kenney 椅子：正对书桌'],
+    ['laptop', 1.16, -2.94, .884, 0, false, '桌上的笔记本（屏幕在 -z）'],
+    ['book_set', 1.85, -2.60, .884, 0, false, '桌上的一摞书'],
+    ['lampRoundTable', 2.16, -3.02, .884, 0, false, '桌上的台灯（暖色点光源 1 跟着它）'],
+    ['tablecupwood01', 0.84, -2.72, .884, 0, false, '桌上的马克杯'],
+    ['plantSmall2', 0.84, -3.08, .884, 0, false, '桌上小盆栽'],
+    ['bookcaseOpen', 3.51, -2.20, 0, -Math.PI / 2, true, 'Kenney 书架：开口朝屋里'],
+    /* 陪伴区（前右角） */
+    ['rugRound', 1.15, 1.30, 0, 0, false, '圆地毯（只踩不挡路，不进碰撞表）'],
+    ['loungeSofa', 3.32, 1.32, 0, -Math.PI / 2, true, 'Kenney 双人沙发：背靠右墙'],
+    ['tableCoffeeSquare', 1.20, 1.32, .02, 0, true, 'Kenney 茶几：方形的，比原来的方块深一点'],
+    ['lampRoundFloor', 3.42, 2.80, 0, 0, false, 'Kenney 落地灯（暖色点光源 2）'],
+    /* 玄关（前左角） */
+    ['pottedPlant', -3.15, 2.55, 0, 0, true, 'Kenney 大绿植']
+  ];
+
+  /* 真模型家具：进屋前先等模型加载完（进屋转场有 300ms 黑屏，正好藏住加载） */
+  function buildRealFurniture() {
+    var g = new T.Group();
+    if (!window.FurnV3) return g;
+    REAL.forEach(function (r) {
+      var inst = window.FurnV3.make(r[0], { cast: r[5] !== false });
+      if (!inst) return;
+      inst.position.set(r[1], r[3] || 0, r[2]);
+      inst.rotation.y = r[4] || 0;
+      g.add(inst);
+    });
     return g;
   }
 
@@ -243,51 +445,103 @@ window.IndoorV3 = (function () {
   function buildFurniture() {
     var R = ROOM, W = R.x1 - R.x0, D = R.z1 - R.z0;
     var g = new T.Group();
-    var mWoodD = A.matWood(2, true);
-    var mFloor = A.matWood(5, false);
+    var m = furnMats();
 
-    /* 地板 */
-    var floor = bx(g, W + R.wallT * 2, .18, D + R.wallT, mFloor, 0, -.09, 0, false);
+    /* ---------- 地板 ---------- */
+    var floor = bx(g, W + R.wallT * 2, .18, D + R.wallT, m.floor, 0, -.09, 0, false);
     floor.receiveShadow = true;
+    reg("floor", "shell", "木地板", 0, 0, W, D, .18, null, "整块地板，不挡路");
 
-    /* 书桌（窗下）+ 椅子 + 桌上小盆栽 —— 专注区 */
-    table(g, 1.5, -2.85, 1.7, .62, .72, mWoodD);
-    hit(.62, 2.38, -3.18, -2.52);
-    chair(g, 1.5, -2.05, mWoodD);
-    hit(1.24, 1.76, -2.31, -1.79);
-    bx(g, .18, .2, .18, A.matFlat(A.PAL.roofClay, .9), 2.16, .86, -2.86);
-    bx(g, .26, .22, .26, A.matFlat(A.PAL.leafMid, .9), 2.16, 1.06, -2.86);
+    /* ================= 休息区（左后角） =================
+       大床 → KayKit bed_single_A（真模型）。
+       位置 / 尺寸 / 碰撞盒跟原来一模一样：
+       长 3.00 × 宽 2.35（1.78 / 1.39 倍身高），床头贴后墙。 */
+    var bedX0 = -3.72, bedX1 = -1.37, bedZ0 = -3.22, bedZ1 = -0.22;
+    var bcx = (bedX0 + bedX1) / 2, bcz = (bedZ0 + bedZ1) / 2;
+    reg("bed", "rest", "大床", bcx, bcz, 2.35, 3.00, .70,
+      [bedX0, bedX1, bedZ0, bedZ1], "床头贴后墙；长 1.78×身高 / 宽 1.39×身高（模型：KayKit bed_single_A）");
 
-    /* 床（靠左墙）—— 陪伴区 */
-    bx(g, 1.5, .26, 2.1, mWoodD, -2.85, .13, .6);
-    bx(g, 1.42, .18, 2.0, A.matFlat(A.PAL.wallMint, .92), -2.85, .35, .6);
-    bx(g, .9, .14, .42, A.matFlat(A.PAL.fence, .88), -2.85, .5, -.13);
-    hit(-3.62, -2.08, -.47, 1.67);
+    // 床头柜（床左边）→ Kenney cabinetBed
+    var nx = -1.02, nz = -2.86;
+    reg("nightstand", "rest", "床头柜", nx, nz, .54, .52, .57,
+      [nx - .27, nx + .27, nz - .26, nz + .26], "床左侧，上面一摞书 + 一个杯子（模型：Kenney cabinetBed）");
 
-    /* 书架（靠右墙）—— 陪伴区 */
-    shelf(g, 3.48, 1.2, mWoodD);
-    hit(3.22, 3.74, .22, 2.18);
+    // 拖鞋（床边地上：踩得到，但不挡走路，不进碰撞表）
+    [[-1.18, -1.42, .18], [-1.00, -1.63, -.12]].forEach(function (s) {
+      var sg = new T.Group(); sg.position.set(s[0], 0, s[1]); sg.rotation.y = s[2]; g.add(sg);
+      A.add(sg, new T.BoxGeometry(.13, .022, .26), m.amber, 0, .011, 0, false);
+      var tp = A.add(sg, new T.SphereGeometry(.065, 10, 8), m.amber, 0, .022, -.07, false);
+      tp.scale.set(1, .75, .9);
+    });
 
-    /* 地毯 + 小凳（陪伴区，助手站的地方附近） */
-    bx(g, 2.4, .03, 1.7, A.matFlat(A.PAL.wallPink, .95), -.3, .015, 1.0, false);
-    bx(g, .5, .07, .5, A.matFlat(A.PAL.doorMustard, .9), -.3, .36, 1.0);
-    bx(g, .12, .32, .12, A.matFlat(A.PAL.woodDark, .9), -.3, .16, 1.0);
-    hit(-.58, -.02, .72, 1.28);
+    /* ================= 专注区（后右，靠窗） ================= */
+    // 书桌 → Kenney desk（1.69 宽 × 0.88 高 × 0.90 深）
+    var dx = 1.50, dz = -2.92, dw = 1.70, dd = .62, dh = .76;
+    reg("desk", "focus", "书桌", dx, dz, dw, dd, dh,
+      [dx - dw / 2, dx + dw / 2, dz - dd / 2, dz + dd / 2], "窗正下方；桌面高 0.76 = 0.45×身高（模型：Kenney desk）");
 
-    /* 落地灯（后右角） */
-    var lx = 3.3, lz = -2.85;
-    bx(g, .3, .06, .3, A.matFlat(A.PAL.woodDark, .9), lx, .03, lz);
-    bx(g, .07, 1.3, .07, A.matFlat(A.PAL.woodDark, .9), lx, .68, lz);
-    bx(g, .4, .3, .4, A.matFlat(A.PAL.fence, .88), lx, 1.45, lz);
-    hit(lx - .2, lx + .2, lz - .2, lz + .2);
+    // 椅子 → Kenney chair（正对书桌）
+    var chx = 1.50, chz = -2.12;
+    reg("chair", "focus", "书桌椅", chx, chz, .46, .46, .87,
+      [chx - .23, chx + .23, chz - .23, chz + .23], "坐高 0.44 = 0.26×身高（模型：Kenney chair）");
 
+    // 书架（靠右墙，就在书桌旁边）→ Kenney bookcaseOpen
+    var shx = 3.57, shz = -2.20, shd = .46, shl = 1.50, shh = 1.55;
+    reg("bookshelf", "focus", "书架", shx, shz, shd, shl, shh,
+      [shx - shd / 2, shx + shd / 2, shz - shl / 2, shz + shl / 2], "靠右墙，书桌旁边（模型：Kenney bookcaseOpen）");
+
+    /* ================= 陪伴区（前右角） ================= */
+    // 圆地毯 → Kenney rugRound（只踩不挡路）
+    var rgx = 1.15, rgz = 1.30;
+    reg("rug", "buddy", "圆地毯", rgx, rgz, 2.60, 2.60, .022, null, "只踩不挡路，不进碰撞表（模型：Kenney rugRound）");
+
+    // 双人小沙发 → Kenney loungeSofa（靠右墙，脸朝屋里）
+    var sfx = 3.35, sfz = 1.32;
+    reg("sofa", "buddy", "双人小沙发", sfx, sfz, .86, 1.55, .88,
+      [2.90, 3.78, .50, 2.14], "靠右墙；坐高 0.44 / 背高 0.88（模型：Kenney loungeSofa）");
+
+    // 小茶几 → Kenney tableCoffeeSquare
+    var tbx = 1.20, tbz = 1.32;
+    reg("coffee", "buddy", "小茶几", tbx, tbz, .95, .55, .46,
+      [tbx - .475, tbx + .475, tbz - .275, tbz + .275], "地毯上（模型：Kenney tableCoffeeSquare）");
+
+    // 猫窝（三个包里没有猫窝，还是原来的方块拼的）
+    var cbx = 2.30, cbz = 2.58;
+    A.add(g, new T.CylinderGeometry(.34, .28, .20, 20, 1, true), m.white, cbx, .10, cbz, true);
+    A.add(g, new T.CylinderGeometry(.34, .34, .04, 20), m.white, cbx, .20, cbz, true);
+    A.add(g, new T.CylinderGeometry(.27, .27, .07, 18), m.coral, cbx, .17, cbz, false);
+    reg("catbed", "buddy", "猫窝", cbx, cbz, .68, .68, .24,
+      [cbx - .34, cbx + .34, cbz - .34, cbz + .34], "小圆窝 + 一块垫子");
+
+    // 落地灯 → Kenney lampRoundFloor（暖色点光源 2：陪伴区角落）
+    var flx = 3.42, flz = 2.80;
+    reg("floorlamp", "buddy", "落地灯", flx, flz, .42, .42, 1.60,
+      [flx - .21, flx + .21, flz - .21, flz + .21], "暖色点光源 2（陪伴区角落）（模型：Kenney lampRoundFloor）");
+
+    /* ================= 玄关 / 角落 ================= */
+    // 一株大绿植（前左角）→ Kenney pottedPlant
+    var gx = -3.15, gz = 2.55;
+    reg("plant", "entry", "大绿植", gx, gz, .62, .62, 1.50,
+      [gx - .31, gx + .31, gz - .31, gz + .31], "前左角，高 1.5（模型：Kenney pottedPlant）");
+
+    addOutlines(g);                          // 轮廓线（先算：合并后就没有原始几何体了）
     A.mergeByMaterial(g);
+    /* 投影：只让「大件实木」投影（床 / 沙发 / 书架 / 桌 / 椅 / 花盆）。
+       地毯、薄片、小物件一律不投 —— 屋里要干净，不能出现黑色三角形的脏影。
+       合并之后每份材质只有一个网格，所以在这里统一按材质定 castShadow。 */
+    var NO_CAST = [m.floor, m.cream, m.amber, m.coral, m.teal, m.leaf, m.leaf2, m.soil, m.lamp, m.screen];
+    g.children.forEach(function (mm) {
+      if (!mm.isMesh) return;
+      mm.castShadow = NO_CAST.indexOf(mm.material) < 0;
+      mm.receiveShadow = true;
+    });
     return g;
   }
 
   function buildRoom() {
     BOXES.length = 0;
     WALLS.length = 0;
+    FURN.length = 0;
     var root = new T.Group();
     root.add(buildWallN());
     root.add(buildWallS());
@@ -297,17 +551,24 @@ window.IndoorV3 = (function () {
     return root;
   }
 
-  /* ---------- 室内相机 ---------- */
+  /* ---------- 室内相机 ----------
+     far 从 1200 收到 60：屋里最大 7.6 米，镜头最远也只到 15 米左右，
+     但 near/far 从 0.5/1200 变成 0.5/60 之后深度精度提升约 40 倍 ——
+     SSAO 的深度比较不再被量化误差搞脏，墙面上不会糊出一块块脏斑。
+     （原来的 0.5/1200 是照抄室外的，室外场景大才需要那么远的 far。） */
   function buildCam() {
-    var c = new T.PerspectiveCamera(ILIM.fov, 1.6, .5, 1200);
+    var c = new T.PerspectiveCamera(ILIM.fov, 1.6, .5, 60);
     c.position.set(0, 4, 6);
     c.lookAt(0, 1.05, 0);
     return c;
   }
 
-  /* ---------- 灯光：屋里自己的 ---------- */
+  /* ---------- 灯光：屋里自己的 ----------
+     整体暖色调：半球光暖白 + 一盏暖阳 + 一盏暖补光 + **两盏**暖色点光源
+     （书桌上的台灯、陪伴区角落的落地灯 —— 屋里最多两盏点光源，就这两盏）。
+     墙上那串暖色小灯只是「看起来是亮的」（自发光材质），不占光源名额。 */
   function buildLights(sc) {
-    sc.add(new T.HemisphereLight(0xfff3de, 0x8a7a62, .5));
+    sc.add(new T.HemisphereLight(0xfff3de, 0x8a7a62, .58));
     var sun = new T.DirectionalLight(0xffe6c0, .95);
     sun.position.set(4.2, 7.2, 5.4);
     sun.target.position.set(-.5, 0, -.6);
@@ -319,12 +580,19 @@ window.IndoorV3 = (function () {
     sun.shadow.bias = -.0012;
     sun.shadow.normalBias = .02;
     sc.add(sun); sc.add(sun.target);
-    var fill = new T.DirectionalLight(0xdfe8f2, .2);
-    fill.position.set(-3.4, 2.6, 4.2);
-    sc.add(fill);
-    var lamp = new T.PointLight(0xffd9a0, .5, 5.5);
-    lamp.position.set(3.3, 1.45, -2.85);
-    sc.add(lamp);
+    // 补光：从左后打过来，把休息区（床）那一侧的暗面提起来（原来偏冷，这里改成暖色）
+    var fill = new T.DirectionalLight(0xffe3c0, .30);
+    fill.position.set(-3.6, 2.8, -3.2);
+    fill.target.position.set(0, 1, 0);
+    sc.add(fill); sc.add(fill.target);
+    // 暖色点光源 1：书桌上的台灯
+    var deskLamp = new T.PointLight(0xffd9a0, .55, 2.8);
+    deskLamp.position.set(2.16, 1.42, -2.98);   // 跟着 Kenney 台灯的灯泡高度（台灯 0.72 高，放在 0.88 的桌面上）
+    sc.add(deskLamp);
+    // 暖色点光源 2：陪伴区角落的落地灯
+    var floorLamp = new T.PointLight(0xffd9a0, .60, 4.4);
+    floorLamp.position.set(3.42, 1.78, 2.80);   // 跟着 Kenney 落地灯的灯罩（整灯 1.98 高）
+    sc.add(floorLamp);
   }
 
   /* ==================== 墙的淡出 ====================
@@ -498,10 +766,14 @@ window.IndoorV3 = (function () {
       if (S.ssao) {
       S.ssao.scene = S.scene; S.ssao.camera = S.cam;
       // 室外那套 AO：kernelRadius = 8（世界单位）——屋里才 7.6 米大，
-      // 8 米的采样半径会把整间屋糊成一块脏斑。屋里换成小半径 + 同步缩小的深度阈值。
-      S.ssao.kernelRadius = .5;
-      S.ssao.minDistance = .000025;
-      S.ssao.maxDistance = .00055;
+      // 8 米的采样半径会把整间屋糊成一块脏斑。
+      // 屋里这一版：半径收到 .25（只留很近的一点接触阴影），
+      // 深度阈值同步放大（相机 far 也从 1200 收到 60，归一化深度跟着变）。
+      // 之前用 .5 / .000025 / .00055 时，墙面上会糊出一块块方形脏斑（AO 采样深度差
+      // 落在量化误差里），现在干净了。
+      S.ssao.kernelRadius = .25;
+      S.ssao.minDistance = .0006;
+      S.ssao.maxDistance = .006;
     }
       if (S.tilt) S.tilt.uniforms.amount.value = 0;   // 屋里不要移轴微缩
       S.on = true;
@@ -539,14 +811,16 @@ window.IndoorV3 = (function () {
     hideDoor();
     fade(true);
     setTimeout(function () {
-      swap(true);
-      fade(false);
-      setTimeout(function () {
-        S.busy = false;
-        if (cb) cb();
-        // 淡入期间就点了「出去」→ 这时候排上队，等淡入完了再出去
-        if (S.pendingExit) { var pe = S.pendingExit; S.pendingExit = null; exit(pe); }
-      }, FADE_MS);
+      furnReady(function () {
+        swap(true);
+        fade(false);
+        setTimeout(function () {
+          S.busy = false;
+          if (cb) cb();
+          // 淡入期间就点了「出去」→ 这时候排上队，等淡入完了再出去
+          if (S.pendingExit) { var pe = S.pendingExit; S.pendingExit = null; exit(pe); }
+        }, FADE_MS);
+      });
     }, FADE_MS);
     return true;
   }
@@ -713,7 +987,12 @@ window.IndoorV3 = (function () {
     }
     S.scene = new T.Scene();
     S.scene.background = new T.Color(0xefe4d2);
-    S.scene.add(buildRoom());
+    S.roomRoot = buildRoom();
+    S.scene.add(S.roomRoot);
+    /* 真模型家具：模型到了才挂（页面一加载就开始取，见文件末尾）。
+       早挂会挂出一个空组 —— 那时候 FurnV3.make() 还取不到模型，
+       而 furnAdded 一置真，后面模型到了也不会再挂一次。 */
+    if (S.furnReady) attachReal();
     buildLights(S.scene);
     S.cam = buildCam();
     ensureDom();
@@ -731,6 +1010,12 @@ window.IndoorV3 = (function () {
     requestAnimationFrame(wait);
   })();
 
+  /* 真模型家具：页面刚加载就开始取那三个系列的 base64 GLB（约 1MB），
+     不用等 __bench —— 玩家从室外走到门口要好几秒，这段时间正好把模型取回来。
+     进屋转场还有 300ms 黑屏兜底，万一没取完也不至于看见半屋家具。 */
+  if (window.FurnV3) window.FurnV3.load(onFurnLoaded);
+  else onFurnLoaded();
+
   return {
     start: start,
     active: function () { return S.on; },
@@ -745,6 +1030,8 @@ window.IndoorV3 = (function () {
     nearestWalkable: nearestWalkable,
     resolve: resolve,
     room: ROOM,
+    /* 家具位置表：id / 分区 / 名字 / 中心点 / 尺寸 / 占位盒 —— 下一步做室内走路与碰撞直接用 */
+    furn: function () { return FURN; },
     state: function () {
       return {
         on: S.on, busy: S.busy, near: S.near,

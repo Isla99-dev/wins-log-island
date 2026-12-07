@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>单件家具朝向 · M5</title>
+<style>
+  html,body{margin:0;height:100%;background:#efe4d2;color:#3a3440;overflow:hidden;
+    font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif}
+  #c{position:fixed;inset:0;width:100%;height:100%;display:block}
+  #hd{position:fixed;left:12px;top:12px;padding:8px 12px;background:rgba(255,255,255,.92);
+    border-radius:12px;font-size:14px;z-index:5;line-height:1.7}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hd"></div>
+<script src="lib/three.min.js"></script>
+<script src="lib/GLTFLoader.js"></script>
+<script src="js/scene/furn-kenney.js"></script>
+<script src="js/scene/furn-kaykit.js"></script>
+<script src="js/scene/furn-sjolle.js"></script>
+<script src="js/scene/furn-sizes.js"></script>
+<script src="js/scene/furn-v3.js"></script>
+<script>
+(function () {
+  var T = THREE;
+  var cv = document.getElementById('c');
+  var renderer = new T.WebGLRenderer({canvas: cv, antialias: true});
+  renderer.setPixelRatio(1);
+  renderer.setSize(innerWidth, innerHeight);
+  renderer.outputEncoding = T.sRGBEncoding;
+  var scene = new T.Scene();
+  scene.background = new T.Color(0xefe4d2);
+  var cam = new T.PerspectiveCamera(32, innerWidth / innerHeight, .05, 200);
+  var hemi = new T.HemisphereLight(0xfff3e0, 0xc9a98a, .9); scene.add(hemi);
+  var sun = new T.DirectionalLight(0xffe6c0, .95); sun.position.set(2, 6, 7); scene.add(sun);
+  var fill = new T.DirectionalLight(0xd8e8f6, .3); fill.position.set(-5, 3, 2); scene.add(fill);
+  var grid = new T.GridHelper(8, 16, 0x9c8a6a, 0xcbbb9c);
+  grid.position.y = 0.001; scene.add(grid);
+
+  var holder = new T.Group(); scene.add(holder);
+  var arrow = new T.Mesh(
+    new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute(
+      [-0.12,0,-0.55,  0.12,0,-0.55,  0,0.24,-0.92], 3)),
+    new T.MeshBasicMaterial({color: 0xd03830, side: T.DoubleSide}));
+  scene.add(arrow);
+
+  window.__show = function (id, camZ) {
+    while (holder.children.length) holder.remove(holder.children[0]);
+    var g = window.FurnV3.make(id, {cast: false});
+    if (!g) return false;
+    holder.add(g);
+    var sz = (window.FURN_SIZES[id] || {}).size || [1,1,1];
+    arrow.position.set(-Math.max(sz[0], sz[2]) * 0.5, 0.01, 0);
+    var d = Math.max(sz[0], sz[1], sz[2]) * 1.7 + 0.6;
+    cam.position.set(0, sz[1] * 0.6 + 0.12, camZ * d);
+    cam.lookAt(0, sz[1] * 0.45, 0);
+    cam.updateProjectionMatrix();
+    document.getElementById('hd').innerHTML =
+      '<b>' + id + '</b>  ' + sz.join(' x ') + '  —— 相机在 ' +
+      (camZ > 0 ? '+z（正面）' : '-z（背面）') +
+      '，红色箭头指 <b>+z</b>';
+    return true;
+  };
+  function loop() { requestAnimationFrame(loop); renderer.render(scene, cam); }
+  loop();
+  window.FurnV3.load(function () { window.__ready = true; });
+})();
+</script>
+</body>
+</html>
