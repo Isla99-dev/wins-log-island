@@ -353,8 +353,17 @@
   }
 
   function handleClick(cx, cy, isTouch) {
-    // M5：在屋里的时候，室外这一套点按（走地面 / 弹信息卡 / 农田 / 摆放格子）全不生效
-    if (window.IndoorV3 && IndoorV3.active()) { hideCard(); return; }
+    // M5：在屋里的时候，室外这一套点按（弹信息卡 / 农田 / 摆放格子）全不生效
+    if (window.IndoorV3 && IndoorV3.active()) {
+      hideCard();
+      // M5 第 1b 步：屋里点地面 → 小人走过去（家具和墙挡路）
+      if (window.CharsV3 && CharsV3.noteClick) CharsV3.noteClick();
+      if (window.CharsV3 && CharsV3.walkTo) {
+        var ig = IndoorV3.groundAt(cx, cy);
+        if (ig) CharsV3.walkTo(ig.x, ig.z);
+      }
+      return;
+    }
     // 开田模式：点田片区里的空地 → 交给农场玩法（farm-ui.js 弹窗问价格）
     if (window.FarmV3 && FarmV3.picking()) {
       var fc = FarmV3.pickAt(cx, cy);

@@ -697,7 +697,13 @@ window.CharsV3 = (function () {
     P.lastDx = dx; P.lastDz = dz;
     // 兜底：万一蹭到房子 / 栅栏 / 树干 / 信箱，挤出来（表里有登记的）
     var ox = P.x - dx / d * step, oz = P.z - dz / d * step;   // 这一小步之前的位置
-    if (window.WorldCollide) {
+    if (S.indoor) {
+      // 屋里：用自己的碰撞盒（家具）兜底 —— 室外的碰撞表是另一个场景的坐标，不能拿来用
+      if (window.IndoorV3) {
+        var ir = IndoorV3.resolve(P.x, P.z, .34);
+        if (Math.abs(ir.x - P.x) > .01 || Math.abs(ir.z - P.z) > .01) { P.x = ir.x; P.z = ir.z; }
+      }
+    } else if (window.WorldCollide) {
       var r = WorldCollide.resolve(P.x, P.z, 1.0, .3);
       if (Math.abs(r.x - P.x) > .001 || Math.abs(r.z - P.z) > .001) { P.x = r.x; P.z = r.z; }
     }
@@ -827,10 +833,29 @@ window.CharsV3 = (function () {
     }
     return ok.length ? ok : null;
   }
+  /* M5 第 1b 步：屋里点地面走过去。
+     屋里是另一个场景，室外的路网和碰撞表都用不上 → 走屋里自己那张小格子图（IndoorV3.walkPath）：
+     绕开家具、绕开墙。目标点站不了人就在附近找个能站的地方。 */
+  function walkToIndoor(x, z) {
+    var P = S.person;
+    if (!P) return false;
+    var I = window.IndoorV3;
+    if (!I || !I.walkPath || !I.nearestWalkable) return false;
+    if (P.mode === "work" || P.mode === "workpose") return false;
+    var t = I.nearestWalkable(x, z);
+    if (!t) return false;
+    var path = I.walkPath({ x: P.x, z: P.z }, t);
+    if (!path || !path.length) return false;
+    P.path = path;
+    P.mode = "walk";
+    P.follow = true;                 // 到了就停住站着 —— 屋里不闲逛
+    P.expr = null;
+    return true;
+  }
   function walkTo(x, z) {
     var P = S.person;
     if (!P || !S.visible) return false;
-    if (S.indoor) return false;                                    // M5：在屋里不接室外的点按
+    if (S.indoor) return walkToIndoor(x, z);                      // M5 第 1b 步：屋里用自己的碰撞表和格子图
     if (P.mode === "work" || P.mode === "workpose") return false;   // 干活的时候不接新的点击
     var t = nearestWalkable(x, z);
     if (!t) return false;
@@ -1050,8 +1075,9 @@ window.CharsV3 = (function () {
     if (!S.aoDone && window.IslandV3 && IslandV3.aoSkip) { IslandV3.aoSkip(C.set.card); S.aoDone = true; }
 
     /* --- 小人 --- */
-    if (S.indoor) {
-      // M5：屋里不闲逛 —— 室外的路网在另一个场景里，在屋里走会走到不存在的地方去
+    if (S.indoor && P.mode !== "walk") {
+      // M5 第 1b 步：屋里不闲逛（室外的路网在另一个场景里，在屋里走会走到不存在的地方去），
+      // 但**可以按指令走过去** —— 正在走的时候别动它的路线
       P.mode = "stay"; P.wait = 0; P.path = []; P.pendingPath = null;
       P.stayUntil = now + STAY_SECONDS * 1000;
     } else if (P.mode === "cheer") {
@@ -1156,6 +1182,11 @@ window.CharsV3 = (function () {
         moveAlong(C, cst, CAT_SPEED);
         if (!C.path.length) { C.mode = "sit"; C.wait = rnd(CAT_FOLLOW.idleMin, CAT_FOLLOW.idleMax); }
       }
+    } else if (S.indoor) {
+      // M5 第 1b 步：屋里只有人 —— 猫留在室外原地。
+      // 屋里和屋外是两套坐标，不能拿屋里的坐标去追：否则猫会一路跑到镇上去，
+      // 等你出屋的时候猫已经不在家门口了。
+      C.wait = Math.max(C.wait, 2);
     } else {
       C.wait -= dtReal;
       // 猫平时蹲在小人旁边；小人走远了（超过 CAT_FOLLOW.far）才跟上去，

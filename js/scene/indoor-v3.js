@@ -675,6 +675,110 @@ window.IndoorV3 = (function () {
     return { x: x, z: z };
   }
 
+  /* ==================== 屋里走路（第 1b 步）====================
+     屋里是另一个场景，室外的路网用不上 → 这里自己有一张小格子图：
+     0.2m 一格，标出哪些格子能站人（家具和墙都算挡路）。
+     路怎么找：格子图上 BFS → 格子路径压成几个拐点 → 小人顺着走。
+     每段路都再用 walkable 复核一遍：有一段不通就走到那儿为止（绝不许穿家具）。 */
+  var NAV = { cell: .2, x0: -3.6, z0: -3.0, nx: 37, nz: 31, grid: null };
+  var NAV_NB = [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]];
+
+  function navBuild() {
+    if (NAV.grid) return NAV.grid;
+    var g = new Uint8Array(NAV.nx * NAV.nz);
+    for (var j = 0; j < NAV.nz; j++) {
+      for (var i = 0; i < NAV.nx; i++) {
+        var x = NAV.x0 + (i + .5) * NAV.cell, z = NAV.z0 + (j + .5) * NAV.cell;
+        g[j * NAV.nx + i] = walkable(x, z) ? 1 : 0;
+      }
+    }
+    NAV.grid = g;
+    return g;
+  }
+  function navIdx(x, z) {
+    var i = Math.floor((x - NAV.x0) / NAV.cell), j = Math.floor((z - NAV.z0) / NAV.cell);
+    if (i < 0 || j < 0 || i >= NAV.nx || j >= NAV.nz) return -1;
+    return j * NAV.nx + i;
+  }
+  function navPos(k) {
+    var i = k % NAV.nx, j = (k - i) / NAV.nx;
+    return { x: NAV.x0 + (i + .5) * NAV.cell, z: NAV.z0 + (j + .5) * NAV.cell };
+  }
+  /* 两点之间能不能直线走过去（每 12cm 查一次） */
+  function clearLine(x1, z1, x2, z2) {
+    var d = Math.hypot(x2 - x1, z2 - z1);
+    var n = Math.max(2, Math.ceil(d / .12));
+    for (var i = 1; i <= n; i++) {
+      var t = i / n;
+      if (!walkable(x1 + (x2 - x1) * t, z1 + (z2 - z1) * t)) return false;
+    }
+    return true;
+  }
+  /* 从 from 走到 to 的路（绕开家具和墙）。走不通返回 null。 */
+  function walkPath(from, to) {
+    var g = navBuild();
+    var s = navIdx(from.x, from.z), t = navIdx(to.x, to.z);
+    if (s < 0 || t < 0) return null;
+    if (!g[t]) return null;
+    if (s === t) return clearLine(from.x, from.z, to.x, to.z) ? [{ x: to.x, z: to.z }] : null;
+    var prev = new Int32Array(NAV.nx * NAV.nz);
+    for (var i0 = 0; i0 < prev.length; i0++) prev[i0] = -1;
+    var seen = new Uint8Array(NAV.nx * NAV.nz);
+    var q = [s], head = 0, found = false;
+    while (head < q.length) {
+      var cur = q[head++];
+      if (cur === t) { found = true; break; }
+      var ci = cur % NAV.nx, cj = (cur - ci) / NAV.nx;
+      for (var k = 0; k < NAV_NB.length; k++) {
+        var ni = ci + NAV_NB[k][0], nj = cj + NAV_NB[k][1];
+        if (ni < 0 || nj < 0 || ni >= NAV.nx || nj >= NAV.nz) continue;
+        var nk = nj * NAV.nx + ni;
+        if (seen[nk] || !g[nk]) continue;
+        if (NAV_NB[k][0] && NAV_NB[k][1] && (!g[cj * NAV.nx + ni] || !g[nj * NAV.nx + ci])) continue;  // 斜着走：两边也得是通的
+        seen[nk] = 1; prev[nk] = cur; q.push(nk);
+      }
+    }
+    if (!found) return null;
+    var cells = [], kk = t;
+    while (kk !== -1) { cells.push(kk); if (kk === s) break; kk = prev[kk]; }
+    cells.reverse();
+    // 压成拐点：方向变了才留一个点
+    var out = [{ x: from.x, z: from.z }], px = from.x, pz = from.z, ldx = 0, ldz = 0;
+    for (var c = 0; c < cells.length; c++) {
+      var q2 = navPos(cells[c]);
+      var dx = q2.x - px, dz = q2.z - pz, l = Math.hypot(dx, dz);
+      if (l < 1e-6) continue;
+      var ux = dx / l, uz = dz / l;
+      if (ldx || ldz) {
+        if (Math.abs(ux - ldx) > 1e-6 || Math.abs(uz - ldz) > 1e-6) out.push({ x: px, z: pz });
+      }
+      ldx = ux; ldz = uz; px = q2.x; pz = q2.z;
+    }
+    out.push({ x: to.x, z: to.z });
+    // 每段都复核：有一段不通就走到那儿为止
+    var ok = [], cx = from.x, cz = from.z;
+    for (var o = 1; o < out.length; o++) {
+      if (!clearLine(cx, cz, out[o].x, out[o].z)) break;
+      ok.push(out[o]); cx = out[o].x; cz = out[o].z;
+    }
+    return ok.length ? ok : null;
+  }
+  /* 屋里点地面：屏幕坐标 → 屋里地板上的点（屋里那只相机 + y=0 平面） */
+  function groundAt(cx, cy) {
+    var b = window.__bench;
+    if (!b || !b.renderer || !S.cam) return null;
+    var rect = b.renderer.domElement.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    var ndc = new T.Vector2(((cx - rect.left) / rect.width) * 2 - 1, -((cy - rect.top) / rect.height) * 2 + 1);
+    var ray = new T.Raycaster();
+    ray.setFromCamera(ndc, S.cam);
+    var o = ray.ray.origin, d = ray.ray.direction;
+    if (d.y > -1e-4) return null;                 // 朝上或平行 → 没有交点
+    var t = -o.y / d.y;
+    if (t <= 0) return null;
+    return { x: o.x + d.x * t, z: o.z + d.z * t, dist: t };
+  }
+
   /* ---------- DOM：转场遮罩 / 门口提示 / 屋内提示 ---------- */
   function ensureDom() {
     if (!S.fade) {
@@ -711,10 +815,12 @@ window.IndoorV3 = (function () {
   /* 世界坐标 → 屏幕坐标（用渲染用的那只相机算） */
   function project(x, y, z) {
     var b = window.__bench;
-    if (!b || !b.cam) return null;
-    b.cam.updateMatrixWorld();
+    if (!b) return null;
+    var cam = (S.on && S.cam) ? S.cam : b.cam;      // 屋里用屋里那只相机
+    if (!cam) return null;
+    cam.updateMatrixWorld();
     var v = new T.Vector3(x, y, z);
-    v.project(b.cam);
+    v.project(cam);
     if (v.z > 1 || v.x < -1.02 || v.x > 1.02 || v.y < -1 || v.y > 1) return null;
     // 用画布自己的位置（画布不一定是铺满窗口的）
     var r = b.renderer.domElement.getBoundingClientRect();
@@ -1029,6 +1135,10 @@ window.IndoorV3 = (function () {
     walkable: walkable,
     nearestWalkable: nearestWalkable,
     resolve: resolve,
+    // 第 1b 步：屋里点地面走过去（家具和墙挡路）
+    walkPath: walkPath,
+    groundAt: groundAt,
+    project: project,
     room: ROOM,
     /* 家具位置表：id / 分区 / 名字 / 中心点 / 尺寸 / 占位盒 —— 下一步做室内走路与碰撞直接用 */
     furn: function () { return FURN; },
