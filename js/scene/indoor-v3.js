@@ -960,36 +960,47 @@ window.IndoorV3 = (function () {
     S.near = false;
   }
 
-  /* 有面板开着就别占着门口那个入口（不然它浮在面板最上层，盖住内容还抢点击）。
-     用的都是现成的状态，不另建一套：
-       body[data-hv]        聊天页 / 商店 / 历史 / 世界地图 / 设置页……（离开「小岛」这一屏）
-       body.has-modal       设置 / 小票 / 各种弹窗
-       body.side-open       右边小助手侧栏
-       body.is-companion    一起做（陪伴模式）；comp-choosing / comp-asking 是它的两个中间态
-       body.hp-open         家园面板
-       Sheet.state()        抽屉半开 / 全开
-       Onboarding.isActive  引导
-       IntroV3.state()      开场镜头 */
-  function panelOpen() {
+  /* ---------- 浮层清单（统一登记在一处）----------
+     门口那个「进去坐坐」是浮在最上层的：只要有别的浮层开着，它就会盖住菜单第一项、
+     还会抢到点击（面板本身又是半透明的，它会被糊在面板底下，看着就像浮在上面）。
+     所以：**有任何一样浮层开着，就把它藏起来让位**。
+     以后新增浮层，只要往下面这张表里加一条 id 就行；
+     body 上的 class 和现成的 API（抽屉 / 引导 / 开场镜头）也写在这同一个函数里。 */
+  var OVERLAY_IDS = [
+    "i3-more",         // 「更多」菜单
+    "i3-time-pop",     // 右上角的时间选项
+    "i3-placing",      // 摆放 / 开田的提示条
+    "i3-tip",          // 「先看看」提示浮层
+    "energy-card",     // 今天有多少电
+    "comp-setup",      // 一起做：选场景 / 选任务
+    "settings-modal",  // 设置
+    "import-confirm",  // 导入确认
+    "printer-modal",   // 小票
+    "farm-modal",      // 农场弹窗
+    "chibi-modal"      // 角色预览
+  ];
+  function anyOverlayOpen() {
     var b = document.body;
+    // 离开「小岛」这一屏的：聊天页 / 商店 / 历史 / 世界地图 / 设置页……
     if (b.dataset && b.dataset.hv && b.dataset.hv !== "home") return true;
-    if (b.classList.contains("has-modal")) return true;
-    if (b.classList.contains("side-open")) return true;
-    if (b.classList.contains("is-companion") || b.classList.contains("comp-choosing") || b.classList.contains("comp-asking")) return true;
-    if (b.classList.contains("hp-open")) return true;
-    if (window.Sheet && Sheet.state && Sheet.state() !== "peek") return true;
-    if (window.Onboarding && Onboarding.isActive && Onboarding.isActive()) return true;
-    if (window.IntroV3 && IntroV3.state) { var ist = IntroV3.state(); if (ist.started && !ist.done) return true; }
-    var ec = document.getElementById("energy-card");   // 每天问一次电量的那张卡片
-    if (ec && !ec.hidden) return true;
-    var tp = document.getElementById("i3-tip");         // 「先看看」那种提示浮层
-    if (tp && !tp.hidden) return true;
+    if (b.classList.contains("has-modal")) return true;             // 设置 / 小票 / 各种弹窗
+    if (b.classList.contains("side-open")) return true;             // 右边小助手侧栏
+    if (b.classList.contains("is-companion") || b.classList.contains("comp-choosing") || b.classList.contains("comp-asking")) return true;  // 一起做
+    if (b.classList.contains("hp-open")) return true;               // 家园面板
+    if (window.Sheet && Sheet.state && Sheet.state() !== "peek") return true;   // 抽屉半开 / 全开
+    if (window.Onboarding && Onboarding.isActive && Onboarding.isActive()) return true;  // 引导
+    if (window.IntroV3 && IntroV3.state) { var ist = IntroV3.state(); if (ist.started && !ist.done) return true; }  // 开场镜头
+    for (var i = 0; i < OVERLAY_IDS.length; i++) {
+      var el = document.getElementById(OVERLAY_IDS[i]);
+      if (el && !el.hidden) return true;
+    }
+    if (document.querySelector(".m3-card:not([hidden])")) return true;   // 点东西弹出来的信息卡
     return false;
   }
 
   function updateDoor() {
     if (S.on || S.busy) { hideDoor(); return; }
-    if (panelOpen()) { hideDoor(); return; }
+    if (anyOverlayOpen()) { hideDoor(); return; }
     var d = door();
     if (!d || !window.CharsV3 || !CharsV3.personPos) { hideDoor(); return; }
     var p = CharsV3.personPos();
