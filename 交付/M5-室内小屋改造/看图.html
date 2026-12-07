@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>M5 室内小屋改造交付：空房间变成温馨小屋</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:#f3efe7; color:#2c2a26;
+         font:15px/1.7 "PingFang SC","Microsoft YaHei",system-ui,sans-serif; }
+  .wrap { max-width:1180px; margin:0 auto; padding:32px 20px 64px; }
+  h1 { font-size:22px; margin:0 0 6px; letter-spacing:.5px; }
+  .sub { color:#6f6a61; font-size:13px; margin-bottom:4px; }
+  .note { background:#fffaf0; border:1px solid #e7dcc4; border-radius:12px;
+          padding:12px 16px; margin:18px 0 26px; font-size:13px; color:#5a5449; }
+  .note code { background:#efe7d6; padding:1px 6px; border-radius:5px; font-size:12px; word-break:break-all; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(330px,1fr)); gap:18px; }
+  .card { margin:0; background:#fff; border:1px solid #e6ded0; border-radius:14px; overflow:hidden;
+          box-shadow:0 1px 3px rgba(0,0,0,.05); }
+  .card figcaption { display:flex; flex-direction:column; gap:2px; padding:10px 14px;
+                     border-bottom:1px solid #efe9dd; font-size:13px; }
+  .card figcaption span { color:#9a948a; font-size:11px; }
+  .card .ph { aspect-ratio:3/2; display:flex; align-items:center; justify-content:center;
+              color:#b3ac9f; font-size:13px; background:#faf7f1; }
+  .card img { width:100%; display:block; cursor:zoom-in; background:#faf7f1; }
+  .bar { display:flex; gap:10px; align-items:center; margin-top:26px; flex-wrap:wrap; }
+  button { font:inherit; font-size:13px; padding:8px 16px; border-radius:9px; cursor:pointer;
+           border:1px solid #d9cfb8; background:#fff; color:#3a362f; }
+  button:hover { background:#f6f0e2; }
+  #lb { position:fixed; inset:0; background:rgba(24,22,19,.92); display:none; z-index:9;
+        align-items:center; justify-content:center; flex-direction:column; gap:12px; padding:18px; }
+  #lb.on { display:flex; }
+  #lb img { max-width:100%; max-height:82vh; box-shadow:0 8px 40px rgba(0,0,0,.5); }
+  #lb .row { display:flex; gap:10px; }
+  #lb a, #lb button { color:#fff; border-color:#5d564c; background:rgba(255,255,255,.08);
+                      text-decoration:none; padding:8px 16px; border-radius:9px; font-size:13px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>M5 室内小屋改造交付：空房间变成温馨小屋</h1>
+  <div class="sub">分支 <code>feature/m5-indoor-room</code>　日期 2026-12-07</div>
+
+  <div class="note">
+这一轮<b>只改 <code>js/scene/indoor-v3.js</code> 一个文件</b>：把原来的占位房间（小床 + 小凳 + 一块地毯）
+换成一间有专注区 / 休息区 / 陪伴区的小屋。全部家具都是<b>代码拼的几何体</b>，沿用 <code>art-spec.js</code> 里
+现成的色板和木纹贴图，<b>没有新增任何美术资源文件</b>。<br>
+家具尺寸按屋里小人的实高 <b>1.69 m</b> 校准（床长 3.00 = 1.78 倍身高、床宽 2.35 = 1.39 倍身高、
+桌面高 0.76 = 0.45 倍身高）。墙上的装饰（窗帘、软木板、挂画、挂钟、置物架、暖色小灯串）
+都挂在各自那面墙的组里，<b>镜头转到墙后面时只淡那一面墙</b>，其余三面照旧。
+  </div>
+
+  <div class="grid">
+      <figure class="card" data-img="img-01.js" data-key="01-俯视全屋.jpg">
+        <figcaption><b>01 俯视：从上往下看整间屋</b><span>三个分区一眼看全：左后大床、右后书桌、右前沙发地毯</span></figcaption>
+        <div class="ph">载入中…</div>
+      </figure>
+      <figure class="card" data-img="img-02.js" data-key="02-四角-前右.jpg">
+        <figcaption><b>02 四角 · 前右（沙发那边）</b><span>双人小沙发 + 圆地毯 + 小茶几 + 猫窝，角落是落地灯</span></figcaption>
+        <div class="ph">载入中…</div>
+      </figure>
+      <figure class="card" data-img="img-03.js" data-key="03-四角-前左.jpg">
+        <figcaption><b>03 四角 · 前左（进门那边）</b><span>进门视角：大绿植在左前角，拖鞋在床边，墙上挂着暖色小灯串</span></figcaption>
+        <div class="ph">载入中…</div>
+      </figure>
+      <figure class="card" data-img="img-04.js" data-key="04-四角-后右.jpg">
+        <figcaption><b>04 四角 · 后右（书桌那边）</b><span>靠窗的书桌：笔记本、台灯、马克杯、小盆栽；旁边是书架和软木板</span></figcaption>
+        <div class="ph">载入中…</div>
+      </figure>
+      <figure class="card" data-img="img-05.js" data-key="05-四角-后左.jpg">
+        <figcaption><b>05 四角 · 后左（大床那边）</b><span>大床 + 床头柜，床头板上方的挂画，后墙是窗和窗帘</span></figcaption>
+        <div class="ph">载入中…</div>
+      </figure>
+      <figure class="card" data-img="img-06.js" data-key="06-门口往里看.jpg">
+        <figcaption><b>06 门口：站在门槛往里看</b><span>进门第一眼：屋里暖木色，床在左手边，桌在右手边</span></figcaption>
+        <div class="ph">载入中…</div>
+      </figure>
+      <figure class="card" data-img="img-07.js" data-key="07-墙淡出-后墙.jpg">
+        <figcaption><b>07 墙淡出：镜头转到后墙外面</b><span>后墙（窗 + 窗帘 + 软木板 + 挂画）单独淡成薄片，另外三面墙还是实的</span></figcaption>
+        <div class="ph">载入中…</div>
+      </figure>
+      <figure class="card" data-img="img-08.js" data-key="08-专注区-书桌.jpg">
+        <figcaption><b>08 专注区：书桌特写</b><span>笔记本屏幕亮着，台灯 + 马克杯 + 小盆栽</span></figcaption>
+        <div class="ph">载入中…</div>
+      </figure>
+      <figure class="card" data-img="img-09.js" data-key="09-休息区-大床.jpg">
+        <figcaption><b>09 休息区：大床</b><span>床垫 + 被子 + 枕头 + 床尾搭毯，床头板靠着后墙（这张把人物藏起来了，方便看床）</span></figcaption>
+        <div class="ph">载入中…</div>
+      </figure>
+      <figure class="card" data-img="img-10.js" data-key="10-陪伴区-沙发.jpg">
+        <figcaption><b>10 屋里实景：沙发 + 地毯</b><span>双人小沙发 + 抱枕、小茶几、圆地毯，远处是书桌和书架（这张把人物藏起来了，方便看家具）</span></figcaption>
+        <div class="ph">载入中…</div>
+      </figure>
+  </div>
+
+  <div class="bar">
+    <button id="save">把原图全存下来</button>
+    <span style="color:#9a948a;font-size:12px">点图可放大；放大层里能单独下载</span>
+  </div>
+</div>
+
+<div id="lb">
+  <div class="row">
+    <button id="lbclose">关闭</button>
+    <a id="lbdl" download="image.jpg">下载原图</a>
+  </div>
+  <img id="lbimg" alt="放大图">
+</div>
+
+<script src="img-01.js"></script>
+<script src="img-02.js"></script>
+<script src="img-03.js"></script>
+<script src="img-04.js"></script>
+<script src="img-05.js"></script>
+<script src="img-06.js"></script>
+<script src="img-07.js"></script>
+<script src="img-08.js"></script>
+<script src="img-09.js"></script>
+<script src="img-10.js"></script>
+<script>
+  document.querySelectorAll('.card').forEach(function (f) {
+    var src = f.dataset.img, key = f.dataset.key;
+    var s = document.createElement('script');
+    s.src = src; s.onload = function () {
+      var b64 = (window.__AIMG || {})[key];
+      if (!b64) { f.querySelector('.ph').textContent = '没有这张图'; return; }
+      var img = new Image();
+      img.src = 'data:image/jpeg;base64,' + b64;
+      img.dataset.key = key;
+      img.onload = function () { f.querySelector('.ph').remove(); f.appendChild(img); };
+      img.onerror = function () { f.querySelector('.ph').textContent = '图坏了'; };
+    };
+    document.body.appendChild(s);
+  });
+  var lb = document.getElementById('lb');
+  document.addEventListener('click', function (e) {
+    if (e.target.tagName === 'IMG' && e.target.closest('.card')) {
+      document.getElementById('lbimg').src = e.target.src;
+      document.getElementById('lbdl').href = e.target.src;
+      document.getElementById('lbdl').download = e.target.dataset.key || 'image.jpg';
+      lb.classList.add('on');
+    }
+  });
+  document.getElementById('lbclose').onclick = function () { lb.classList.remove('on'); };
+  lb.onclick = function (e) { if (e.target.id === 'lb') lb.classList.remove('on'); };
+  document.getElementById('save').onclick = function () {
+    Object.keys(window.__AIMG || {}).forEach(function (k) {
+      var a = document.createElement('a');
+      a.href = 'data:image/jpeg;base64,' + window.__AIMG[k];
+      a.download = k;
+      document.body.appendChild(a); a.click();
+    });
+  };
+</script>
+</body>
+</html>
