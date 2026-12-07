@@ -8,16 +8,21 @@
 }
 #indoor-fade.on { opacity: 1; }
 
-/* 门口的「进屋」提示 */
+/* 门口的「进屋」提示
+   z-index 5：比顶栏(20) / 更多菜单(25) / 抽屉和面板(40+) 都低，
+   比小岛的气泡标签(4)和画布高 —— 不会盖住菜单，也不会被气泡标签压住。
+   藏起来的时候（面板打开 / 人走远了）：看不见、也接不到点击。 */
 .indoor-door {
-  position: fixed; left: 0; top: 0; transform: translate(-50%, -100%); z-index: 7;
-  pointer-events: auto; cursor: pointer; display: none; align-items: center; gap: 8px;
+  position: fixed; left: 0; top: 0; transform: translate(-50%, -100%); z-index: 5;
+  cursor: pointer; display: inline-flex; align-items: center; gap: 8px;
   white-space: nowrap; background: rgba(255,251,244,.82);
   -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
   border: 1px solid rgba(255,255,255,.8); border-radius: 999px; padding: 5px 7px 5px 12px;
   font-size: 12.5px; color: #2c2a26; box-shadow: 0 4px 10px rgba(74,58,46,.15);
+  opacity: 0; visibility: hidden; pointer-events: none;
+  transition: opacity .18s ease, visibility .18s ease;
 }
-.indoor-door.on { display: inline-flex; }
+.indoor-door.on { opacity: 1; visibility: visible; pointer-events: auto; }
 .indoor-door::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #b8735c; flex: none; }
 .indoor-door b { font-weight: 400; }
 .indoor-door .indoor-door-btn {
