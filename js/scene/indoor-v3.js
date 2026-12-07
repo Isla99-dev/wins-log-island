@@ -42,7 +42,8 @@ window.IndoorV3 = (function () {
   var GHOST = .15;          // 挡路的那面墙淡到这个透明度（不是 0 —— 0 会露出背后的空洞）
   var FADE_MS = 300;          // 淡出 / 淡入各 300ms（合起来 0.6s，在 0.5~0.8s 里）
   var NOOP = function () {};   // 空回调（排队用，不能是 null —— falsy 就把排队记录抹了）
-  var NEAR = 2.2;             // 离门口多近算「在门口」（米）
+  var NEAR_HOUSE = 5.0;       // 离门口多近算「在小屋旁边」（米）—— 门上方那个「进去坐坐」的入口
+  var FAR_HOUSE = 6.5;        // 滞回：进了 5.0 才显示，出了 6.5 才藏（站在边缘不会一闪一闪）
 
   /* ==================== 房间尺寸（屋里唯一的真相） ====================
      墙、门、窗、家具、碰撞盒、能不能站，全按这几组数来。改一处，下面全跟着动。 */
@@ -72,6 +73,7 @@ window.IndoorV3 = (function () {
     outScene: null, outCam: null,
     fade: null, doorEl: null, noticeEl: null,
     near: false,
+    doorNear: false,          // 滞回：小人现在算「在小屋旁边」吗
     pendingExit: null,        // 转场中点的「出去」：排队，等这一轮转场结束再执行
     savedCam: null,           // 进屋前室外的相机状态（出屋还原）
     roomRoot: null,           // 房间根节点（真模型家具要挂上去）
@@ -958,14 +960,45 @@ window.IndoorV3 = (function () {
     S.near = false;
   }
 
+  /* 有面板开着就别占着门口那个入口（不然它浮在面板最上层，盖住内容还抢点击）。
+     用的都是现成的状态，不另建一套：
+       body[data-hv]        聊天页 / 商店 / 历史 / 世界地图 / 设置页……（离开「小岛」这一屏）
+       body.has-modal       设置 / 小票 / 各种弹窗
+       body.side-open       右边小助手侧栏
+       body.is-companion    一起做（陪伴模式）；comp-choosing / comp-asking 是它的两个中间态
+       body.hp-open         家园面板
+       Sheet.state()        抽屉半开 / 全开
+       Onboarding.isActive  引导
+       IntroV3.state()      开场镜头 */
+  function panelOpen() {
+    var b = document.body;
+    if (b.dataset && b.dataset.hv && b.dataset.hv !== "home") return true;
+    if (b.classList.contains("has-modal")) return true;
+    if (b.classList.contains("side-open")) return true;
+    if (b.classList.contains("is-companion") || b.classList.contains("comp-choosing") || b.classList.contains("comp-asking")) return true;
+    if (b.classList.contains("hp-open")) return true;
+    if (window.Sheet && Sheet.state && Sheet.state() !== "peek") return true;
+    if (window.Onboarding && Onboarding.isActive && Onboarding.isActive()) return true;
+    if (window.IntroV3 && IntroV3.state) { var ist = IntroV3.state(); if (ist.started && !ist.done) return true; }
+    var ec = document.getElementById("energy-card");   // 每天问一次电量的那张卡片
+    if (ec && !ec.hidden) return true;
+    var tp = document.getElementById("i3-tip");         // 「先看看」那种提示浮层
+    if (tp && !tp.hidden) return true;
+    return false;
+  }
+
   function updateDoor() {
     if (S.on || S.busy) { hideDoor(); return; }
+    if (panelOpen()) { hideDoor(); return; }
     var d = door();
     if (!d || !window.CharsV3 || !CharsV3.personPos) { hideDoor(); return; }
     var p = CharsV3.personPos();
     if (!p) { hideDoor(); return; }
     var dist = Math.hypot(p.x - d.x, p.z - d.z);
-    if (dist > NEAR) { hideDoor(); return; }
+    // 滞回：进了 NEAR_HOUSE 才显示，出了 FAR_HOUSE 才藏（站在边缘不会一闪一闪）
+    if (S.doorNear) { if (dist > FAR_HOUSE) S.doorNear = false; }
+    else { if (dist < NEAR_HOUSE) S.doorNear = true; }
+    if (!S.doorNear) { hideDoor(); return; }
     var s = project(d.x, 1.75, d.z);
     if (!s) { hideDoor(); return; }
     S.doorEl.style.left = Math.round(s.x) + 'px';
