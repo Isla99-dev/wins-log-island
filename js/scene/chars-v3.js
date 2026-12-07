@@ -1033,6 +1033,33 @@ window.CharsV3 = (function () {
     return true;
   }
 
+  /* ==================== 坐下（M5 第 3 步 · 书桌专注区）====================
+     模型是站姿建的：坐的时候要把整个人抬到座高（sitY），腿由 chibi.js 自己往前折。
+     sitState 用 chibi 自带的状态：type 打字 / sit 坐着 / game 打游戏 / happy 开心。
+     坐下后 walkTo 会被忽略（人已经在椅子上了）。 */
+  function sit(x, z, face, state, y) {
+    var P = S.person;
+    if (!P) return false;
+    P.mode = "sit";
+    P.path = []; P.pendingPath = null; P.onArrive = null;
+    P.x = x; P.z = z;
+    P.sitY = y || 0;
+    P.sitState = state || "type";
+    if (face != null) { P.face = face; P.prevFace = face; }
+    P.v = 0; P.lastDx = 0; P.lastDz = 0;   // 别转身：lastDx/lastDz 都是 0 时朝向不动
+    P.expr = null;
+    return true;
+  }
+  function stand() {
+    var P = S.person;
+    if (!P) return false;
+    P.mode = "stay"; P.wait = 0;
+    P.sitY = 0; P.sitState = null;
+    P.path = [];
+    return true;
+  }
+  function isSitting() { return !!(S.person && S.person.mode === "sit"); }
+
   /* ==================== 每帧 ==================== */
   function step(now) {
     if (!S.person || !S.cat) return;
@@ -1075,7 +1102,7 @@ window.CharsV3 = (function () {
     if (!S.aoDone && window.IslandV3 && IslandV3.aoSkip) { IslandV3.aoSkip(C.set.card); S.aoDone = true; }
 
     /* --- 小人 --- */
-    if (S.indoor && P.mode !== "walk") {
+    if (S.indoor && P.mode !== "walk" && P.mode !== "sit") {
       // M5 第 1b 步：屋里不闲逛（室外的路网在另一个场景里，在屋里走会走到不存在的地方去），
       // 但**可以按指令走过去** —— 正在走的时候别动它的路线
       P.mode = "stay"; P.wait = 0; P.path = []; P.pendingPath = null;
@@ -1097,6 +1124,9 @@ window.CharsV3 = (function () {
           P.mode = "idle"; P.wait = rnd(.6, 2);
         }
       }
+    } else if (P.mode === "sit") {
+      // 坐着不动（M5 第 3 步 · 书桌专注区）：别落到最后那个「闲逛」分支去 ——
+      // 屋里的坐标在室外的路网里不存在，闲逛会把人带到不存在的地方
     } else if (P.mode === "walk") {
       var left = dtReal;
       while (left > .0001 && P.mode === "walk") {
@@ -1152,10 +1182,12 @@ window.CharsV3 = (function () {
     var dtw = walking ? dt * Math.max(.35, vr) : dt;
     if (walking) P.walkPhase += dtw * 9; else P.walkPhase = 0;   // 和 chibi 的步子同一个节拍（它停下就归零）
     var bob = walking ? Math.abs(Math.cos(P.walkPhase)) * MOVE.bob * (.4 + .6 * vr) : 0;
-    P.g.position.set(P.x, (S.indoor ? 0 : groundY(P.x, P.z)) + bob, P.z);
+    P.g.position.set(P.x, (S.indoor ? 0 : groundY(P.x, P.z)) + bob + (P.sitY || 0), P.z);
     if (P.shadow) P.shadow.position.y = (.03 - bob) / 2.0;      // 影子留在地上（父节点放大了 2 倍）
     faceTo(P, dt);
-    var pstate = P.mode === "cheer" ? "wave" : (P.mode === "workpose" ? (P.workPose || "stand") : (walking ? "walk" : "stand"));
+    // "sit"：M5 第 3 步 · 书桌专注区 —— 坐着的姿势由 chibi.js 自带（type = 坐在书桌前打字）
+    var pstate = P.mode === "cheer" ? "wave" : (P.mode === "workpose" ? (P.workPose || "stand")
+      : (P.mode === "sit" ? (P.sitState || "type") : (walking ? "walk" : "stand")));
     if (P.poseUntil && now < P.poseUntil && P.mode !== "workpose") pstate = P.pose || pstate;
     P.av.update({ state: pstate, expr: P.expr, now: now, dt: pstate === "walk" ? dtw : dt });
     // 头发已经并进头的网格（省 draw call）：摆动改成整个头轻轻晃一下
@@ -1484,6 +1516,8 @@ window.CharsV3 = (function () {
     personRoot: personRoot,
     // M3.5：点地面走过去 / 点击计时 / 站着不动的秒数（想改时长改 STAY_SECONDS）
     walkTo: walkTo,
+    // M5 第 3 步：坐下 / 站起来（书桌专注区）
+    sit: sit, stand: stand, isSitting: isSitting,
     debugSim: debugSim,
     debugCatGo: debugCatGo,
     // M5：走到位再回调（进屋：先走到门口，站稳了再切场景）

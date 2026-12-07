@@ -9,6 +9,8 @@
 /* ---------- 一起做：选择面板（玻璃质感，数值来自 css/glass-tokens.css） ---------- */
 /* grid-template-columns: minmax(0,1fr)：不加这一行，胶囊那一行的宽度会把网格列撑得比屏幕还宽，面板就会被切掉右边 */
 .comp-setup { position: fixed; inset: 0; z-index: 30; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: 16px; background: rgba(27, 33, 51, .35); }
+/* 屋里只有「书桌」这一种场景（M5 第 3 步）：不显示「在哪儿陪你」那一问 */
+body.comp-desk-only .comp-q[data-i18n="comp.qScene"], body.comp-desk-only #comp-scenes { display: none; }
 .comp-setup .panel {
   width: min(560px, 100%); min-width: 0;
   max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px);   /* 矮屏（手机横着放）：面板自己内部滚动，不被截断 */

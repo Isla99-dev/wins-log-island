@@ -51,17 +51,33 @@
     clearTimeout(toastT);
     toastT = setTimeout(function () { el.classList.remove("is-on"); }, 2400);
   }
-  /* ================= 陪伴 / 农田：空实现 ================= */
+  /* ================= 陪伴 / 农田 =================
+     书桌场景（M5 第 3 步）：屋里那间小屋的实现接管（js/scene/indoor-v3.js 的 focus*）——
+     人走到椅子边坐下、镜头切到书桌、桌上的盆栽随进度长大、做完庆祝。
+     还在岛上就先进屋再坐下；屋里没有这套东西才回一句「还没开放」。 */
   var deskApi = {
     on: false,
-    enter: function () { soon(); },
-    leave: function () { },
-    pose: function () { },
-    progress: function () { },
-    startReward: function () { soon(); },
-    showPot: function () { },
-    cheer: function () { },
-    idle: function () { }
+    enter: function () {
+      var I = window.IndoorV3;
+      if (!I || !I.focusEnter) { soon(); return; }
+      if (I.active()) { I.focusEnter(); return; }
+      I.enter();                                       // 还在岛上：先进屋
+      // 进屋要走一遍淡入 + 等家具模型，900ms 常常还没准备好 —— 重试几次，
+      // 屋子真的 active 了才坐下来（不然「从岛上开始」会站着不坐）
+      var tries = 0;
+      var wait = setInterval(function () {
+        tries++;
+        if (I.active()) { clearInterval(wait); I.focusEnter(); return; }
+        if (tries > 40) clearInterval(wait);           // 大约 20 秒还没进去：算了
+      }, 500);
+    },
+    leave: function () { var I = window.IndoorV3; if (I && I.focusLeave) I.focusLeave(); },
+    pose: function (st) { var I = window.IndoorV3; if (I && I.focusPose) I.focusPose(st); },
+    progress: function (k) { var I = window.IndoorV3; if (I && I.focusProgress) I.focusProgress(k); },
+    startReward: function () { var I = window.IndoorV3; if (I && I.focusReward) I.focusReward(); },
+    showPot: function () { var I = window.IndoorV3; if (I && I.focusPot) I.focusPot(); },
+    cheer: function () { var I = window.IndoorV3; if (I && I.focusCheer) I.focusCheer(); },
+    idle: function (now) { var I = window.IndoorV3; if (I && I.focusIdle) I.focusIdle(now); }
   };
   var farmSceneApi = {
     on: false,

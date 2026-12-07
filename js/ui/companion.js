@@ -43,10 +43,17 @@ var Companion = (function () {
   }
 
   /* ---------------- 选任务和时长 ---------------- */
-  function openSetup(preText) {
+  function openSetup(preText, scene) {
     if (s) { showHud(); return; } // 已经在陪伴中：直接回到计时
     var todos = Store.todosOf();
     pick.text = preText || (todos[0] && todos[0].text) || "";
+    // M5 第 3 步：屋里只有「书桌」这一种场景 → 锁定书桌、隐藏场景卡片。
+    // 但**别覆盖玩家之前在岛上选的场景**（覆盖了的话：岛上选了田园 → 进屋点一次
+    // 一起做 → 退出去，下次打开就变成书桌了）。屋里点进来时沿用当前选择。
+    var inRoom = !!(window.IndoorV3 && IndoorV3.active && IndoorV3.active());
+    var lockDesk = scene === "desk" && inRoom;
+    if (lockDesk) pick.scene = "desk";
+    document.body.classList.toggle("comp-desk-only", lockDesk);
     var list = $("comp-tasks"); list.innerHTML = "";
     todos.slice(0, 8).forEach(function (t) {
       var b = document.createElement("button");
@@ -59,7 +66,7 @@ var Companion = (function () {
     $("comp-setup").hidden = false;
     document.body.classList.add("comp-choosing");
   }
-  function closeSetup() { $("comp-setup").hidden = true; document.body.classList.remove("comp-choosing"); }
+  function closeSetup() { $("comp-setup").hidden = true; document.body.classList.remove("comp-choosing", "comp-desk-only"); }
   function paintSetup() {
     $("comp-tasks").querySelectorAll(".comp-task").forEach(function (b) { b.classList.toggle("is-on", b.dataset.text === pick.text && !$("comp-new").value.trim()); });
     var custom = pick.custom;

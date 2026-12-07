@@ -413,7 +413,7 @@ window.IndoorV3 = (function () {
     ['tablecupwood01', -0.90, -2.80, .536, 0, false, '床头柜上的杯子'],
     /* 专注区（后右，靠窗） */
     ['desk', 1.50, -2.84, 0, 0, true, 'Kenney 书桌：抽屉面朝屋里，背板贴后墙'],
-    ['chair', 1.50, -2.12, 0, Math.PI, true, 'Kenney 椅子：正对书桌'],
+    ['chair', 1.50, -2.12, 0, -Math.PI / 2, true, 'Kenney 椅子：侧向书桌（M5 第 3 步：人侧身坐着，镜头能拍到侧脸）'],
     ['laptop', 1.16, -2.94, .884, 0, false, '桌上的笔记本（屏幕在 -z）'],
     ['book_set', 1.85, -2.60, .884, 0, false, '桌上的一摞书'],
     ['lampRoundTable', 2.16, -3.02, .884, 0, false, '桌上的台灯（暖色点光源 1 跟着它）'],
@@ -439,6 +439,7 @@ window.IndoorV3 = (function () {
       inst.position.set(r[1], r[3] || 0, r[2]);
       inst.rotation.y = r[4] || 0;
       g.add(inst);
+      if (r[0] === "plantSmall2") DESK_PLANT = inst;   // 桌上那盆小植物：专注时随进度长大
     });
     return g;
   }
@@ -781,6 +782,173 @@ window.IndoorV3 = (function () {
     return { x: o.x + d.x * t, z: o.z + d.z * t, dist: t };
   }
 
+  /* ==================== 书桌专注区（M5 第 3 步）====================
+     陪伴模式（js/ui/companion.js）驱动这一段：
+       enter()       人走到椅子边坐上，镜头缓动到书桌视角
+       pose(state)   type 专注打字 / sit 停一下 / game 一起休息
+       progress(k)   桌上那盆小植物随进度长大
+       startReward() 一开始的小奖励：植物先缩到很小，再慢慢长
+       showPot()     接着上次：植物直接长到现在的进度
+       cheer()       做完了：屋里的人开心一下
+       idle(now)     专注久了偶尔抬头看你一眼
+     屋里点「一起做」→ 选任务和时长 → 开始 → 走进来坐下。 */
+  var FOCUS = { on: false, mode: "type", idleAt: 0, slide: null, cam: null, camBack: null, hold: null, aim: null, plantK: 0 };
+  var DESK_PLANT = null;              // 桌上那盆小植物（专注时随进度长大）
+
+  /* 座位：侧身 90°（face = -PI/2，朝房间左侧）。
+     书桌贴着后墙 → 正对桌子（face=PI）就是整个背对房间，
+     画面里只有后脑勺和垂到腰的长发，用户感受不到「她在专注」。
+     侧身仍然是坐在书桌前打字（手往前伸到桌面），但镜头能拍到侧脸。 */
+  var SEAT = { x: 1.50, z: -2.12, y: .21, face: -Math.PI / 2 };
+  var SEAT_WALK = { x: 1.50, z: -1.45 };   // 椅子前面那块站得住的地
+
+  /* 机位只有一份出处：SEAT_CAM（相机站哪）+ DESK_AIM（看哪）。
+     SEAT_VIEW 由这两点反推（手势通道要的是极坐标）。
+     数值是按**实测包围盒** + 真实投影算出来的：
+       人物坐在椅子上时包围盒实测 x[0.78,2.22] z[-2.92,-1.32] y[0.24,1.97]
+       —— 长发朝身后铺开，z 方向占 1.6 米，贴桌面拍必然被挡死。
+     相机 (-1.37, 2.07, 0.30) 在房间左前方空地（床的碰撞区 z>0.15 那一块），
+     从她**面朝的方向**（-x）斜看：离人 3.75 米，侧脸在画面中间（NDC -0.02），
+     盆栽在右边缘（NDC 0.90），桌面和笔记本都在画面里。 */
+  var SEAT_CAM = { px: -1.37, py: 2.07, pz: 0.30 };
+  var DESK_AIM = { x: 1.20, y: 1.15, z: -2.20 };
+  var SEAT_VIEW = (function () {
+    // 相机的位置 = 目标 + (sin(th)*cp*d, sin(ph)*d, cos(th)*cp*d)
+    // → 相机减目标 = 上面那个向量，所以 dx/dy/dz 都取「相机 - 目标」
+    var dx = SEAT_CAM.px - DESK_AIM.x, dy = SEAT_CAM.py - DESK_AIM.y, dz = SEAT_CAM.pz - DESK_AIM.z;
+    var dist = Math.hypot(dx, dy, dz);
+    return {
+      th: Math.atan2(dx, dz),
+      ph: Math.asin(Math.max(-1, Math.min(1, dy / dist))),
+      d: dist
+    };
+  })();
+
+  /* 专注期间的机位：每帧写一次 + 同步给手势通道。
+     只在动画那 900ms 里改 ICAM 的话，动画一停手势就把旧值灌回来（镜头弹回原位）——
+     屋里的相机是 WorldGesture.update → GAPI.apply → ICAM 每帧写回的。 */
+  function focusCamSet(th, ph, d) {
+    ICAM.th = th; ICAM.ph = ph; ICAM.d = d;
+    if (window.WorldGesture && WorldGesture.setState) {
+      WorldGesture.setState({ th: th, ph: ph, d: d });
+    }
+  }
+  /* 换专注机位（越肩 / 正面 / 侧面…）—— 换了之后常驻，不会被手势打回 */
+  function focusView(th, ph, d) {
+    if (th == null) return FOCUS.hold;
+    if (!FOCUS.hold) FOCUS.hold = { th: SEAT_VIEW.th, ph: SEAT_VIEW.ph, d: SEAT_VIEW.d };
+    FOCUS.hold = { th: th, ph: ph == null ? FOCUS.hold.ph : ph, d: d == null ? FOCUS.hold.d : d };
+    focusCamSet(FOCUS.hold.th, FOCUS.hold.ph, FOCUS.hold.d);
+    return FOCUS.hold;
+  }
+  /* 绝对机位：相机站在 (px,py,pz)、看着 (ax,ay,az)。
+     比极坐标好调 —— 改距离不会让相机绕着目标点跑到人物背后。 */
+  function focusViewAbs(px, py, pz, ax, ay, az) {
+    if (!FOCUS.hold) FOCUS.hold = { th: SEAT_VIEW.th, ph: SEAT_VIEW.ph, d: SEAT_VIEW.d };
+    // 相机减目标 = (sin(th)*cp*d, sin(ph)*d, cos(th)*cp*d)
+    var dx = px - ax, dy = py - ay, dz = pz - az;
+    var dist = Math.hypot(dx, dy, dz);
+    if (dist > .01) {
+      FOCUS.hold.th = Math.atan2(dx, dz);
+      FOCUS.hold.ph = Math.asin(Math.max(-1, Math.min(1, dy / dist)));
+      FOCUS.hold.d = dist;
+    }
+    FOCUS.aim = { x: ax, y: ay, z: az };
+    focusCamSet(FOCUS.hold.th, FOCUS.hold.ph, FOCUS.hold.d);
+    return { px: px, py: py, pz: pz, ax: ax, ay: ay, az: az };
+  }
+  function focusPlant(k) {
+    FOCUS.plantK = Math.max(0, Math.min(1, k));
+    if (!DESK_PLANT) return;
+    var s = .55 + .45 * FOCUS.plantK;
+    DESK_PLANT.scale.set(s, s, s);
+  }
+  function focusEnter() {
+    if (FOCUS.on) return;
+    FOCUS.on = true; FOCUS.mode = "type";
+    focusPlant(0);
+    if (window.CharsV3) {
+      // 滑行起点 = 走到椅子前面的**那一刻**的位置（不是刚进专注区时的位置，
+      // 否则人从门口一路直线滑到椅子，中间会穿过家具）
+      var slideFrom = function () {
+        var p = CharsV3.personPos ? CharsV3.personPos() : null;
+        return { x: p ? p.x : SEAT_WALK.x, z: p ? p.z : SEAT_WALK.z };
+      };
+      var p0 = slideFrom();
+      var ok = CharsV3.walkToDone ? CharsV3.walkToDone(SEAT_WALK.x, SEAT_WALK.z, function () {
+        var q = slideFrom();
+        FOCUS.slide = { t0: performance.now(), x0: q.x, z0: q.z };
+      }) : false;
+      if (!ok) FOCUS.slide = { t0: performance.now(), x0: p0.x, z0: p0.z };
+    }
+    FOCUS.camBack = { th: ICAM.th, ph: ICAM.ph, d: ICAM.d };
+    FOCUS.hold = { th: SEAT_VIEW.th, ph: SEAT_VIEW.ph, d: SEAT_VIEW.d };
+    FOCUS.aim = { x: DESK_AIM.x, y: DESK_AIM.y, z: DESK_AIM.z };
+    FOCUS.cam = { from: { th: ICAM.th, ph: ICAM.ph, d: ICAM.d }, to: FOCUS.hold, t0: performance.now() };
+    FOCUS.idleAt = performance.now() + 90000 + Math.random() * 90000;
+  }
+  function focusLeave() {
+    if (!FOCUS.on) return;
+    FOCUS.on = false; FOCUS.slide = null;
+    if (window.CharsV3 && CharsV3.stand) CharsV3.stand();
+    if (DESK_PLANT) DESK_PLANT.scale.set(1, 1, 1);
+    // 机位缓动回进来时的样子，缓动完就把相机交还给手势通道
+    if (FOCUS.camBack) {
+      var back = FOCUS.camBack;
+      FOCUS.hold = null;
+      FOCUS.cam = { from: { th: ICAM.th, ph: ICAM.ph, d: ICAM.d }, to: back, t0: performance.now() };
+      FOCUS.camBack = null;
+    } else { FOCUS.hold = null; }
+    // 目标点交还给 updateCam（它会重新跟人）—— 必须清空 aim，
+    // 否则镜头一直瞄着书桌不走
+    FOCUS.aim = null;
+  }
+  function focusPose(state) {
+    if (!FOCUS.on) return;
+    FOCUS.mode = state || "type";
+    if (window.CharsV3 && CharsV3.sit) {
+      var p = CharsV3.personPos ? CharsV3.personPos() : SEAT;
+      CharsV3.sit(p.x, p.z, SEAT.face, FOCUS.mode, SEAT.y);
+    }
+  }
+  function focusProgress(k) { if (FOCUS.on) focusPlant(k); }
+  function focusReward() { if (FOCUS.on) focusPlant(0); }
+  function focusPot() { if (FOCUS.on) focusPlant(FOCUS.plantK); }
+  function focusCheer() {
+    if (!FOCUS.on) return;
+    focusPose("happy");
+    setTimeout(function () { if (FOCUS.on) focusPose("type"); }, 4200);
+  }
+  function focusIdle(now) {
+    if (!FOCUS.on || FOCUS.mode !== "type") return;
+    if (now < FOCUS.idleAt) return;
+    FOCUS.idleAt = now + 90000 + Math.random() * 90000;
+    focusPose("sit");                       // 抬头看你一眼
+    setTimeout(function () { if (FOCUS.on && FOCUS.mode === "sit") focusPose("type"); }, 2600);
+  }
+
+  /* 专注时每帧要动的：镜头缓动 + 人滑到椅子上 + 偶尔的小动作 */
+  function focusTick(now) {
+    if (FOCUS.cam) {
+      var k = Math.min(1, (now - FOCUS.cam.t0) / 900), e = k * k * (3 - 2 * k);
+      focusCamSet(
+        FOCUS.cam.from.th + (FOCUS.cam.to.th - FOCUS.cam.from.th) * e,
+        FOCUS.cam.from.ph + (FOCUS.cam.to.ph - FOCUS.cam.from.ph) * e,
+        FOCUS.cam.from.d + (FOCUS.cam.to.d - FOCUS.cam.from.d) * e);
+      if (k >= 1) FOCUS.cam = null;
+    } else if (FOCUS.hold) {
+      // 动画结束后机位仍然常驻（否则手势会把镜头打回原位）
+      focusCamSet(FOCUS.hold.th, FOCUS.hold.ph, FOCUS.hold.d);
+    }
+    if (FOCUS.slide && window.CharsV3 && CharsV3.sit) {
+      var sk = Math.min(1, (now - FOCUS.slide.t0) / 600), se = sk * sk * (3 - 2 * sk);
+      CharsV3.sit(FOCUS.slide.x0 + (SEAT.x - FOCUS.slide.x0) * se,
+                   FOCUS.slide.z0 + (SEAT.z - FOCUS.slide.z0) * se,
+                   SEAT.face, FOCUS.mode, SEAT.y * se);
+      if (sk >= 1) FOCUS.slide = null;
+    }
+    if (FOCUS.on) focusIdle(now);
+  }
   /* ---------- DOM：转场遮罩 / 门口提示 / 屋内提示 ---------- */
   function ensureDom() {
     if (!S.fade) {
@@ -1048,7 +1216,9 @@ window.IndoorV3 = (function () {
     if (!el) return;
     e.preventDefault();
     e.stopPropagation();
-    showNotice();
+    // M5 第 3 步：进书桌专注区（选任务和时长 → 开始 → 走进来坐下）
+    if (window.Companion && Companion.open) Companion.open(null, "desk");
+    else showNotice();
   }, true);
 
   /* ---------- 每帧（屋里） ---------- */
@@ -1065,10 +1235,14 @@ window.IndoorV3 = (function () {
   }
   function updateCam(dt) {
     var p = (window.CharsV3 && CharsV3.personPos) ? CharsV3.personPos() : null;
-    var tx = p ? p.x : ICAM.tx, tz = p ? p.z : ICAM.tz;
+    // 专注区：镜头盯着书桌那片（不跟人）—— 盯着人的话永远只能看见后脑勺
+    var aim = FOCUS.aim;
+    var tx = aim ? aim.x : (p ? p.x : ICAM.tx), tz = aim ? aim.z : (p ? p.z : ICAM.tz);
+    var ty = aim ? aim.y : ICAM.ty;
     var k = Math.min(1, dt * 5);
     ICAM.tx += (tx - ICAM.tx) * k;
     ICAM.tz += (tz - ICAM.tz) * k;
+    ICAM.ty += (ty - ICAM.ty) * k;
     var cp = Math.cos(ICAM.ph), sp = Math.sin(ICAM.ph);
     var d = ICAM.d;
     // 镜头尽量留在屋里（贴着墙走）：屋里看出去四面墙都在，才像「在屋里」
@@ -1104,6 +1278,7 @@ window.IndoorV3 = (function () {
     lastT = now;
     // 手势照常推进（室内绑的是室内那套参数）
     if (window.WorldGesture) window.WorldGesture.update(dt);
+    focusTick(performance.now());
     updateCam(rdt);
     updateWalls(rdt);
     b.composer.render();
@@ -1182,6 +1357,13 @@ window.IndoorV3 = (function () {
     // 第 1b 步：屋里点地面走过去（家具和墙挡路）
     walkPath: walkPath,
     groundAt: groundAt,
+    // 第 3 步：书桌专注区（陪伴模式的「书桌」场景）
+    focusEnter: focusEnter, focusLeave: focusLeave, focusPose: focusPose,
+    focusProgress: focusProgress, focusReward: focusReward, focusPot: focusPot,
+    focusCheer: focusCheer, focusIdle: focusIdle,
+    focusView: focusView, focusViewAbs: focusViewAbs,
+    focusOn: function () { return FOCUS.on; },
+    plantScale: function () { return DESK_PLANT ? +DESK_PLANT.scale.x.toFixed(4) : null; },
     project: project,
     room: ROOM,
     /* 家具位置表：id / 分区 / 名字 / 中心点 / 尺寸 / 占位盒 —— 下一步做室内走路与碰撞直接用 */
