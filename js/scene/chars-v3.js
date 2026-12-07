@@ -906,6 +906,15 @@ window.CharsV3 = (function () {
     P.pose = p || "stand";
     P.poseUntil = performance.now() + 1600;
   }
+  // 临时换个表情（眨眨眼之类），ms 毫秒后自己恢复
+  // —— chibi.js 自带的表情：normal / happy / surprised / sleepy / sad / blink
+  function faceNow(kind, ms) {
+    var P = S.person;
+    if (!P) return false;
+    P.expr = kind || "happy";
+    P.exprUntil = performance.now() + (ms || 1200);
+    return true;
+  }
   // 有人点了一下（不管点的是哪儿）→ 重新开始「站着不动」的计时
   function noteClick() {
     var now = performance.now();
@@ -1189,6 +1198,8 @@ window.CharsV3 = (function () {
     var pstate = P.mode === "cheer" ? "wave" : (P.mode === "workpose" ? (P.workPose || "stand")
       : (P.mode === "sit" ? (P.sitState || "type") : (walking ? "walk" : "stand")));
     if (P.poseUntil && now < P.poseUntil && P.mode !== "workpose") pstate = P.pose || pstate;
+    // 临时表情到期 → 恢复正常（M5 第 3 步：点她眨眨眼）
+    if (P.exprUntil && now > P.exprUntil) { P.expr = null; P.exprUntil = 0; }
     P.av.update({ state: pstate, expr: P.expr, now: now, dt: pstate === "walk" ? dtw : dt });
     // 头发已经并进头的网格（省 draw call）：摆动改成整个头轻轻晃一下
     var drive = walking ? (.05 + Math.cos(P.walkPhase * 2) * .025) : 0;
@@ -1518,6 +1529,7 @@ window.CharsV3 = (function () {
     walkTo: walkTo,
     // M5 第 3 步：坐下 / 站起来（书桌专注区）
     sit: sit, stand: stand, isSitting: isSitting,
+    faceNow: faceNow,
     debugSim: debugSim,
     debugCatGo: debugCatGo,
     // M5：走到位再回调（进屋：先走到门口，站稳了再切场景）

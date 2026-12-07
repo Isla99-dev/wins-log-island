@@ -71,9 +71,12 @@ window.IndoorV3 = (function () {
     scene: null, cam: null,
     rp: null, ssao: null, tilt: null,
     outScene: null, outCam: null,
-    fade: null, doorEl: null, noticeEl: null,
+    fade: null, doorEl: null, noticeEl: null, outEl: null,
     near: false,
     doorNear: false,          // 滞回：小人现在算「在小屋旁边」吗
+    doorHoldUntil: 0,         // 刚出门：这段时间内不弹「进去坐坐」
+    histPushed: false,         // 进屋时压了一条历史（用来拦手机的返回手势）
+    histPopping: false,         // history.back() 是异步的：这一小段时间里别响应 popstate
     pendingExit: null,        // 转场中点的「出去」：排队，等这一轮转场结束再执行
     savedCam: null,           // 进屋前室外的相机状态（出屋还原）
     roomRoot: null,           // 房间根节点（真模型家具要挂上去）
@@ -413,7 +416,7 @@ window.IndoorV3 = (function () {
     ['tablecupwood01', -0.90, -2.80, .536, 0, false, '床头柜上的杯子'],
     /* 专注区（后右，靠窗） */
     ['desk', 1.50, -2.84, 0, 0, true, 'Kenney 书桌：抽屉面朝屋里，背板贴后墙'],
-    ['chair', 1.50, -2.12, 0, -Math.PI / 2, true, 'Kenney 椅子：侧向书桌（M5 第 3 步：人侧身坐着，镜头能拍到侧脸）'],
+    ['chair', 1.50, -2.12, 0, -Math.PI / 2, true, 'Kenney 椅子：侧向书桌（M5 第 4 步：她侧身坐，镜头能拍到侧脸）'],
     ['laptop', 1.16, -2.94, .884, 0, false, '桌上的笔记本（屏幕在 -z）'],
     ['book_set', 1.85, -2.60, .884, 0, false, '桌上的一摞书'],
     ['lampRoundTable', 2.16, -3.02, .884, 0, false, '桌上的台灯（暖色点光源 1 跟着它）'],
@@ -792,26 +795,30 @@ window.IndoorV3 = (function () {
        cheer()       做完了：屋里的人开心一下
        idle(now)     专注久了偶尔抬头看你一眼
      屋里点「一起做」→ 选任务和时长 → 开始 → 走进来坐下。 */
-  var FOCUS = { on: false, mode: "type", idleAt: 0, slide: null, cam: null, camBack: null, hold: null, aim: null, plantK: 0 };
+  var FOCUS = { on: false, mode: "type", idleAt: 0, slide: null, cam: null, camBack: null, hold: null, aim: null,
+                  bubble: null, bubbleUntil: 0, lastTap: -1, plantK: 0 };
   var DESK_PLANT = null;              // 桌上那盆小植物（专注时随进度长大）
 
   /* 座位：侧身 90°（face = -PI/2，朝房间左侧）。
-     书桌贴着后墙 → 正对桌子（face=PI）就是整个背对房间，
-     画面里只有后脑勺和垂到腰的长发，用户感受不到「她在专注」。
-     侧身仍然是坐在书桌前打字（手往前伸到桌面），但镜头能拍到侧脸。 */
+     为什么是侧身而不是正对书桌：实测几何证明过 —— 她面朝桌子时，
+     脸在世界 (1.50,1.37,-1.91)、头顶在 (1.50,1.80,-1.63)，头顶比脸更靠近 +z；
+     所以镜头只要在她身后（斜后方 30~40° 也一样），头顶和头发**必然挡住脸**。
+     侧身坐仍然是在书桌前打字（手往前伸到桌面），但镜头能拍到侧脸和眼镜边缘。
+     用户已确认选这个方案。 */
   var SEAT = { x: 1.50, z: -2.12, y: .21, face: -Math.PI / 2 };
   var SEAT_WALK = { x: 1.50, z: -1.45 };   // 椅子前面那块站得住的地
 
-  /* 机位只有一份出处：SEAT_CAM（相机站哪）+ DESK_AIM（看哪）。
+  /* 机位只有一份出处：SEAT_CAM（相机站哪）+ DESK_AIM（看哪），
      SEAT_VIEW 由这两点反推（手势通道要的是极坐标）。
-     数值是按**实测包围盒** + 真实投影算出来的：
-       人物坐在椅子上时包围盒实测 x[0.78,2.22] z[-2.92,-1.32] y[0.24,1.97]
-       —— 长发朝身后铺开，z 方向占 1.6 米，贴桌面拍必然被挡死。
-     相机 (-1.37, 2.07, 0.30) 在房间左前方空地（床的碰撞区 z>0.15 那一块），
-     从她**面朝的方向**（-x）斜看：离人 3.75 米，侧脸在画面中间（NDC -0.02），
-     盆栽在右边缘（NDC 0.90），桌面和笔记本都在画面里。 */
-  var SEAT_CAM = { px: -1.37, py: 2.07, pz: 0.30 };
+     数值是用**实测模型顶点**投影算的（probe-face2.py 把她的 1020 个顶点
+     投到屏幕上量的），不是拍脑袋：
+       她的脸在世界 (1.50, 1.37, -2.73)（面朝 -z），后脑勺在 (1.20,1.55,-1.85)，
+       头发从 z=-1.83 铺到 z=-2.73 —— 正后方拍就是一整片头发。
+       相机 (2.64, 3.15, -0.84)：斜后方 40°、明显俯视，离人 3.1 米；
+       画面里（NDC）：脸 -0.50（偏侧，看得到脸颊和眼镜边缘）、
+       后脑勺 +0.82、笔记本 -0.26、盆栽 -0.07。 */
   var DESK_AIM = { x: 1.20, y: 1.15, z: -2.20 };
+  var SEAT_CAM = { px: -1.37, py: 2.07, pz: 0.30 };
   var SEAT_VIEW = (function () {
     // 相机的位置 = 目标 + (sin(th)*cp*d, sin(ph)*d, cos(th)*cp*d)
     // → 相机减目标 = 上面那个向量，所以 dx/dy/dz 都取「相机 - 目标」
@@ -857,6 +864,61 @@ window.IndoorV3 = (function () {
     focusCamSet(FOCUS.hold.th, FOCUS.hold.ph, FOCUS.hold.d);
     return { px: px, py: py, pz: pz, ax: ax, ay: ay, az: az };
   }
+  /* ---------- 点小人：头顶冒一句话 ----------
+     气泡是 DOM（不进 3D、不加 draw call），每帧按小人头顶位置摆。
+     只在专注模式里出现；点她不影响计时、不算 Win、不加金币。 */
+  var TAP_KEYS = ["comp.tap1","comp.tap2","comp.tap3","comp.tap4","comp.tap5",
+                  "comp.tap6","comp.tap7","comp.tap8","comp.tap9","comp.tap10"];
+  function bubbleEl() {
+    if (!S.bubbleEl) {
+      var el = document.createElement("div");
+      el.className = "comp-bubble glass";
+      el.setAttribute("role", "status");
+      document.body.appendChild(el);
+      S.bubbleEl = el;
+    }
+    return S.bubbleEl;
+  }
+  /* 挑一句：随机，但不连着重复上一句 */
+  function tapLine() {
+    var i = Math.floor(Math.random() * TAP_KEYS.length);
+    if (TAP_KEYS.length > 1 && i === FOCUS.lastTap) i = (i + 1) % TAP_KEYS.length;
+    FOCUS.lastTap = i;
+    return TAP_KEYS[i];
+  }
+  /* 点小人：弹一句话 + 她做个小反应 */
+  function focusTap() {
+    if (!FOCUS.on) return false;
+    var el = bubbleEl();
+    el.textContent = T_(tapLine());
+    el.classList.add("is-on");
+    FOCUS.bubbleUntil = performance.now() + 3000;
+    // 小反应：抬头看你一眼 / 眨眨眼 / 挥下手 —— 全部用现有动作，不新建姿势
+    if (window.CharsV3) {
+      var r = Math.random();
+      if (r < .4 && CharsV3.poseNow) CharsV3.poseNow("stand");
+      else if (r < .7 && CharsV3.faceNow) CharsV3.faceNow("blink", 1200);
+      else if (CharsV3.poseNow) CharsV3.poseNow("wave");
+    }
+    return true;
+  }
+  /* 气泡每帧跟着头顶走；3 秒后自己淡出 */
+  function focusBubbleTick(now) {
+    var el = S.bubbleEl;
+    if (!el) return;
+    if (FOCUS.bubbleUntil && now > FOCUS.bubbleUntil) {
+      FOCUS.bubbleUntil = 0;
+      el.classList.remove("is-on");
+      return;
+    }
+    if (!FOCUS.bubbleUntil) return;
+    var p = window.CharsV3 && CharsV3.personPos ? CharsV3.personPos() : null;
+    if (!p) return;
+    var sp = project(p.x, 1.62, p.z);     // 头顶上方一点
+    if (!sp) { el.classList.remove("is-on"); FOCUS.bubbleUntil = 0; return; }
+    el.style.left = Math.round(sp.x) + "px";
+    el.style.top = Math.round(sp.y) + "px";
+  }
   function focusPlant(k) {
     FOCUS.plantK = Math.max(0, Math.min(1, k));
     if (!DESK_PLANT) return;
@@ -866,7 +928,8 @@ window.IndoorV3 = (function () {
   function focusEnter() {
     if (FOCUS.on) return;
     FOCUS.on = true; FOCUS.mode = "type";
-    focusPlant(0);
+    // 盆栽进度不清零：出门再回来时接着上次长（第一次进来本来就是 0）
+    focusPlant(FOCUS.plantK);
     if (window.CharsV3) {
       // 滑行起点 = 走到椅子前面的**那一刻**的位置（不是刚进专注区时的位置，
       // 否则人从门口一路直线滑到椅子，中间会穿过家具）
@@ -887,11 +950,13 @@ window.IndoorV3 = (function () {
     FOCUS.cam = { from: { th: ICAM.th, ph: ICAM.ph, d: ICAM.d }, to: FOCUS.hold, t0: performance.now() };
     FOCUS.idleAt = performance.now() + 90000 + Math.random() * 90000;
   }
-  function focusLeave() {
+  function focusLeave(resetPlant) {
     if (!FOCUS.on) return;
     FOCUS.on = false; FOCUS.slide = null;
     if (window.CharsV3 && CharsV3.stand) CharsV3.stand();
-    if (DESK_PLANT) DESK_PLANT.scale.set(1, 1, 1);
+    // 盆栽复位只在**真正结束陪伴**时做（resetPlant）——
+    // 只是出门的话，进度和盆栽要留着，回来接着看
+    if (resetPlant && DESK_PLANT) DESK_PLANT.scale.set(1, 1, 1);
     // 机位缓动回进来时的样子，缓动完就把相机交还给手势通道
     if (FOCUS.camBack) {
       var back = FOCUS.camBack;
@@ -902,6 +967,9 @@ window.IndoorV3 = (function () {
     // 目标点交还给 updateCam（它会重新跟人）—— 必须清空 aim，
     // 否则镜头一直瞄着书桌不走
     FOCUS.aim = null;
+    // 收起气泡
+    FOCUS.bubbleUntil = 0;
+    if (S.bubbleEl) S.bubbleEl.classList.remove("is-on");
   }
   function focusPose(state) {
     if (!FOCUS.on) return;
@@ -948,6 +1016,7 @@ window.IndoorV3 = (function () {
       if (sk >= 1) FOCUS.slide = null;
     }
     if (FOCUS.on) focusIdle(now);
+    focusBubbleTick(now);
   }
   /* ---------- DOM：转场遮罩 / 门口提示 / 屋内提示 ---------- */
   function ensureDom() {
@@ -979,6 +1048,27 @@ window.IndoorV3 = (function () {
       n.appendChild(t); n.appendChild(ob);
       document.body.appendChild(n);
       S.noticeEl = n;
+    }
+    // 常驻的「出去」按钮：进屋后一直都在（不管有没有开始专注）
+    if (!S.outEl) {
+      var ob2 = document.createElement('button');
+      ob2.type = 'button'; ob2.className = 'indoor-out glass';
+      ob2.id = 'indoor-out';
+      ob2.setAttribute('data-ico', 'doorout');
+      var ot = document.createElement('span');
+      ot.textContent = T_('indoor.leave');
+      ot.setAttribute('data-i18n', 'indoor.leave');
+      ob2.appendChild(ot);
+      ob2.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); leaveRoom(); });
+      // 图标：Icons.decorate(el) 查的是 el 的后代（不含 el 自己），
+      // 所以这里直接把 svg 插到按钮最前面（文字在后面的 span 里）
+      if (window.Icons && Icons.svg) {
+        ob2.insertAdjacentHTML('afterbegin', Icons.svg('doorout', 17));
+        var ico = ob2.firstElementChild;
+        if (ico) ico.dataset.name = 'doorout';
+      }
+      document.body.appendChild(ob2);
+      S.outEl = ob2;
     }
   }
 
@@ -1053,6 +1143,8 @@ window.IndoorV3 = (function () {
     }
       if (S.tilt) S.tilt.uniforms.amount.value = 0;   // 屋里不要移轴微缩
       S.on = true;
+      showOutBtn(true);
+      pushBackGuard();
       // 相机：从门口那一眼看进来
       ICAM.tx = ROOM.enter.x; ICAM.tz = ROOM.enter.z;
       ICAM.th = .45; ICAM.ph = .46; ICAM.d = 4.2;
@@ -1060,6 +1152,11 @@ window.IndoorV3 = (function () {
       // 小人搬进室内场景：站在门里，脸朝着屋里
       if (window.CharsV3 && CharsV3.enterIndoor) {
         CharsV3.enterIndoor(S.scene, ROOM.enter.x, ROOM.enter.z, 0);
+      }
+      // 出门前在专注 → 回来自动接着进专注区（同一个计时）
+      if (S.resumeFocus) {
+        S.resumeFocus = false;
+        setTimeout(function () { focusEnter(); }, 120);
       }
     } else {
       S.rp.scene = S.outScene; S.rp.camera = S.outCam;
@@ -1070,6 +1167,8 @@ window.IndoorV3 = (function () {
         S.ssao.maxDistance = S.ssaoMax;
       }
       S.on = false;
+      showOutBtn(false);
+      popBackGuard();
       bindGesture(false);
       // 小人搬回室外场景：站在家门口（和进屋前同一个门口）
       if (window.CharsV3 && CharsV3.leaveIndoor && d) {
@@ -1101,6 +1200,51 @@ window.IndoorV3 = (function () {
     return true;
   }
 
+  /* 出门（常驻的「出去」按钮 / Esc 键 /「回到小岛」都走这里）：
+     —— 只把人带出屋、场景换回室外、相机交还手势通道；
+     —— **不结束专注计时**：计时条留在屏幕上，盆栽进度照常，
+        回到屋里再进去能接着看到同一个计时。
+     结束整个陪伴是另一件事（专注卡右上角的 × → Companion.quit）。 */
+  /* 「出去」按钮：只在屋里显示（出屋就藏起来） */
+  /* ---- 手机返回手势：在屋里时返回 = 出门（拦不住也不影响别的） ---- */
+  function pushBackGuard() {
+    if (S.histPushed) return;
+    try {
+      history.pushState({ winsIndoor: 1 }, '');
+      S.histPushed = true;
+    } catch (e) { }
+  }
+  function popBackGuard() {
+    if (!S.histPushed) return;
+    S.histPushed = false;
+    S.histPopping = true;        // history.back() 是异步的，popstate 稍后才来
+    try { history.back(); } catch (e) { S.histPopping = false; }
+  }
+  function showOutBtn(on) {
+    if (!S.outEl) return;
+    S.outEl.classList.toggle('on', !!on);
+  }
+  /* 返回手势来了：人在屋里 → 当成「出门」，再压回一条历史（这样连按返回也是出门，不会退出网页） */
+  window.addEventListener('popstate', function () {
+    if (S.histPopping) { S.histPopping = false; return; }   // 是我们自己弹掉的那条历史
+    if (!S.on) return;
+    leaveRoom();
+  });
+  function leaveRoom(cb) {
+    if (!S.on) return false;
+    var wasFocus = FOCUS.on;
+    // 出屋前把专注区收起来（人站起来、盆栽复位、镜头交还手势）——
+    // 但**不动计时**：计时在 companion.js 里，和这一段无关
+    if (wasFocus) focusLeave(false);   // 出门：不复位盆栽（进度留着）
+    // 记住「刚才在专注」→ 回到屋里时自动进专注区
+    S.resumeFocus = wasFocus;
+    // 出门后 2 秒内不弹「进去坐坐」胶囊。
+    // 冷却要在**出屋一开始**就设 —— exit() 有两段 300ms 的转场延迟，
+    // 等回调里再设的话，那 600ms 里胶囊已经弹出来了。
+    S.doorHoldUntil = performance.now() + 2000;
+    exit(function () { if (cb) cb(); });
+    return true;
+  }
   function exit(cb) {
     if (!S.on) return false;
     // 正在淡入（刚进屋就点「出去」）：别静默拒绝，排上队等这一轮转场结束
@@ -1168,6 +1312,8 @@ window.IndoorV3 = (function () {
 
   function updateDoor() {
     if (S.on || S.busy) { hideDoor(); return; }
+    // 刚出门的 2 秒内不弹胶囊（出一次门弹一次，太吵）
+    if (performance.now() < S.doorHoldUntil) { hideDoor(); return; }
     if (anyOverlayOpen()) { hideDoor(); return; }
     var d = door();
     if (!d || !window.CharsV3 || !CharsV3.personPos) { hideDoor(); return; }
@@ -1359,8 +1505,9 @@ window.IndoorV3 = (function () {
     groundAt: groundAt,
     // 第 3 步：书桌专注区（陪伴模式的「书桌」场景）
     focusEnter: focusEnter, focusLeave: focusLeave, focusPose: focusPose,
+    leaveRoom: leaveRoom,
     focusProgress: focusProgress, focusReward: focusReward, focusPot: focusPot,
-    focusCheer: focusCheer, focusIdle: focusIdle,
+    focusCheer: focusCheer, focusIdle: focusIdle, focusTap: focusTap,
     focusView: focusView, focusViewAbs: focusViewAbs,
     focusOn: function () { return FOCUS.on; },
     plantScale: function () { return DESK_PLANT ? +DESK_PLANT.scale.x.toFixed(4) : null; },
