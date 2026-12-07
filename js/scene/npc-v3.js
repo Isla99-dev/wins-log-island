@@ -5,7 +5,7 @@
  *   1. draw call 是硬约束。NPC 不像主人物那样分部件动，整个人摆好一个站姿，
  *      用 CharsV3.util.mergeUnit 按材质合成 4~6 个网格（主人物是 18 个）。
  *   2. 动起来靠「整个人一起动」：呼吸（轻微上下缩放）、慢慢走时的颠簸和摇摆、转身面向小人。
- *   3. 只在小镇区、而且不在屋里时显示（和主人物同一套可见性规则）。
+ *   3. 只在小镇区、而且不在屋里时显示（和主人物同一套可见性规则）；小人走到离某个 NPC 16 米内才显示它。
  *   4. 不挡路：站位和走动都用 WorldCollide 的碰撞登记表检查，离小人和猫至少 1.2m。
  * 想挪位置：改下面的 SPOTS。想加人：npc3d.js 里加一个 kind，这里加一行。
  */
@@ -16,11 +16,12 @@ window.NpcV3 = (function () {
 
   /* 站位：x / z 是世界坐标（小屋门口在 (-13.5, -22.8)，路往南 +z 走），face 是朝向（0 = 朝南，对着开场镜头） */
   var SPOTS = {
-    baker:   { x: -11.0, z: -19.2, face: -.35,  roam: 1.4, expr: "happy"  },
-    kid:     { x: -15.8, z: -18.0, face: .4,   roam: 1.8, expr: "happy"  },
-    postman: { x: -10.2, z: -22.6, face: -.6,  roam: 1.0, expr: "normal" },
-    grandma: { x: -17.0, z: -21.2, face: .5,   roam: .8,  expr: "normal" }
+    baker:   { x: -1.3,  z: -8.4, face: 0,    roam: .9,  expr: "happy"  },   // 粉顶房门前（以后接小麦玩法）
+    postman: { x: -24.7, z: -5.9, face: .3,   roam: 1.0, expr: "normal" },   // 黄顶房门前的路口
+    grandma: { x: -14.4, z: -1.5, face: 1.0,  roam: .5,  expr: "normal" },   // 广场西侧长椅旁，基本不动
+    kid:     { x: -7.9,  z: -4.9, face: -.8,  roam: 2.4, expr: "happy"  }    // 广场东侧，唯一会跑动的
   };
+  var VIEW_R = 16, VIEW_R_OFF = 19;   // 小人走到离 NPC 这么近才显示（滞回，防止边缘闪烁）
   var PALS = { grandma: "#c9b6e4", kid: "#7ccf8f", postman: "#5fa8b8", baker: "#fff7ea" };   // T 恤颜色（和 npc3d.js 的 PAL 一致）
   var SCALE = 2.0;                    // 和主人物一样：新岛的房子 5m 高，人要 1.7m
   var SPEED = .5;                     // 走路速度（米 / 秒）
@@ -145,8 +146,18 @@ window.NpcV3 = (function () {
     var pp = CharsV3.personPos(), cp = CharsV3.catPos();
     if (S.shadow && S.shadow.visible !== show) S.shadow.visible = show;
     S.list.forEach(function (n) {
-      if (n.g.visible !== show) n.g.visible = show;
-      if (!show) return;
+      // 只有小人走到附近才显示（离开一段距离再隐藏，防止边缘闪烁）：同屏最多一两个，draw call 也省下来
+      var dNear = pp ? Math.hypot(pp.x - n.sp.x, pp.z - n.sp.z) : 1e9;
+      n.near = n.near ? dNear < VIEW_R_OFF : dNear < VIEW_R;
+      var vis = show && n.near;
+      if (n.g.visible !== vis) n.g.visible = vis;
+      if (!vis) {
+        if (S.shadow) {   // 影子是共用的一个网格，这一份缩成 0
+          S._m = S._m || new T.Matrix4(); S._m.makeScale(0, 0, 0);
+          S.shadow.setMatrixAt(S.list.indexOf(n), S._m); S.shadow.instanceMatrix.needsUpdate = true;
+        }
+        return;
+      }
       var t = now / 1000, moving = false;
       if (n.mode === "stand") {
         n.wait -= dt;
