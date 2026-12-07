@@ -133,6 +133,63 @@ body.hp-open .i3-nav { z-index: 47; }
 .hp-noteform { display: flex; gap: 10px; margin-top: 12px; }
 .hp-noteform input { flex: 1; min-width: 0; min-height: 48px; padding: 0 16px; border-radius: 16px; border: 1.5px solid rgba(120, 95, 60, .28); background: #fff; font: inherit; font-size: 16px; color: var(--hp-ink); }
 
+/* ---- 小屋：家具目录（M5 第 2 步 · 商品化）---- */
+.hp-furn { display: flex; flex-direction: column; gap: 12px; }
+.hp-sertabs { display: flex; gap: 8px; flex-wrap: wrap; }
+.hp-sertab { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 0; border-radius: 14px; background: rgba(120, 95, 60, .10); color: var(--hp-ink2); font-size: 15px; font-weight: 600; }
+.hp-sertab.on { background: #fff; color: var(--hp-ink); box-shadow: 0 2px 8px rgba(74, 58, 46, .12); }
+.hp-sertab .ico { flex: none; }
+.hp-fhint { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--hp-ink2); }
+.hp-fgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(152px, 1fr)); gap: 12px; align-content: start; max-height: min(430px, 42vh); overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
+.hp-fcard { display: flex; flex-direction: column; gap: 7px; padding: 10px; border: 0; border-radius: 18px; background: #fff; text-align: left; box-shadow: 0 1px 3px rgba(74, 58, 46, .07); }
+.hp-fcard:hover { box-shadow: 0 3px 10px rgba(74, 58, 46, .15); }
+.hp-thumb { display: grid; place-items: center; width: 100%; aspect-ratio: 1 / 1; border-radius: 12px; background: radial-gradient(circle at 50% 42%, rgba(246, 228, 192, .70), rgba(233, 180, 90, .12) 72%); overflow: hidden; }
+.hp-thumb img { width: 100%; height: 100%; object-fit: contain; }
+.hp-fcard b { display: block; font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hp-fcard .pr { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--hp-ink2); }
+.hp-fcard .pr .coin { width: 13px; height: 13px; }
+
+/* 详情 */
+.hp-fdetail { display: flex; flex-direction: column; gap: 14px; }
+.hp-fback { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 0 16px 0 10px; border: 0; border-radius: 14px; background: rgba(120, 95, 60, .10); color: var(--hp-ink2); font-size: 15px; font-weight: 600; }
+.hp-fd-wrap { display: grid; grid-template-columns: 216px minmax(0, 1fr); gap: 16px; align-items: start; }
+.hp-fd-main { display: grid; place-items: center; padding: 10px; border-radius: 20px; background: rgba(255, 255, 255, .55); }
+.hp-thumb--big { max-width: 196px; aspect-ratio: 1 / 1; background: radial-gradient(circle at 50% 45%, rgba(246, 228, 192, .85), rgba(233, 180, 90, .18) 72%); }
+.hp-fd-info h4 { margin: 0 0 6px; font-size: 22px; font-weight: 700; }
+.hp-fd-price { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--hp-ink2); }
+.hp-fd-price b { font-size: 20px; color: var(--hp-ink); }
+.hp-fd-list { margin: 12px 0 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px; }
+.hp-fd-list > div { display: flex; gap: 10px; min-width: 0; padding: 8px 12px; border-radius: 14px; background: #fff; }
+.hp-fd-list dt { flex: none; font-size: 13px; color: var(--hp-ink2); }
+.hp-fd-list dd { margin: 0; font-size: 13.5px; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.hp-fd-list > div.wide { grid-column: 1 / -1; }
+.hp-fd-state { margin: 0; font-size: 13.5px; color: var(--hp-ink2); }
+.hp-fd-actions { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.hp-fd-actions .hp-primary[disabled] { background: rgba(120, 95, 60, .16); color: var(--hp-ink2) !important; box-shadow: none; cursor: default; }
+.hp-fd-note { margin: 0; flex: 1; min-width: 190px; font-size: 12.5px; line-height: 1.5; color: var(--hp-ink2); }
+
+/* 竖屏：卡片小一点，一屏能看到更多 */
+body.layout-portrait .hp-fgrid { grid-template-columns: repeat(3, 1fr); gap: 10px; max-height: min(360px, 40vh); }
+body.layout-portrait .hp-fcard { padding: 8px; border-radius: 16px; gap: 5px; }
+body.layout-portrait .hp-fcard b { font-size: 13px; }
+body.layout-portrait .hp-fcard .pr { font-size: 13px; }
+body.layout-portrait .hp-fd-list { grid-template-columns: 1fr; }
+body.layout-portrait .hp-fd-wrap { grid-template-columns: 1fr; }
+body.layout-portrait .hp-thumb--big { max-width: 190px; }
+
+/* 横屏：面板窄，网格跟着窄 */
+@media (orientation: landscape) and (max-height: 500px) {
+  .hp-fgrid { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; max-height: 30vh; }
+  .hp-fcard { padding: 7px; border-radius: 14px; gap: 4px; }
+  .hp-fcard b { font-size: 12.5px; }
+  .hp-fcard .pr { font-size: 12.5px; }
+  .hp-fd-main { padding: 8px; }
+  .hp-thumb--big { max-width: 140px; }
+  .hp-fd-info h4 { font-size: 18px; }
+  .hp-fd-wrap { grid-template-columns: 1fr; }
+  .hp-fd-list { grid-template-columns: 1fr; gap: 5px; }
+  .hp-fd-list > div { padding: 5px 10px; }
+}
 /* ================= 手机竖屏：从底部标签栏上方弹出，约 666px 高，圆角 30 ================= */
 body.layout-portrait .hp {
   left: 12px; right: 12px; top: auto; width: auto; bottom: var(--hp-bottom, 90px);

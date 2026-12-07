@@ -1,0 +1,55 @@
+M5 家具模型 · 来源与许可
+====================================================
+
+屋里用的家具模型，都来自三个免费（CC0）素材包。
+CC0 = 公共领域：可以随便用、可以商用、可以改，也不用署名 —— 下面还是把出处写清楚，方便以后查。
+
+三个包都用同一套流程转成我们自己的模型（开发期脚本，不在仓库里）：
+  解析 glTF → 逐三角形取色 → 映射到 js/scene/art-spec.js 的室内色板 → 按系数缩放
+  → 原点挪到底部中心 → 合并重复顶点 → 坐标/法线 int16 量化 → 单网格 GLB → base64
+  写进 js/scene/furn-<系列>.js。进小屋时才用动态 script 标签加载这三个文件。
+
+
+===== 1. Kenney · Furniture Kit (2.0) =====
+作者：Kenney（https://www.kenney.nl/）
+素材包：https://kenney.nl/assets/furniture-kit
+许可：CC0 1.0（http://creativecommons.org/publicdomain/zero/1.0/）
+原始许可文件：models/LICENSE-kenney.txt
+我们用了：18 件 → js/scene/furn-kenney.js
+缩放系数：×2.3
+
+
+===== 2. KayKit : Furniture Bits (1.0) =====
+作者：Kay Lousberg（https://www.kaylousberg.com/）
+素材包：https://kaylousberg.itch.io/furniture-bits
+许可：CC0 1.0
+我们用了：9 件 → js/scene/furn-kaykit.js
+缩放系数：床 ×1.0，其它 ×0.85
+
+
+===== 3. sjolle · Low poly house items 01 =====
+作者：sjolle（https://sjolle.itch.io/）
+素材包：https://sjolle.itch.io/low-poly-house-items-1
+许可：CC0（作者原话：「CC0. Do as you please with it :)」）
+我们用了：8 件 → js/scene/furn-sjolle.js
+缩放系数：×1.0
+
+
+===== 改过的地方（不是原封不动照搬） =====
+- 颜色：所有顶点色换成了 js/scene/art-spec.js 的室内色板（PAL），原包贴图色不再保留。
+- 描边：three.js 现算的 EdgesGeometry（38 度阈值），颜色 #1b2133、不透明度 0.7；原包没有线。
+- 几何：每个模型合并成一个网格 + 一份共享的卡通材质，所以一件家具只占 1 个 draw call。
+- 顶点：合并了完全重复的顶点，坐标和法线量化成 int16（KHR_mesh_quantization）。
+  35 件合计从 958 KB 压到 331 KB，最大顶点偏差 0.023 毫米，看不出来。
+- 朝向：统一「正面朝 +z」，书桌 / 柜子 / 椅子的朝向是逐个量过几何之后定的
+  （见 js/scene/indoor-v3.js 的 REAL 表）。
+- 尺寸：见 js/scene/furn-sizes.js（缩放后的 宽x高x深，单位米）。
+
+
+===== 相关文件 =====
+js/data/furniture-catalog.js   35 件商品目录（价格 / 分类 / 摆放方式 / 占地格数 / 来源）
+js/data/furn-thumbs.js         35 张缩略图（160px、透明背景、base64）
+js/ui/i18n.js                   家具目录的界面文案（中英各一份）
+js/scene/furn-sizes.js         尺寸表
+furniture-preview.html          35 个模型的总览
+furniture-one.html              单件看朝向

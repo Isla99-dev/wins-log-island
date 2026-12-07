@@ -64,7 +64,14 @@
   };
   function loop() { requestAnimationFrame(loop); renderer.render(scene, cam); }
   loop();
-  window.FurnV3.load(function () { window.__ready = true; });
+  // 直接开 ?id=xxx（加 &z=-1 看背面）就能看这件 —— 家具目录页会这么链过来
+  function fromUrl() {
+    var m = /[?&]id=([^&]+)/.exec(location.search);
+    if (!m) return;
+    var z = /[?&]z=-1/.exec(location.search) ? -1 : 1;
+    window.__show(decodeURIComponent(m[1]), z);
+  }
+  window.FurnV3.load(function () { fromUrl(); window.__ready = true; });
 })();
 </script>
 </body>

@@ -9,7 +9,7 @@
 var Homeland = (function () {
   var D = window.HomelandData;
   var T = function (k, p) { return HomeI18n.t(k, p); };
-  var S = { open: false, tab: "mine", layer: "cabin", sort: "wins", visit: null, vlayer: "farm", liked: {}, noting: false, noteText: "", note: "" };
+  var S = { open: false, tab: "mine", layer: "cabin", sort: "wins", visit: null, vlayer: "farm", liked: {}, noting: false, noteText: "", note: "", series: "kenney", fitem: null };
   var LAYERS = ["avatar", "cabin", "farm", "office"];
   var root, scrim, navBtn;
 
@@ -52,6 +52,78 @@ var Homeland = (function () {
   }
   function avatarBig(color, ch) { return '<span class="hp-av" style="background:' + color + '">' + esc(ch) + "</span>"; }
 
+  /* ---------------- 小屋：家具目录（M5 第 2 步 · 商品化） ----------------
+  /* 目录数据在 js/data/furniture-catalog.js，缩略图在 js/data/furn-thumbs.js（打开这一栏时才加载）
+     模型不进面板：进小屋时才加载 js/scene/furn-<系列>.js。这里只显示缩略图、名字和价格。 */
+  var SERIES_UI = {
+    kenney: { ico: "chair", name: "furn.series.kenney" },
+    kaykit: { ico: "building", name: "furn.series.kaykit" },
+    sjolle: { ico: "sprout", name: "furn.series.sjolle" }
+  };
+  var THUMB_STATE = 0;              // 0 没开始 · 1 加载中 · 2 好了 · 3 失败
+  function ensureThumbs() {
+    if (THUMB_STATE) return;
+    THUMB_STATE = 1;
+    var s = document.createElement("script");
+    s.src = "js/data/furn-thumbs.js"; s.async = true;
+    s.onload = function () { THUMB_STATE = 2; if (S.open) render(); };
+    s.onerror = function () { THUMB_STATE = 3; if (S.open) render(); };
+    document.head.appendChild(s);
+  }
+  function lico(name, size) { return (window.Icons && Icons.svg) ? Icons.svg(name, size) : ""; }
+  function nm(it) { return I18n.isEn() ? (it.nameEn || it.nameZh) : (it.nameZh || it.nameEn); }
+  function thumbBox(id, cls) {
+    var m = window.FURN_THUMBS, u = m && m[id];
+    return '<span class="hp-thumb ' + (cls || "") + '">' + (u ? '<img src="' + esc(u) + '" alt="" decoding="async">' : "") + "</span>";
+  }
+  function furnGrid() {
+    var C = window.FurnitureCatalog;
+    var h = '<div class="hp-sertabs" role="tablist" aria-label="' + esc(T("furn.shop.title")) + '">';
+    Object.keys(SERIES_UI).forEach(function (k) {
+      var u = SERIES_UI[k];
+      h += '<button type="button" role="tab" class="hp-sertab' + (S.series === k ? " on" : "") + '" data-series="' + k + '" aria-selected="' + (S.series === k) + '">' + lico(u.ico, 18) + "<span>" + esc(T(u.name)) + "</span></button>";
+    });
+    h += "</div>";
+    var list = C.bySeries(S.series);
+    h += '<p class="hp-fhint">' + esc(T("furn.shop.hint")) + " · " + esc(T("furn.shop.count", { n: list.length })) + "</p>";
+    h += '<div class="hp-fgrid">';
+    list.forEach(function (it) {
+      h += '<button type="button" class="hp-fcard" data-act="fitem" data-id="' + esc(it.id) + '">' + thumbBox(it.thumb) + "<b>" + esc(nm(it)) + '</b><span class="pr"><i class="coin"></i>' + it.price + "</span></button>";
+    });
+    h += "</div>";
+    return h;
+  }
+  function furnDetail(it) {
+    function row(k, v, cls) { return '<div' + (cls ? ' class="' + cls + '"' : "") + "><dt>" + esc(k) + "</dt><dd>" + esc(v) + "</dd></div>"; }
+    var h = '<div class="hp-fdetail">';
+    h += '<button type="button" class="hp-fback" data-act="fback">' + ico("back", 18) + "<span>" + esc(T("furn.shop.back")) + "</span></button>";
+    h += '<div class="hp-fd-wrap"><div class="hp-fd-main">' + thumbBox(it.thumb, "hp-thumb--big") + "</div>";
+    h += '<div class="hp-fd-info"><h4>' + esc(nm(it)) + "</h4>";
+    h += '<div class="hp-fd-price"><i class="coin"></i><b>' + it.price + "</b><span>" + esc(T("furn.shop.price")) + "</span></div>";
+    h += '<dl class="hp-fd-list">';
+    h += row(T("furn.shop.series"), T("furn.series." + it.series));
+    h += row(T("furn.shop.cat"), T("furn.cat." + it.cat));
+    h += row(T("furn.shop.place"), T("furn.place." + it.place));
+    h += row(T("furn.shop.cells"), T("furn.shop.cellsVal", { w: it.cells[0], d: it.cells[1] }));
+    h += row(T("furn.shop.size"), T("furn.shop.sizeVal", { w: it.size[0].toFixed(2), h: it.size[1].toFixed(2), d: it.size[2].toFixed(2) }));
+    h += row(T("furn.shop.source"), it.source, "wide");
+    h += row(T("furn.shop.license"), it.license);
+    h += row(T("furn.shop.modelId"), it.id);
+    h += "</dl>";
+    h += '<p class="hp-fd-state">' + esc(T(it.inRoom ? "furn.shop.inRoom" : "furn.shop.notInRoom")) + "</p>";
+    h += "</div></div>";
+    h += '<div class="hp-fd-actions"><button type="button" class="hp-primary" disabled>' + esc(T("furn.shop.soon")) + "</button>";
+    h += '<p class="hp-fd-note">' + esc(T("furn.shop.soonNote")) + "</p></div>";
+    h += "</div>";
+    return h;
+  }
+  function furnView() {
+    ensureThumbs();
+    var C = window.FurnitureCatalog;
+    if (!C) return '<div class="hp-furn"><p class="hp-fhint">' + esc(T("furn.shop.loading")) + "</p></div>";
+    var it = S.fitem ? C.item(S.fitem) : null;
+    return '<div class="hp-furn">' + (it ? furnDetail(it) : furnGrid()) + "</div>";
+  }
   /* ---------------- 我的家园 ---------------- */
   function switchHtml(on, act, layer, label) {
     return '<span class="hp-swrow"><span class="hp-swlabel">' + esc(label) + '</span><button type="button" class="hp-sw' + (on ? " on" : "") + '" role="switch" aria-checked="' + on + '" aria-label="' + esc(label) + '" data-act="' + act + '" data-layer="' + layer + '"><i></i></button></span>';
@@ -77,8 +149,11 @@ var Homeland = (function () {
     h += switchHtml(Store.homeVis(L), "vis", L, T("hl.visible"));
     h += '<button type="button" class="hp-shopbtn hp-shop-m" data-act="shop"><span>' + esc(T("hl.shop")) + "</span></button></div>";
     if (L === "office") h += '<div class="hp-lhead hp-lhead--sub">' + switchHtml(Store.officeShowTasks(), "tasks", L, T("hl.officeTasks")) + "</div>";
-    h += '<div class="hp-prevwrap">' + layerArt(L) + '<span class="hp-tag">' + esc(T("hl.preview")) + "</span></div>";
-    h += '<h4 class="hp-h4">' + esc(T("hl.dress." + L)) + '</h4><div class="hp-cards">' + itemCards(L) + "</div>";
+    if (L === "cabin") h += furnView();
+    else {
+      h += '<div class="hp-prevwrap">' + layerArt(L) + '<span class="hp-tag">' + esc(T("hl.preview")) + "</span></div>";
+      h += '<h4 class="hp-h4">' + esc(T("hl.dress." + L)) + '</h4><div class="hp-cards">' + itemCards(L) + "</div>";
+    }
     if (S.note) h += '<p class="hp-note" role="status">' + esc(T(S.note)) + "</p>";
     h += '<div class="hp-actions"><button type="button" class="hp-primary" data-act="go" data-go="' + go + '">' + esc(T("hl.go." + L)) + "</button>";
     if (L === "cabin") h += '<button type="button" class="hp-ghost" data-act="look">' + esc(T("hl.look")) + "</button>";
@@ -261,14 +336,17 @@ var Homeland = (function () {
     if (a === "tomine") { S.tab = "mine"; S.visit = null; S.noting = false; S.note = ""; return render(); }
     if (a === "like") { S.liked[S.visit] = !S.liked[S.visit]; return render(); }
     if (a === "note") { S.noting = !S.noting; S.note = ""; return render(); }
+    if (a === "fitem") { S.fitem = el.dataset.id; return render(); }
+    if (a === "fback") { S.fitem = null; return render(); }
   }
   function onClick(e) {
-    var t = e.target.closest("[data-act],[data-tab],[data-layer],[data-vlayer],[data-sort]");
+    var t = e.target.closest("[data-act],[data-tab],[data-layer],[data-vlayer],[data-sort],[data-series]");
     if (!t || !root.contains(t)) return;
     if (t.dataset.tab) { S.tab = t.dataset.tab; S.visit = null; S.noting = false; S.note = ""; return render(); }
     if (t.dataset.sort) { S.sort = t.dataset.sort; return render(); }
     if (t.dataset.vlayer) { S.vlayer = t.dataset.vlayer; S.note = ""; return render(); }
-    if (t.dataset.layer && !t.dataset.act) { S.layer = t.dataset.layer; S.note = ""; return render(); }
+    if (t.dataset.series) { S.series = t.dataset.series; S.fitem = null; return render(); }
+    if (t.dataset.layer && !t.dataset.act) { S.layer = t.dataset.layer; S.fitem = null; S.note = ""; return render(); }
     if (t.dataset.act) act(t);
   }
   function onSubmit(e) {
