@@ -97,6 +97,55 @@ window.IndoorV3 = (function () {
   }
   function hit(x0, x1, z0, z1) { BOXES.push({ x0: x0, x1: x1, z0: z0, z1: z1 }); }
 
+  /* ---------- 轮廓线：和室外同一种（#1b2133 / 0.7）----------
+     规则照抄 island3d.js 的 edgeAngle()：方块 25°、圆柱/圆锥/圆环 40°、拉伸体 30°，
+     球（叶子、灯泡）不画 —— 圆形的东西不描边，不然会多出一圈硬邦邦的多边形。
+     每块几何体按自己的规则算边 → 变换到组的坐标 → 按材质合并成一个 LineSegments，
+     所以一份材质只多 1 个 draw call（不是每个零件一条线）。
+     线不投影、不挡点选。 */
+  var EDGE = new T.LineBasicMaterial({ color: 0x1b2133, transparent: true, opacity: .7 });
+
+  function edgeAngle(geo) {
+    var t = geo.type;
+    if (t === "BoxGeometry" || t === "BoxBufferGeometry") return 25;
+    if (/Cylinder|Cone|Torus/.test(t)) return 40;
+    if (/Extrude/.test(t)) return 30;
+    return 0;                                  // 球：不描边
+  }
+
+  function relMatrix(o, root) {               // 和 art-spec 合并时用的是同一套算法
+    var m = new T.Matrix4().copy(o.matrix);
+    var p = o.parent;
+    while (p && p !== root) { m.premultiply(p.matrix); p = p.parent; }
+    return m;
+  }
+
+  function addOutlines(group) {
+    group.updateMatrixWorld(true);
+    var buckets = {}, order = [];
+    group.traverse(function (o) {
+      if (!o.isMesh) return;
+      var th = edgeAngle(o.geometry);
+      if (!th) return;
+      var eg = new T.EdgesGeometry(o.geometry, th);
+      if (!eg.attributes.position || !eg.attributes.position.count) { eg.dispose(); return; }
+      eg.applyMatrix4(relMatrix(o, group));
+      var k = o.material.uuid;
+      if (!buckets[k]) { buckets[k] = { geos: [] }; order.push(k); }
+      buckets[k].geos.push(eg);
+    });
+    order.forEach(function (k) {
+      var b = buckets[k], geo = null;
+      try { geo = T.BufferGeometryUtils.mergeBufferGeometries(b.geos, false); } catch (err) { geo = null; }
+      b.geos.forEach(function (gg) { gg.dispose(); });
+      if (!geo) return;
+      var l = new T.LineSegments(geo, EDGE);
+      l.raycast = function () {};              // 线不挡点选
+      l.castShadow = l.receiveShadow = false;
+      group.add(l);
+    });
+  }
+
   /* ---------- 墙：每面墙一份材质副本（淡出时只动自己那面） ---------- */
   function wallMats() {
     return {
@@ -505,6 +554,7 @@ window.IndoorV3 = (function () {
     reg("plant", "entry", "大绿植", gx, gz, .62, .62, 1.50,
       [gx - .31, gx + .31, gz - .31, gz + .31], "前左角，高 1.5");
 
+    addOutlines(g);                          // 轮廓线（先算：合并后就没有原始几何体了）
     A.mergeByMaterial(g);
     /* 投影：只让「大件实木」投影（床 / 沙发 / 书架 / 桌 / 椅 / 花盆）。
        地毯、薄片、小物件一律不投 —— 屋里要干净，不能出现黑色三角形的脏影。
