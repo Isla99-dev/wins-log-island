@@ -133,6 +133,72 @@ body.hp-open .i3-nav { z-index: 47; }
 .hp-noteform { display: flex; gap: 10px; margin-top: 12px; }
 .hp-noteform input { flex: 1; min-width: 0; min-height: 48px; padding: 0 16px; border-radius: 16px; border: 1.5px solid rgba(120, 95, 60, .28); background: #fff; font: inherit; font-size: 16px; color: var(--hp-ink); }
 
+/* ---- 小屋：家具目录（M5 第 2 步 · 商品化）---- */
+.hp-furn { display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 0; }
+.hp-frow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.hp-sertabs { display: flex; gap: 8px; flex-wrap: wrap; }
+.hp-sertab { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 0; border-radius: 14px; background: rgba(120, 95, 60, .10); color: var(--hp-ink2); font-size: 15px; font-weight: 600; }
+.hp-sertab.on { background: #fff; color: var(--hp-ink); box-shadow: 0 2px 8px rgba(74, 58, 46, .12); }
+.hp-sertab .ico { flex: none; }
+.hp-minis { display: inline-flex; gap: 8px; }
+.hp-mini { min-height: 38px; padding: 0 14px; border-radius: 12px; border: 1.5px solid rgba(120, 95, 60, .28); background: rgba(255, 255, 255, .55); font-size: 14px; font-weight: 600; color: var(--hp-ink); }
+.hp-mini:hover { background: #fff; }
+.hp-cats { display: flex; gap: 6px; flex-wrap: wrap; }
+.hp-catchip { min-height: 34px; padding: 0 13px; border: 0; border-radius: 999px; background: rgba(120, 95, 60, .10); font-size: 13.5px; font-weight: 600; color: var(--hp-ink2); }
+.hp-catchip.on { background: var(--hp-primary); color: #fff !important; }
+.hp-fcount { font-size: 12.5px; color: var(--hp-ink2); white-space: nowrap; }
+.hp-fhint { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--hp-ink2); }
+.hp-fgrid { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 12px; align-content: start; padding: 2px 4px 4px 2px; }
+.hp-fcard { position: relative; display: flex; flex-direction: column; gap: 5px; padding: 9px; border: 1.5px solid transparent; border-radius: 18px; background: #fff; text-align: left; box-shadow: 0 1px 3px rgba(74, 58, 46, .07); cursor: pointer; transition: transform .16s, box-shadow .16s, border-color .16s; }
+.hp-fcard:hover { transform: translateY(-2px); border-color: rgba(120, 95, 60, .45); box-shadow: 0 6px 16px rgba(74, 58, 46, .16); }
+.hp-fcard:active { transform: translateY(0); }
+.hp-thumb { display: grid; place-items: center; width: 100%; aspect-ratio: 4 / 3; border-radius: 12px; background: radial-gradient(circle at 50% 46%, rgba(246, 228, 192, .62), rgba(233, 180, 90, .10) 72%); overflow: hidden; }
+.hp-thumb img { width: 100%; height: 100%; object-fit: contain; }
+.hp-fcard b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 13.5px; line-height: 1.25; font-weight: 700; }
+.hp-fcard .pr { display: inline-flex; align-items: center; gap: 6px; margin-top: auto; font-size: 13.5px; color: var(--hp-ink2); }
+.hp-fcard .pr .coin { width: 13px; height: 13px; }
+.hp-fpeek { position: absolute; right: 8px; bottom: 8px; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: rgba(120, 95, 60, .10); color: var(--hp-ink2); opacity: .6; transition: opacity .16s, background .16s, color .16s; }
+.hp-fcard:hover .hp-fpeek { opacity: 1; background: var(--hp-primary); color: #fff; }
+
+/* 详情：左边实时渲染的大图 + 视角按钮，右边信息，底下灰色的「即将开放」 */
+.hp-fdetail { display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 0; }
+.hp-fback { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 0 16px 0 10px; border: 0; border-radius: 14px; background: rgba(120, 95, 60, .10); color: var(--hp-ink2); font-size: 15px; font-weight: 600; }
+.hp-fd-wrap { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 16px; align-items: start; }
+.hp-fd-left { display: flex; flex-direction: column; gap: 8px; }
+.hp-fd-stage { position: relative; width: 320px; height: 320px; border-radius: 20px; background: radial-gradient(circle at 50% 46%, rgba(246, 228, 192, .72), rgba(233, 180, 90, .12) 72%); overflow: hidden; }
+.hp-fd-stage .hp-thumb { position: absolute; inset: 0; width: 100%; height: 100%; aspect-ratio: auto; border-radius: 0; background: none; }
+.hp-fd-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.hp-fd-views { display: flex; gap: 6px; justify-content: center; }
+.hp-viewbtn { min-height: 34px; padding: 0 13px; border: 0; border-radius: 999px; background: rgba(120, 95, 60, .10); font-size: 13.5px; font-weight: 600; color: var(--hp-ink2); }
+.hp-viewbtn.on { background: var(--hp-primary); color: #fff !important; }
+.hp-fd-info h4 { margin: 0 0 8px; font-size: 22px; font-weight: 700; display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.hp-fd-price { display: inline-flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 600; color: var(--hp-ink2); }
+.hp-fd-price .coin { width: 14px; height: 14px; }
+.hp-fd-list { margin: 0; display: flex; flex-direction: column; gap: 4px; }
+.hp-fd-list > div { display: flex; gap: 10px; padding: 5px 12px; border-radius: 12px; background: #fff; }
+.hp-fd-list dt { flex: none; width: 62px; font-size: 13px; color: var(--hp-ink2); }
+.hp-fd-list dd { margin: 0; font-size: 13px; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.hp-fd-state { margin: 8px 0 0; font-size: 13.5px; color: var(--hp-ink2); }
+.hp-fd-actions { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: auto; }
+.hp-fd-actions .hp-primary[disabled] { background: rgba(120, 95, 60, .16); color: var(--hp-ink2) !important; box-shadow: none; cursor: default; }
+.hp-fd-note { margin: 0; flex: 1; min-width: 190px; font-size: 12.5px; line-height: 1.5; color: var(--hp-ink2); }
+
+/* 竖屏：两列，大图铺满 */
+body.layout-portrait .hp-fgrid { grid-template-columns: repeat(2, 1fr); gap: 10px; flex: none; max-height: 46vh; }
+body.layout-portrait .hp-fd-wrap { grid-template-columns: 1fr; }
+body.layout-portrait .hp-fd-stage { width: 100%; max-width: 340px; height: auto; aspect-ratio: 1 / 1; margin: 0 auto; }
+body.layout-portrait .hp-minis { width: 100%; }
+body.layout-portrait .hp-mini { flex: 1; }
+
+/* 横屏：面板窄，大图跟着窄 */
+@media (orientation: landscape) and (max-height: 500px) {
+  .hp-fgrid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; flex: none; max-height: 34vh; }
+  .hp-fd-wrap { grid-template-columns: 1fr; }
+  .hp-fd-stage { width: 100%; max-width: 260px; height: auto; aspect-ratio: 1 / 1; margin: 0 auto; }
+  .hp-fd-info h4 { font-size: 18px; }
+  .hp-fd-list { gap: 4px; }
+  .hp-fd-list > div { padding: 5px 10px; }
+}
 /* ================= 手机竖屏：从底部标签栏上方弹出，约 666px 高，圆角 30 ================= */
 body.layout-portrait .hp {
   left: 12px; right: 12px; top: auto; width: auto; bottom: var(--hp-bottom, 90px);
