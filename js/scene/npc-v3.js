@@ -17,7 +17,7 @@ window.NpcV3 = (function () {
   /* 站位：x / z 是世界坐标（小屋门口在 (-13.5, -22.8)，路往南 +z 走），face 是朝向（0 = 朝南，对着开场镜头） */
   var SPOTS = {
     baker:   { x: -1.3,  z: -8.4, face: 0,    roam: .9,  expr: "happy"  },   // 粉顶房门前（以后接小麦玩法）
-    postman: { x: -24.2, z: -5.4, face: .3,   roam: 1.2, expr: "normal" },   // 黄顶房门前的路口
+    postman: { x: -24.7, z: -5.9, face: .3,   roam: 1.0, expr: "normal" },   // 黄顶房门前的路口
     grandma: { x: -14.4, z: -1.5, face: 1.0,  roam: .5,  expr: "normal" },   // 广场西侧长椅旁，基本不动
     kid:     { x: -7.9,  z: -4.9, face: -.8,  roam: 2.4, expr: "happy"  }    // 广场东侧，唯一会跑动的
   };
