@@ -1477,6 +1477,12 @@ window.CharsV3 = (function () {
     headPoint: headPoint,
     state: state,
     stats: stats,
+    // NPC（js/scene/npc-v3.js）复用这里的合并 / 颜色 / 影子工具：只读出口，上面的逻辑一行没动
+    util: {
+      mergeUnit: mergeUnit, patchAll: patchAll, softShadow: softShadow, SOFT_SHADOW: SOFT_SHADOW,
+      groundY: groundY, activeRegion: activeRegion, isIndoor: function () { return !!S.indoor; },
+      countVisible: countVisible, countMeshes: countMeshes
+    },
     setBrightness: function (v) {
       BRIGHT.value = v;
       if (window.Chibi && Chibi.setBrightness) Chibi.setBrightness(v);
