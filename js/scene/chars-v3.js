@@ -404,13 +404,26 @@ window.CharsV3 = (function () {
   var CAT_FLIP = .30;         // 换朝向的门槛：左右分量的余弦，小于它就不换（一路走一路翻最难看）
   var CAT_MIN_W = .5;         // 侧视图转到「正对镜头」时至少留一半宽（没有正面 / 背面贴图，只能收窄近似）
   var CAT_JUMP = 1.0;         // 一帧位移超过 1 米算瞬移（调试挪猫），不拿它判朝向
+  /* 猫朝镜头走 / 背着镜头走：只有侧面图，横着平移不好看 → 改成连续的小跳。
+     enter / exit：左右分量（0 = 正对 / 背对镜头，1 = 纯左右）小于 enter 进入小跳，大于 exit 回到侧面走路（带迟滞，不来回切）。
+     等 assets/characters/ 里放了 cat_walkfront1~3.png / cat_walkback1~3.png，就自动改用这些图，不再小跳。 */
+  var CAT_HOP = { hz: 3.4, h: .14, squash: .11, enter: .62, exit: .8, speedK: .85 };
+  /* 猫平时蹲在小人旁边：离小人超过 far 米才跟上去（走到 near 米以内），
+     idleMin ~ idleMax 秒才偶尔在小人附近（stroll 米内）换个位置。 */
+  var CAT_FOLLOW = { far: 6, near: 2.8, stroll: 4, idleMin: 14, idleMax: 30 };
+  // 要不要自动找 assets/characters/ 里的正面 / 背面图。没画的时候浏览器控制台会多一行灰色的「404 找不到 cat_walkfront1.png」
+  // （不是脚本报错，所有「探一下文件在不在」的办法都会有这一行）。嫌吵就改成 false —— 改了之后放进图也不会自动用上。
+  var CAT_DIR_PROBE = true;
+  var CAT_BLOB_S = { x: 1, z: 1 };   // 猫脚下软影子的原始大小（小跳时按高度缩小）
+  var CAT_DIR_NAMES = { front: ["walkfront1", "walkfront2", "walkfront3"], back: ["walkback1", "walkback2", "walkback3"] };
   function buildCat(scene, frames) {
     var g = new T.Group();
     g.userData.who = "cat";        // M3：给点按检测用的标记（不改任何外观/动作）
     scene.add(g);
     var card = new T.Group(); g.add(card);
     var planeG = new T.PlaneGeometry(1, 1); planeG.translate(0, .5, 0);
-    var m = new T.MeshBasicMaterial({ transparent: true, alphaTest: .35, side: T.DoubleSide });
+    // alphaTest .5：透明像素直接丢掉（不写深度、不挡后面的东西）；立牌不投影（默认不 castShadow），不会投出方块影子
+    var m = new T.MeshBasicMaterial({ transparent: true, alphaTest: .5, side: T.DoubleSide });
     var plane = new T.Mesh(planeG, m);
     card.add(plane);
     // 眼睛发光层（旧岛叫 glowP）：琥珀色的眼睛夜里会亮
@@ -421,12 +434,50 @@ window.CharsV3 = (function () {
     // 脚底下那团软影
     // 第四项：原来是 #1b2133 的硬边扁椭圆（黑），换成和小人同一种软影子（猫侧着走，左右长一点）
     var blob = softShadow(SOFT_SHADOW.cat.r, SOFT_SHADOW.cat.a, 1.25, .55);
+    CAT_BLOB_S.x = blob.scale.x; CAT_BLOB_S.z = blob.scale.y;
     g.add(blob);
     var set = { g: g, card: card, plane: plane, m: m, glowP: glowP, gm: gm, blob: blob, frames: frames, cur: null };
     return {
       set: set, x: 0, z: 0, mode: "sit", path: [], wait: 1, timer: 0, state: "sit",
-      face: 1, wScale: 1, px: 0, pz: 0, lastDx: 0, lastDz: 1, meshes: 4, v: 0
+      face: 1, wScale: 1, px: 0, pz: 0, lastDx: 0, lastDz: 1, meshes: 4, v: 0,
+      hopMode: false, hopT: 0, sq: 0, hopY: 0, dirFrame: false
     };
+  }
+  // 找 assets/characters/ 里有没有画好的正面 / 背面走路图（cat_walkfront1~3.png、cat_walkback1~3.png）。
+  // 有就并进猫的帧表，猫朝镜头 / 背着镜头走时自动改用；没有（或浏览器不让读，比如双击打开）就保持小跳。
+  // 只探一张「哨兵」（cat_walkfront1.png）：不在就什么都不读 —— 没画的时候控制台最多多一行 404（不是脚本报错）；
+  // 在的话再读剩下的 5 张，前三张 + 后三张凑齐了才启用。
+  function probeCatDirs(frames, done) {
+    if (!CAT_DIR_PROBE) { done(); return; }
+    var all = CAT_DIR_NAMES.front.concat(CAT_DIR_NAMES.back);
+    function loadImg(src, cb) {
+      var img = new Image();
+      img.onload = function () {
+        var ok = true;
+        try { var c = document.createElement("canvas"); c.width = c.height = 1; var g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(img, 0, 0, 1, 1); g.getImageData(0, 0, 1, 1); } catch (e) { ok = false; }
+        cb(ok ? img : null);
+      };
+      img.onerror = function () { cb(null); };
+      img.src = src;
+    }
+    loadImg("assets/characters/cat_" + all[0] + ".png", function (first) {
+      if (!first) { done(); return; }
+      var got = { }, left = all.length - 1;
+      got[all[0]] = first;
+      all.slice(1).forEach(function (nm) {
+        loadImg("assets/characters/cat_" + nm + ".png", function (img) {
+          if (img) got[nm] = img;
+          if (--left === 0) {
+            // 前三张、后三张各自凑齐才启用（没凑齐的那个方向继续小跳）
+            ["front", "back"].forEach(function (d) {
+              var ns = CAT_DIR_NAMES[d];
+              if (ns.every(function (n) { return got[n]; })) ns.forEach(function (n) { frames[n] = { image: got[n], glow: null, custom: true }; });
+            });
+            done();
+          }
+        });
+      });
+    });
   }
   function catFrame(cat, name) {
     var s = cat.set, f = s.frames[name] || s.frames[Object.keys(s.frames)[0]];
@@ -443,7 +494,9 @@ window.CharsV3 = (function () {
     }
     // 走向和镜头左右相反时水平翻转（旧岛 faceTo 的做法）
     // wScale：身体横过来（朝镜头走）时把侧视图收窄，不然它看着像横着飘
-    s.plane.scale.set(CAT_H * CAT_ASP * cat.face * cat.wScale, CAT_H, 1);
+    // 正面 / 背面图本来就朝着镜头，不翻转（cat.dirFrame）；侧面图按左右翻转。小跳落地时压扁一点（cat.sq 0~1）
+    var sx = (cat.dirFrame ? 1 : cat.face) * cat.wScale * (1 + CAT_HOP.squash * .7 * cat.sq);
+    s.plane.scale.set(CAT_H * CAT_ASP * sx, CAT_H * (1 - CAT_HOP.squash * cat.sq), 1);
     s.glowP.scale.copy(s.plane.scale);
     // 立牌底边比脚低那几行要补回来：脚才踩在地面上
     s.card.position.y = -CAT_H * (256 - CAT_FOOT_ROW) / 256;
@@ -992,6 +1045,9 @@ window.CharsV3 = (function () {
     }
     if (!vis) return;
     var P = S.person, C = S.cat;
+    // 猫是贴图立牌：不让它进 SSAO 的深度预渲染（否则透明部分也会压暗周围，见 island-v3.js 的 aoSkip）。
+    // 猫建好的时候 IslandV3 可能还没就绪，所以放在第一帧登记（登记过就不再做）。
+    if (!S.aoDone && window.IslandV3 && IslandV3.aoSkip) { IslandV3.aoSkip(C.set.card); S.aoDone = true; }
 
     /* --- 小人 --- */
     if (S.indoor) {
@@ -1098,28 +1154,38 @@ window.CharsV3 = (function () {
       while (cleft > .0001 && C.mode === "walk") {
         var cst = Math.min(.05, cleft); cleft -= cst;
         moveAlong(C, cst, CAT_SPEED);
-        if (!C.path.length) { C.mode = "sit"; C.wait = rnd(2, 6); }
+        if (!C.path.length) { C.mode = "sit"; C.wait = rnd(CAT_FOLLOW.idleMin, CAT_FOLLOW.idleMax); }
       }
     } else {
       C.wait -= dtReal;
+      // 猫平时蹲在小人旁边；小人走远了（超过 CAT_FOLLOW.far）才跟上去，
+      // 所以最多等 1.2 秒就会动身，不用等完整个发呆时间
+      var dP = Math.hypot(C.x - P.x, C.z - P.z);
+      if (dP > CAT_FOLLOW.far && C.wait > 1.2) C.wait = 1.2;
       if (C.wait <= 0) {
-        // 在小人附近找个点晃一圈
         var g2 = S.graph;
         if (g2 && g2.nodes.length) {
-          var near = null, tries = 0;
-          while (tries++ < 12 && !near) {
-            var cand = pick(g2.nodes);
-            if (Math.hypot(cand.x - P.x, cand.z - P.z) < 9) near = cand;
+          // 目的地：离小人 near 米以内、能直接走到的路点（跟上去）；不远的话只是偶尔在小人附近（stroll 米内）换个位置
+          var lim = dP > CAT_FOLLOW.far ? CAT_FOLLOW.near : CAT_FOLLOW.stroll;
+          var near = null, bd = Infinity;
+          for (var ni = 0; ni < g2.nodes.length; ni++) {
+            var cn = g2.nodes[ni], dpn = Math.hypot(cn.x - P.x, cn.z - P.z);
+            if (dpn > lim || dpn < 1.2) continue;                 // 别贴到小人脚上
+            var dcn = Math.hypot(cn.x - C.x, cn.z - C.z);
+            if (dP <= CAT_FOLLOW.far && dcn < 1.5) continue;       // 换位置就换远一点的，别原地挪两步
+            var score = dcn + Math.random() * (dP > CAT_FOLLOW.far ? 0 : 3);
+            if (score < bd) { bd = score; near = cn; }
           }
+          if (!near && dP > CAT_FOLLOW.far) near = nearestNode(g2.nodes, P.x, P.z);
           if (near) {
             // 第三项：猫走回路上的第一步也不能穿栅栏 / 房子 / 树
             var from = reachableNode(g2.nodes, C.x, C.z);
             var cp = from ? findPath(from, near) : null;
             if (cp && from && Math.hypot(from.x - C.x, from.z - C.z) > .14) cp.unshift(from);
             if (cp && cp.length) { C.path = cp; C.mode = "walk"; }
-            else { C.wait = rnd(2, 5); }
-          } else C.wait = rnd(2, 5);
-        }
+            else { C.wait = rnd(CAT_FOLLOW.idleMin, CAT_FOLLOW.idleMax); }
+          } else C.wait = rnd(CAT_FOLLOW.idleMin, CAT_FOLLOW.idleMax);
+        } else C.wait = rnd(CAT_FOLLOW.idleMin, CAT_FOLLOW.idleMax);
       }
     }
     C.set.g.position.set(C.x, groundY(C.x, C.z), C.z);
@@ -1148,22 +1214,49 @@ window.CharsV3 = (function () {
       if (C.face > 0 && hr < -CAT_FLIP) C.face = -1;
       else if (C.face < 0 && hr > CAT_FLIP) C.face = 1;
     }
-    // 侧视图转到「正对镜头」的方向时该收窄：左右分量越小越收。
-    // 没有正面 / 背面贴图，这只是近似 —— 头还是侧着的，只能做到这儿。
-    var wantW = moved ? Math.max(CAT_MIN_W, Math.abs(hr)) : 1;
+    // 有没有画好的正面 / 背面走路图（assets/characters/ 里的 cat_walkfront1~3 / cat_walkback1~3）
+    var hasFront = !!C.set.frames.walkfront1 && !!C.set.frames.walkfront2 && !!C.set.frames.walkfront3;
+    var hasBack = !!C.set.frames.walkback1 && !!C.set.frames.walkback2 && !!C.set.frames.walkback3;
+    // 朝镜头 / 背着镜头走（和镜头视线夹角小于约 45°，|hr| < enter）：
+    //   有正面 / 背面图 → 用图；没有 → 连续小跳（侧面图横着平移不好看）。带迟滞，不来回切。
+    if (C.mode !== "walk") C.hopMode = false;
+    else if (moved) {
+      var ah = Math.abs(hr);
+      if (C.hopMode) { if (ah > CAT_HOP.exit) C.hopMode = false; }
+      else if (ah < CAT_HOP.enter) C.hopMode = true;
+    }
+    var towards = C.hd > 0;                       // 朝镜头走过来
+    var useDir = C.hopMode && (towards ? hasFront : hasBack);
+    C.dirFrame = useDir;
+    var hopping = C.hopMode && !useDir;
+    // 小跳：每跳一次 p 从 0 走到 1；p 越接近 0 / 1 越贴地，落地那一瞬间压扁
+    if (hopping) C.hopT += dt * CAT_HOP.hz; else C.hopT = 0;
+    var hp = C.hopT % 1;
+    var hy = hopping ? Math.sin(hp * Math.PI) * CAT_HOP.h : 0;
+    var sqT = hopping ? Math.max(0, 1 - Math.min(hp, 1 - hp) / .16) : 0;     // 起跳 / 落地前后 16% 的时间在压扁
+    C.sq += (sqT - C.sq) * Math.min(1, dt * 22);
+    C.hopY = hy;
+    // 侧面图转到「正对镜头」的方向时才收窄（没有正面 / 背面图、又不在小跳时的老做法，现在基本用不上）
+    var wantW = (moved && !hopping && !useDir && !C.hopMode) ? Math.max(CAT_MIN_W, Math.abs(hr)) : 1;
     C.wScale += (wantW - C.wScale) * Math.min(1, dt * 5);
     // 状态：走的时候三张走姿轮播，停下来就蹲着
     if (C.mode === "walk") {
       // 第三项：走姿换帧的快慢跟着速度（起步、停下时步子也慢下来，不像在滑）
       C.timer += dt * Math.max(.35, clamp(C.v / CAT_SPEED, 0, 1));
-      var fr = "walk" + (1 + (Math.floor(C.timer * 7) % 3));
+      var fr;
+      if (useDir) fr = (towards ? "walkfront" : "walkback") + (1 + (Math.floor(C.timer * 7) % 3));
+      else if (hopping) fr = hy > .02 ? "walk2" : "walk1";     // 在空中伸开，落地收一点
+      else fr = "walk" + (1 + (Math.floor(C.timer * 7) % 3));
       catFrame(C, fr);
-      C.state = "walk";
+      C.state = hopping ? "hop" : "walk";
     } else {
-      C.timer = 0; C.v = 0;
+      C.timer = 0; C.v = 0; C.sq = 0; C.dirFrame = false;
       C.state = "sit";
       catFrame(C, "sit");
     }
+    // 小跳时整只猫抬起来；影子留在地上，随高度变小一点
+    C.set.g.position.y = groundY(C.x, C.z) + hy;
+    if (C.set.blob) { C.set.blob.position.y = .03 - hy; var bs = 1 - hy * 2.2; C.set.blob.scale.set(CAT_BLOB_S.x * bs, CAT_BLOB_S.z * bs, 1); }
   }
   // 镜头的方位角（用来判断「往屏幕左边走」还是「往右边走」）
   function camTheta() {
@@ -1257,7 +1350,9 @@ window.CharsV3 = (function () {
         S.person.stayUntil = performance.now() + STAY_SECONDS * 1000;
         // 猫：characters.js 画出 6 张图，加载完再建
         window.Characters.load(function (frames) {
-          S.cat = buildCat(S.scene, frames && frames.cat ? frames.cat : {});
+          var catFrames = frames && frames.cat ? frames.cat : {};
+          probeCatDirs(catFrames, function () {
+          S.cat = buildCat(S.scene, catFrames);
           var g = S.graph;
           if (g && g.nodes.length) {
             // 猫要站在路上（路面正中不长草），不然草会把腿埋掉
@@ -1275,6 +1370,7 @@ window.CharsV3 = (function () {
             requestAnimationFrame(loop);
             step(performance.now());
           })();
+          });   // probeCatDirs
         });
         return;
       }
@@ -1297,6 +1393,13 @@ window.CharsV3 = (function () {
     }
     S.lastT = performance.now();
     return out;
+  }
+  // 调试用：让猫从 (x, z) 直线走到 (tx, tz)（看小跳 / 侧面走路用）
+  function debugCatGo(x, z, tx, tz) {
+    var C = S.cat; if (!C) return null;
+    C.x = x; C.z = z; C.px = x; C.pz = z; C.v = 0; C.hopMode = false;
+    C.path = [{ x: tx, z: tz }]; C.mode = "walk"; C.wait = 60;
+    return true;
   }
   // 调试用：临时藏起小人 / 猫（量 draw call 时用）
   function debugHide(who) {
@@ -1351,6 +1454,7 @@ window.CharsV3 = (function () {
     // M3.5：点地面走过去 / 点击计时 / 站着不动的秒数（想改时长改 STAY_SECONDS）
     walkTo: walkTo,
     debugSim: debugSim,
+    debugCatGo: debugCatGo,
     // M5：走到位再回调（进屋：先走到门口，站稳了再切场景）
     walkToDone: walkToDone,
     // M5：屋里 = 另一个场景，进屋 / 出屋 = 把小人搬来搬去

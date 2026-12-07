@@ -18,6 +18,10 @@ var IslandV3 = (function () {
   var A = window.ArtSpec;
 
   var renderer, scene, cam, composer, bloomPass, outPass, ssaoPass, tiltPass, FOG;
+  // 不参与环境光遮蔽（SSAO）的物体：立牌（小猫）。SSAO 的深度 / 法线预渲染不认 alphaTest，
+  // 会把整张透明长方形都当成实体 → 猫周围出现一个淡淡的方框 + 两边竖条纹。
+  // 把它们在预渲染那一步藏起来；主画面里照常画（注册：IslandV3.aoSkip(物体)）。
+  var aoSkipList = [];
   var GEST_API = null;   // 室外的手势参数表（M5：进屋时室内接管手势，出屋再要回来）
   var Q = new URLSearchParams(location.search);
   var DBG = Q.get('t') === '1';        // ?t=1 打开构建耗时日志（平时全关）
@@ -698,6 +702,12 @@ var IslandV3 = (function () {
           /1\.0 - occlusion \* [0-9.]+/, '1.0 - occlusion * ' + aoK2.toFixed(3));
         ssaoPass.ssaoMaterial.needsUpdate = true;
       }
+      // SSAOPass 在预渲染前后会调 overrideVisibility / restoreVisibility（restore 按缓存还原，不用管我们藏的）
+      var ssaoOV = ssaoPass.overrideVisibility;
+      ssaoPass.overrideVisibility = function () {
+        ssaoOV.call(this);
+        for (var i = 0; i < aoSkipList.length; i++) aoSkipList[i].visible = false;
+      };
       composer.addPass(ssaoPass);
     }
     // 泛光：柔和轻量。阈值 0.62 让天空亮部和窗户发光晕一点，强度只有 .11 别抢戏
@@ -1728,6 +1738,7 @@ var IslandV3 = (function () {
     groundAt: function (cx, cy) { return groundPoint(cx, cy); },
     // 回到小人：镜头平滑回到小人身上（方向和距离都不变）
     focusPerson: focusPerson,
+    aoSkip: function (o) { if (o && aoSkipList.indexOf(o) < 0) aoSkipList.push(o); },
     cam: function () {
       return { pos: [cam.position.x, cam.position.y, cam.position.z], tgt: CAM.t.slice(), dist: CAM.d, theta: CAM.th, phi: CAM.ph };
     },
