@@ -40,6 +40,8 @@ window.IndoorV3 = (function () {
 
   var DEG = Math.PI / 180;
   var GHOST = .15;          // 挡路的那面墙淡到这个透明度（不是 0 —— 0 会露出背后的空洞）
+  var WALL_FADE = .70;       // 相机在墙内侧时，离相机最近的那面墙淡到这个透明度
+  var WALL_HIDE = .04;       // 相机跑到墙外侧时，那面墙几乎藏起来（否则整个画面被墙挡住）
   var FADE_MS = 300;          // 淡出 / 淡入各 300ms（合起来 0.6s，在 0.5~0.8s 里）
   var NOOP = function () {};   // 空回调（排队用，不能是 null —— falsy 就把排队记录抹了）
   var NEAR_HOUSE = 5.0;       // 离门口多近算「在小屋旁边」（米）—— 门上方那个「进去坐坐」的入口
@@ -416,7 +418,7 @@ window.IndoorV3 = (function () {
     ['tablecupwood01', -0.90, -2.80, .536, 0, false, '床头柜上的杯子'],
     /* 专注区（后右，靠窗） */
     ['desk', 1.50, -2.84, 0, 0, true, 'Kenney 书桌：抽屉面朝屋里，背板贴后墙'],
-    ['chair', 1.50, -2.12, 0, -Math.PI / 2, true, 'Kenney 椅子：侧向书桌（M5 第 4 步：她侧身坐，镜头能拍到侧脸）'],
+    ['chair', 1.50, -2.12, 0, Math.PI, true, 'Kenney 椅子：正对书桌（M5 第 5 步：她正对桌子坐好）'],
     ['laptop', 1.16, -2.94, .884, 0, false, '桌上的笔记本（屏幕在 -z）'],
     ['book_set', 1.85, -2.60, .884, 0, false, '桌上的一摞书'],
     ['lampRoundTable', 2.16, -3.02, .884, 0, false, '桌上的台灯（暖色点光源 1 跟着它）'],
@@ -435,12 +437,14 @@ window.IndoorV3 = (function () {
   /* 真模型家具：进屋前先等模型加载完（进屋转场有 300ms 黑屏，正好藏住加载） */
   function buildRealFurniture() {
     var g = new T.Group();
+    g.name = 'indoor-furniture';   // M5 第 5 步：hitFurn 按名字找家具组
     if (!window.FurnV3) return g;
     REAL.forEach(function (r) {
       var inst = window.FurnV3.make(r[0], { cast: r[5] !== false });
       if (!inst) return;
       inst.position.set(r[1], r[3] || 0, r[2]);
       inst.rotation.y = r[4] || 0;
+      inst.userData.furnId = r[0];   // M5 第 5 步：点家具时认得出是哪件
       g.add(inst);
       if (r[0] === "plantSmall2") DESK_PLANT = inst;   // 桌上那盆小植物：专注时随进度长大
     });
@@ -626,14 +630,32 @@ window.IndoorV3 = (function () {
     }
     w.group.visible = true;
   }
+  /* 墙的淡出（M5 第 5 步：360° 环视）
+     —— 相机绕着目标点转，转到哪面墙跟前，**离相机最近的那面墙**淡一点，
+     这样镜头贴墙时不会只看到一堵墙（屋里看出去四面墙都在，才像「在屋里」）。
+     淡到 WALL_FADE（0.7）—— 不是以前的 GHOST(0.15)：
+     15% 太透，会露出墙外的空洞；0.7 只是「有点透」，看不出破。 */
+  /* 墙的淡出（M5 第 5 步：360° 环视，镜头可以绕到墙外）
+     —— 相机在墙**内侧**：离相机最近的那面墙淡到 WALL_FADE(0.7)，
+        贴着墙时不会只看到一堵墙；
+     —— 相机在墙**外侧**（转去看她正面，桌子贴墙 → 相机只能到墙外）：
+        那一面墙几乎藏起来 WALL_HIDE(0.04)，不然整个画面都是墙；
+     —— 墙外是**暖米色背景**（scene.background = 0xefe4d2），不会露黑洞。 */
   function updateWalls(dt) {
     if (!S.cam) return;
-    var tgt = { x: ICAM.tx, y: ICAM.ty, z: ICAM.tz };
     var cam = S.cam.position;
     var k = Math.min(1, dt * 6);
     for (var i = 0; i < WALLS.length; i++) {
       var w = WALLS[i];
-      w.target = blocks(w, tgt, cam) ? GHOST : 1;   // GHOST = 0.15：留一层薄墙，不留空洞
+      var v = w.axis === 'x' ? cam.x : cam.z;
+      var inside = (w.pos > 0) ? (v < w.pos) : (v > w.pos);   // 相机还在屋里这一侧？
+      if (!inside) {
+        w.target = WALL_HIDE;              // 相机跑到墙外了 → 这面墙藏起来
+      } else {
+        // 在屋里：离相机最近的那面墙淡一点
+        var dist = Math.abs(v - w.pos);
+        w.target = (dist < 1.6) ? WALL_FADE : 1;
+      }
       if (w.op === w.target) continue;
       w.op += (w.target - w.op) * k;
       if (Math.abs(w.target - w.op) < .015) w.op = w.target;
@@ -795,30 +817,37 @@ window.IndoorV3 = (function () {
        cheer()       做完了：屋里的人开心一下
        idle(now)     专注久了偶尔抬头看你一眼
      屋里点「一起做」→ 选任务和时长 → 开始 → 走进来坐下。 */
-  var FOCUS = { on: false, mode: "type", idleAt: 0, slide: null, cam: null, camBack: null, hold: null, aim: null,
+  var FOCUS = { on: false, mode: "type", idleAt: 0, slide: null, cam: null, camBack: null, hold: null, aim: null, seated: true,
                   bubble: null, bubbleUntil: 0, lastTap: -1, plantK: 0 };
   var DESK_PLANT = null;              // 桌上那盆小植物（专注时随进度长大）
 
-  /* 座位：侧身 90°（face = -PI/2，朝房间左侧）。
-     为什么是侧身而不是正对书桌：实测几何证明过 —— 她面朝桌子时，
-     脸在世界 (1.50,1.37,-1.91)、头顶在 (1.50,1.80,-1.63)，头顶比脸更靠近 +z；
-     所以镜头只要在她身后（斜后方 30~40° 也一样），头顶和头发**必然挡住脸**。
-     侧身坐仍然是在书桌前打字（手往前伸到桌面），但镜头能拍到侧脸和眼镜边缘。
-     用户已确认选这个方案。 */
-  var SEAT = { x: 1.50, z: -2.12, y: .21, face: -Math.PI / 2 };
+  /* 座位：正对书桌（face = PI，朝 -z 对着桌上的笔记本电脑）。
+     M5 第 5 步按用户要求改回来 —— 她身体朝向桌子。
+     代价（实测几何）：脸在 (1.50,1.37,-2.73)、头顶在 (1.50,1.80,-1.63)，
+     头顶比脸更靠近 +z → 镜头在她身后时**必然看到后脑勺和头发**。
+     这次按用户的要求：默认镜头放她身后，能看到桌子和笔记本；
+     想看脸就转到正面（靠「离镜头最近的墙淡出」解决穿墙）。 */
+  var SEAT = { x: 1.50, z: -2.12, y: .21, face: Math.PI };
   var SEAT_WALK = { x: 1.50, z: -1.45 };   // 椅子前面那块站得住的地
 
   /* 机位只有一份出处：SEAT_CAM（相机站哪）+ DESK_AIM（看哪），
      SEAT_VIEW 由这两点反推（手势通道要的是极坐标）。
-     数值是用**实测模型顶点**投影算的（probe-face2.py 把她的 1020 个顶点
-     投到屏幕上量的），不是拍脑袋：
-       她的脸在世界 (1.50, 1.37, -2.73)（面朝 -z），后脑勺在 (1.20,1.55,-1.85)，
-       头发从 z=-1.83 铺到 z=-2.73 —— 正后方拍就是一整片头发。
-       相机 (2.64, 3.15, -0.84)：斜后方 40°、明显俯视，离人 3.1 米；
-       画面里（NDC）：脸 -0.50（偏侧，看得到脸颊和眼镜边缘）、
-       后脑勺 +0.82、笔记本 -0.26、盆栽 -0.07。 */
-  var DESK_AIM = { x: 1.20, y: 1.15, z: -2.20 };
-  var SEAT_CAM = { px: -1.37, py: 2.07, pz: 0.30 };
+     数值是用**实测模型顶点**投影算的（probe-face2/3.py 把她的 1020 个顶点
+     投到屏幕上量的），不是拍脑袋。
+
+     M5 第 5 步：她改成正对书桌 → 默认机位放到**她身后**（+z 侧），
+     略高，能同时看到她（背影）和桌面上的笔记本 / 盆栽 / 马克杯：
+       相机 (0.90, 1.95, 1.80)，离人 2.2 米；
+       画面里（NDC）：头 -0.80（画面最左，不挡桌面）、笔记本 -0.29、盆栽 +0.07。
+     想看脸 → 转到 -z 侧（她正面），靠「离镜头最近的墙淡出」解决穿墙。 */
+  var DESK_AIM = { x: 0.70, y: 1.60, z: -2.30 };
+  /* 默认机位候选：她**侧后方**（离正后方 45°/60°/75°，往房间中央那侧转）。
+     三个角度都算过真实投影（脸、笔记本都在画面里，且不重叠）：
+       45° → 相机 (-1.41, 1.60, 0.01)  目标 (0.70, 1.30, -2.10)
+       60° → 相机 (-1.47, 2.60, -1.05)  目标 (0.70, 1.60, -2.30)
+       75° → 相机 (-1.33, 2.25, -1.96)  目标 (0.70, 1.60, -2.50)
+     用户挑一个之后，这里改成那组。 */
+  var SEAT_CAM = { px: -1.47, py: 2.60, pz: -1.05 };
   var SEAT_VIEW = (function () {
     // 相机的位置 = 目标 + (sin(th)*cp*d, sin(ph)*d, cos(th)*cp*d)
     // → 相机减目标 = 上面那个向量，所以 dx/dy/dz 都取「相机 - 目标」
@@ -945,14 +974,16 @@ window.IndoorV3 = (function () {
       if (!ok) FOCUS.slide = { t0: performance.now(), x0: p0.x, z0: p0.z };
     }
     FOCUS.camBack = { th: ICAM.th, ph: ICAM.ph, d: ICAM.d };
-    FOCUS.hold = { th: SEAT_VIEW.th, ph: SEAT_VIEW.ph, d: SEAT_VIEW.d };
-    FOCUS.aim = { x: DESK_AIM.x, y: DESK_AIM.y, z: DESK_AIM.z };
-    FOCUS.cam = { from: { th: ICAM.th, ph: ICAM.ph, d: ICAM.d }, to: FOCUS.hold, t0: performance.now() };
+    // 镜头缓动到书桌视角，但**只是缓动一次**，之后就交还给手势（单指转、双指缩放）
+    FOCUS.hold = null;
+    FOCUS.aim = { x: DESK_AIM.x, y: DESK_AIM.y, z: DESK_AIM.z };   // 坐着时瞄书桌那片
+    FOCUS.cam = { from: { th: ICAM.th, ph: ICAM.ph, d: ICAM.d },
+                  to: { th: SEAT_VIEW.th, ph: SEAT_VIEW.ph, d: SEAT_VIEW.d }, t0: performance.now() };
     FOCUS.idleAt = performance.now() + 90000 + Math.random() * 90000;
   }
   function focusLeave(resetPlant) {
     if (!FOCUS.on) return;
-    FOCUS.on = false; FOCUS.slide = null;
+    FOCUS.on = false; FOCUS.slide = null; FOCUS.seated = false;
     if (window.CharsV3 && CharsV3.stand) CharsV3.stand();
     // 盆栽复位只在**真正结束陪伴**时做（resetPlant）——
     // 只是出门的话，进度和盆栽要留着，回来接着看
@@ -971,8 +1002,44 @@ window.IndoorV3 = (function () {
     FOCUS.bubbleUntil = 0;
     if (S.bubbleEl) S.bubbleEl.classList.remove("is-on");
   }
+  /* 点椅子/书桌 → 走回去坐好（坐下后镜头回到书桌视角） */
+  function focusSit() {
+    if (!FOCUS.on) return false;
+    FOCUS.seated = true;
+    FOCUS.aim = { x: DESK_AIM.x, y: DESK_AIM.y, z: DESK_AIM.z };   // 坐回去 → 瞄书桌
+    if (window.CharsV3 && CharsV3.walkToDone) {
+      var slideFrom = function () {
+        var q = window.CharsV3 && CharsV3.personPos ? CharsV3.personPos() : null;
+        return { x: q ? q.x : SEAT_WALK.x, z: q ? q.z : SEAT_WALK.z };
+      };
+      var p0 = slideFrom();
+      var ok = CharsV3.walkToDone(SEAT_WALK.x, SEAT_WALK.z, function () {
+        var q = slideFrom();
+        FOCUS.slide = { t0: performance.now(), x0: q.x, z0: q.z };
+        // 坐回去时镜头缓动回书桌视角
+        FOCUS.cam = { from: { th: ICAM.th, ph: ICAM.ph, d: ICAM.d }, to: { th: SEAT_VIEW.th, ph: SEAT_VIEW.ph, d: SEAT_VIEW.d }, t0: performance.now() };
+      });
+      if (!ok) FOCUS.slide = { t0: performance.now(), x0: p0.x, z0: p0.z };
+    }
+    return true;
+  }
+  /* 点地面走开 → 站起来走过去。**不自动回椅子**（M5 第 5 步） */
+  function focusUnsit() {
+    if (!FOCUS.on) return false;
+    FOCUS.seated = false;
+    FOCUS.slide = null;          // 不清掉的话，focusTick 会每帧把她按回椅子上
+    // 目标点交还给 updateCam（它会跟人走）—— 她走开时不能还瞄着桌子
+    FOCUS.aim = null;
+    if (window.CharsV3 && CharsV3.stand) CharsV3.stand();
+    return true;
+  }
   function focusPose(state) {
     if (!FOCUS.on) return;
+    // 走开了就别再把她按回椅子上（M5 第 5 步：专注时能走动）
+    if (!FOCUS.seated) return;
+    // 正在走路的话也别打断（会把人冻在路中间，walkToDone 的回调也就不会触发）
+    var pp = window.CharsV3 && CharsV3.state ? CharsV3.state() : null;
+    if (pp && pp.rawMode === "walk") return;
     FOCUS.mode = state || "type";
     if (window.CharsV3 && CharsV3.sit) {
       var p = CharsV3.personPos ? CharsV3.personPos() : SEAT;
@@ -990,9 +1057,15 @@ window.IndoorV3 = (function () {
   function focusIdle(now) {
     if (!FOCUS.on || FOCUS.mode !== "type") return;
     if (now < FOCUS.idleAt) return;
-    FOCUS.idleAt = now + 90000 + Math.random() * 90000;
+    FOCUS.idleAt = now + 90000 + Math.random() * 90000;   // 一两分钟一次
+    // **转头看向镜头**（M5 第 5 步）—— 不然整段时间只能看到背影。
+    // 用 chars-v3.js 的 CharsV3.lookAt（转的是 chibi 现有的 head 组，chibi.js 没改）
+    if (window.CharsV3 && CharsV3.lookAt && S.cam) {
+      var cp = S.cam.position;
+      CharsV3.lookAt(cp.x, cp.z, 3400);
+    }
     focusPose("sit");                       // 抬头看你一眼
-    setTimeout(function () { if (FOCUS.on && FOCUS.mode === "sit") focusPose("type"); }, 2600);
+    setTimeout(function () { if (FOCUS.on && FOCUS.mode === "sit") focusPose("type"); }, 3400);
   }
 
   /* 专注时每帧要动的：镜头缓动 + 人滑到椅子上 + 偶尔的小动作 */
@@ -1004,10 +1077,8 @@ window.IndoorV3 = (function () {
         FOCUS.cam.from.ph + (FOCUS.cam.to.ph - FOCUS.cam.from.ph) * e,
         FOCUS.cam.from.d + (FOCUS.cam.to.d - FOCUS.cam.from.d) * e);
       if (k >= 1) FOCUS.cam = null;
-    } else if (FOCUS.hold) {
-      // 动画结束后机位仍然常驻（否则手势会把镜头打回原位）
-      focusCamSet(FOCUS.hold.th, FOCUS.hold.ph, FOCUS.hold.d);
     }
+    // 动画一结束就不再写机位 —— 镜头交还给手势，玩家可以单指拖动环视、双指捏合缩放
     if (FOCUS.slide && window.CharsV3 && CharsV3.sit) {
       var sk = Math.min(1, (now - FOCUS.slide.t0) / 600), se = sk * sk * (3 - 2 * sk);
       CharsV3.sit(FOCUS.slide.x0 + (SEAT.x - FOCUS.slide.x0) * se,
@@ -1018,6 +1089,42 @@ window.IndoorV3 = (function () {
     if (FOCUS.on) focusIdle(now);
     focusBubbleTick(now);
   }
+  /* 椅子前面那块能站的地（从椅子上起身时先退到这儿） */
+  function seatSpot() {
+    var t = nearestWalkable(SEAT_WALK.x, SEAT_WALK.z);
+    return t || { x: SEAT_WALK.x, z: SEAT_WALK.z };
+  }
+
+  /* ---------- 屋里点家具（M5 第 5 步）----------
+     射线打屋里的家具组，返回那件家具的 id（desk / chair / bed / sofa…），
+     没打到家具就返回 null（= 点的是地面）。 */
+  var FURN_GROUP = null;
+  function hitFurn(cx, cy) {
+    var b = window.__bench;
+    if (!b || !b.renderer || !S.on) return null;
+    var cam = S.cam;
+    if (!cam) return null;
+    var r = b.renderer.domElement.getBoundingClientRect();
+    var ndx = ((cx - r.left) / r.width) * 2 - 1;
+    var ndy = -((cy - r.top) / r.height) * 2 + 1;
+    if (!FURN_GROUP) {
+      // 家具组是场景里的一个 Group：按名字找它
+      FURN_GROUP = S.scene ? S.scene.getObjectByName('indoor-furniture') : null;
+    }
+    if (!FURN_GROUP) return null;
+    var ray = new T.Raycaster();
+    ray.setFromCamera(new T.Vector2(ndx, ndy), cam);
+    var hits = ray.intersectObject(FURN_GROUP, true);
+    for (var i = 0; i < hits.length; i++) {
+      var o = hits[i].object;
+      while (o) {
+        if (o.userData && o.userData.furnId) return o.userData.furnId;
+        o = o.parent;
+      }
+    }
+    return null;
+  }
+
   /* ---------- DOM：转场遮罩 / 门口提示 / 屋内提示 ---------- */
   function ensureDom() {
     if (!S.fade) {
@@ -1379,9 +1486,20 @@ window.IndoorV3 = (function () {
     else if (hz < -1e-6) t = Math.min(t, (z0 - z) / hz);
     return t;
   }
+  /* 室内相机（M5 第 5 步：360° 环视）
+     —— 相机绕着**目标点**转（th 是轨道角，可以转一整圈）；
+     —— 目标点默认跟着小人走（不在专注区时），专注时瞄桌面那片；
+     —— 相机位置**锁在屋内**：出墙就是黑洞，所以按「到墙还有多远」把距离收回来；
+     —— 离墙太近时（<0.45m）把相机往屋里挪一点，避免贴脸穿墙。 */
+  /* 室内相机（M5 第 5 步：360° 环视）
+     —— 相机绕着**目标点**转（th 是轨道角，可以转一整圈）；
+     —— 目标点默认跟着小人走，专注时瞄桌面那片；
+     —— **相机允许出墙**：书桌贴着后墙，转去看她正面时相机只能到墙外，
+        硬拉回屋里会让她永远只能看到背影。
+        出墙时那面墙几乎藏起来（updateWalls），墙外是暖米色背景 → 不露黑洞。
+     —— 只留一条软限制：相机别离目标点太远（免得飞到房间外面找不着人）。 */
   function updateCam(dt) {
     var p = (window.CharsV3 && CharsV3.personPos) ? CharsV3.personPos() : null;
-    // 专注区：镜头盯着书桌那片（不跟人）—— 盯着人的话永远只能看见后脑勺
     var aim = FOCUS.aim;
     var tx = aim ? aim.x : (p ? p.x : ICAM.tx), tz = aim ? aim.z : (p ? p.z : ICAM.tz);
     var ty = aim ? aim.y : ICAM.ty;
@@ -1391,19 +1509,13 @@ window.IndoorV3 = (function () {
     ICAM.ty += (ty - ICAM.ty) * k;
     var cp = Math.cos(ICAM.ph), sp = Math.sin(ICAM.ph);
     var d = ICAM.d;
-    // 镜头尽量留在屋里（贴着墙走）：屋里看出去四面墙都在，才像「在屋里」
-    if (!ICAM.free) {
-      var tExit = wallAhead(ICAM.tx, ICAM.tz, Math.sin(ICAM.th), Math.cos(ICAM.th));
-      if (tExit > 0) {
-        var dMax = tExit / Math.max(.08, cp);      // 水平能走多远 → 换算成沿视线的距离
-        if (dMax > ILIM.dMin) d = Math.min(d, dMax);
-        // dMax <= dMin：人贴着墙了，屋里放不下镜头 —— 允许出墙，那面墙会淡成薄片
-      }
-    }
+    // 软限制：离目标点最远 6 米（超出就收回来）—— 防止镜头飞到屋外找不着人
+    if (d > 6) d = 6;
+    var sx = Math.sin(ICAM.th) * cp, sz = Math.cos(ICAM.th) * cp;
     S.cam.position.set(
-      ICAM.tx + Math.sin(ICAM.th) * cp * d,
+      ICAM.tx + sx * d,
       ICAM.ty + sp * d,
-      ICAM.tz + Math.cos(ICAM.th) * cp * d
+      ICAM.tz + sz * d
     );
     S.cam.lookAt(ICAM.tx, ICAM.ty, ICAM.tz);
   }
@@ -1506,9 +1618,19 @@ window.IndoorV3 = (function () {
     // 第 3 步：书桌专注区（陪伴模式的「书桌」场景）
     focusEnter: focusEnter, focusLeave: focusLeave, focusPose: focusPose,
     leaveRoom: leaveRoom,
+    hitFurn: hitFurn,
+    cam: function () { return S.cam; },   // 屋里那只相机（点人判定要用它）
+    // 调试出口：看专注区内部状态（验收脚本用）
+    focusDebug: function () {
+      return { on: FOCUS.on, seated: FOCUS.seated, mode: FOCUS.mode,
+               hasSlide: !!FOCUS.slide, slide: FOCUS.slide,
+               hasCam: !!FOCUS.cam, aim: FOCUS.aim };
+    },
+    seatSpot: seatSpot,
     focusProgress: focusProgress, focusReward: focusReward, focusPot: focusPot,
     focusCheer: focusCheer, focusIdle: focusIdle, focusTap: focusTap,
     focusView: focusView, focusViewAbs: focusViewAbs,
+    focusSit: focusSit, focusUnsit: focusUnsit,
     focusOn: function () { return FOCUS.on; },
     plantScale: function () { return DESK_PLANT ? +DESK_PLANT.scale.x.toFixed(4) : null; },
     project: project,
