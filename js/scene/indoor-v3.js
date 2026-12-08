@@ -417,13 +417,13 @@ window.IndoorV3 = (function () {
     ['books', -1.12, -2.88, .536, 0, false, '床头柜上的一摞书'],
     ['tablecupwood01', -0.90, -2.80, .536, 0, false, '床头柜上的杯子'],
     /* 专注区（后右，靠窗） */
-    ['desk', 1.50, -2.84, 0, 0, true, 'Kenney 书桌：抽屉面朝屋里，背板贴后墙'],
+    ['desk', 1.50, -2.84, 0, 0, true, 'Kenney 书桌：抽屉面朝屋里，背板贴后墙', true],
     ['chair', 1.50, -2.12, 0, Math.PI, true, 'Kenney 椅子：正对书桌（M5 第 5 步：她正对桌子坐好）'],
-    ['laptop', 1.16, -2.94, .884, 0, false, '桌上的笔记本（屏幕在 -z）'],
-    ['book_set', 1.85, -2.60, .884, 0, false, '桌上的一摞书'],
-    ['lampRoundTable', 2.16, -3.02, .884, 0, false, '桌上的台灯（暖色点光源 1 跟着它）'],
-    ['tablecupwood01', 0.84, -2.72, .884, 0, false, '桌上的马克杯'],
-    ['plantSmall2', 0.84, -3.08, .884, 0, false, '桌上小盆栽'],
+    ['laptop', 1.16, -2.94, .884, 0, false, '桌上的笔记本（屏幕在 -z）', true],
+    ['book_set', 1.85, -2.60, .884, 0, false, '桌上的一摞书', true],
+    ['lampRoundTable', 2.16, -3.02, .884, 0, false, '桌上的台灯（暖色点光源 1 跟着它）', true],
+    ['tablecupwood01', 0.84, -2.72, .884, 0, false, '桌上的马克杯', true],
+    ['plantSmall2', 0.84, -3.08, .884, 0, false, '桌上小盆栽', true],
     ['bookcaseOpen', 3.51, -2.20, 0, -Math.PI / 2, true, 'Kenney 书架：开口朝屋里'],
     /* 陪伴区（前右角） */
     ['rugRound', 1.15, 1.30, 0, 0, false, '圆地毯（只踩不挡路，不进碰撞表）'],
@@ -433,6 +433,67 @@ window.IndoorV3 = (function () {
     /* 玄关（前左角） */
     ['pottedPlant', -3.15, 2.55, 0, 0, true, 'Kenney 大绿植']
   ];
+
+  /* ==================== 遮挡淡出（M5 第 4 步）====================
+     面对面能绕着她转一整圈 → 转到某些角度，桌上的台灯 / 书 / 笔记本会挡在她脸前面。
+     做法和墙淡出一个思路：每帧从相机朝她的**脸 / 头顶 / 胸口**各打一条射线，
+     谁挡在前面谁就淡到 0.14；不再挡了再平滑淡回来（lerp，不闪）。
+
+     ⚠️ **材质必须每件一份**：家具模型全都共用 FurnV3 的 MAT / EDGE 两个单例
+     （furn-v3.js 里 toonMat() / edgeMat() 只建一份）→ 直接改 opacity 会把整屋家具一起淡掉。
+     所以 prepareFade() 给每个要淡出的实例**克隆一份**材质（网格一份、描边线一份）。 */
+  var FADE_CANDS = [];
+  function prepareFade(inst) {
+    var mats = [];
+    inst.traverse(function (o) {
+      if (!o.isMesh && !o.isLineSegments) return;
+      if (!o.material) return;
+      o.material = o.material.clone();     // 独立材质：淡它不会连带别的家具
+      o.material.transparent = true;
+      o.material.depthWrite = true;
+      o.material.needsUpdate = true;
+      mats.push(o.material);
+    });
+    FADE_CANDS.push({ id: FADE_CANDS.length, group: inst, mats: mats, op: 1 });
+  }
+  function underRoot(root, obj) {
+    var o = obj;
+    while (o) { if (o === root) return true; o = o.parent; }
+    return false;
+  }
+  function updateFade(dt) {
+    if (!FADE_CANDS.length) return;
+    var cam = S.cam; if (!cam) return;
+    var pts = (window.CharsV3 && CharsV3.protectPoints) ? CharsV3.protectPoints() : null;
+    var block = {};
+    if (pts && pts.length) {
+      var ray = new T.Raycaster();
+      var groups = FADE_CANDS.map(function (c) { return c.group; });
+      for (var i = 0; i < pts.length; i++) {
+        var dx = pts[i].x - cam.position.x, dy = pts[i].y - cam.position.y, dz = pts[i].z - cam.position.z;
+        var len = Math.hypot(dx, dy, dz);
+        if (len < .05) continue;
+        ray.set(cam.position, new T.Vector3(dx / len, dy / len, dz / len));
+        ray.near = 0;
+        ray.far = len - .03;               // 只看她之前那一段
+        var hits = ray.intersectObjects(groups, true);
+        if (!hits.length) continue;
+        var hit = hits[0].object;
+        for (var c2 = 0; c2 < FADE_CANDS.length; c2++) {
+          if (underRoot(FADE_CANDS[c2].group, hit)) { block[FADE_CANDS[c2].id] = true; break; }
+        }
+      }
+    }
+    var k = Math.min(1, Math.max(.001, dt) * 6);
+    for (var j = 0; j < FADE_CANDS.length; j++) {
+      var c = FADE_CANDS[j];
+      var target = block[c.id] ? .14 : 1;
+      c.op += (target - c.op) * k;
+      if (Math.abs(target - c.op) < .005) c.op = target;
+      var op = Math.max(0, Math.min(1, c.op));
+      c.mats.forEach(function (m) { m.opacity = op; });
+    }
+  }
 
   /* 真模型家具：进屋前先等模型加载完（进屋转场有 300ms 黑屏，正好藏住加载） */
   function buildRealFurniture() {
@@ -446,6 +507,7 @@ window.IndoorV3 = (function () {
       inst.rotation.y = r[4] || 0;
       inst.userData.furnId = r[0];   // M5 第 5 步：点家具时认得出是哪件
       g.add(inst);
+      if (r[7]) prepareFade(inst);       // 第 8 位 = 可淡出（挡着她的时候淡掉）
       if (r[0] === "plantSmall2") DESK_PLANT = inst;   // 桌上那盆小植物：专注时随进度长大
     });
     return g;
@@ -911,8 +973,9 @@ window.IndoorV3 = (function () {
       key: "face",
       aim: { x: 1.50, y: 1.30, z: -2.12 },
       cam: { px: 1.50, py: 2.05, pz: -4.40 },
-      // 转 ±20° 时桌上的台灯会挡住她的下巴（实测）→ 收到 ±12°
-      clamp: { th: 0.21, ph: 0.12, d: 0.25 }   // ±12° / ±7° / ±0.25m
+      // 不限转动：桌上的东西挡她的时候**淡出**（见下面的 updateFade），
+      // 所以不需要再靠「小角度」来躲
+      clamp: null
     }
   };
   /* 座位 + 视角 → 这一套的机位（目标点 + 相机站哪 + 转动的限制） */
@@ -1758,6 +1821,7 @@ window.IndoorV3 = (function () {
     focusTick(performance.now());
     updateCam(rdt);
     updateWalls(rdt);
+    updateFade(rdt);      // 桌上东西挡着她 → 淡出
     b.composer.render();
   }
 
@@ -1856,6 +1920,13 @@ window.IndoorV3 = (function () {
     focusSeat: function () { return FOCUS.seatKey; },
     // M5 第 4 步：换视角（并肩 / 面对面），计时不重置
     focusSetMode: focusSetMode,
+    // 遮挡淡出的当前状态（验收脚本用）：每件东西的不透明度
+    fadeState: function () {
+      return FADE_CANDS.map(function (c) {
+        return { id: c.id, furnId: (c.group.userData && c.group.userData.furnId) || "",
+                 op: +c.op.toFixed(3), mats: c.mats.length };
+      });
+    },
     focusView: function () { return FOCUS.viewKey; },
     seats: function () {
       return Object.keys(SEATS).map(function (k) { return { key: k, prop: SEATS[k].prop }; });

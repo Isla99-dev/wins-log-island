@@ -1756,6 +1756,43 @@ window.CharsV3 = (function () {
     poseNow: poseNow,
     // M5 第 3 步：姿势覆写（不改 chibi.js 也能摆新姿势）+ 手上的道具
     setPoseOver: setPoseOver, setProp: setProp,
+    // M5 第 4 步：需要「护住」的位置（脸 / 头顶 / 胸口）。
+    // 屋里用它判断桌上的东西是不是挡在她前面 —— 挡住了就把它淡出。
+    // 点位在**脖子关节的局部坐标**里算，再换算成世界坐标，
+    // 这样站着 / 坐着 / 躺着都准（bed 的 rig 转了 60° 也不怕）。
+    protectPoints: function () {
+      var P = S.person; if (!P || !P.av) return null;
+      var av = P.av;
+      if (!av.head || !av.rig) return null;
+      av.head.updateWorldMatrix(true, false);
+      var hc = new T.Vector3(); av.head.getWorldPosition(hc);   // 头心
+      // 用**人物自己的**上下轴和前后轴（rig 的世界朝向）—— 不受头部俯仰影响，
+      // 躺着（rig 转了 60°）也算得准
+      var q = av.rig.getWorldQuaternion(new T.Quaternion());
+      var up = new T.Vector3(0, 1, 0).applyQuaternion(q);
+      var fwd = new T.Vector3(0, 0, 1).applyQuaternion(q);
+      function pt(f, u) {
+        return { x: hc.x + fwd.x * f + up.x * u,
+                 y: hc.y + fwd.y * f + up.y * u,
+                 z: hc.z + fwd.z * f + up.z * u };
+      }
+      var right = new T.Vector3().crossVectors(up, fwd).normalize();
+      function ptf(f, u, r) {
+        return { x: hc.x + fwd.x * f + up.x * u + right.x * (r || 0),
+                 y: hc.y + fwd.y * f + up.y * u + right.y * (r || 0),
+                 z: hc.z + fwd.z * f + up.z * u + right.z * (r || 0) };
+      }
+      // ⚠️ 肩膀那点不能取太低：坐着时桌面高 0.88m，点取到腰的话桌子会**一直**
+      // 被判成「挡着她」→ 桌面天天淡着（实测踩过这个坑）。0.45 正好在桌面之上。
+      // 脸上多点几处（下巴 / 两侧）—— 只测一个点的话，挡住半张脸反而测不出来。
+      return [ ptf(.36, .02),      // 脸正中
+               ptf(.30, .18),      // 额头
+               ptf(.30, -.16),     // 下巴
+               ptf(.32, .02, .16), // 脸左侧
+               ptf(.32, .02, -.16),// 脸右侧
+               ptf(0, .42),        // 头顶
+               ptf(.05, -.45) ];   // 肩膀 / 上半身
+    },
     propDebug: function () {
       var P = S.person; if (!P || !P.av) return null;
       var out = { kind: P.propKind, over: P.poseOver, hands: [] };
