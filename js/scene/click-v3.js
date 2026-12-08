@@ -365,15 +365,18 @@
             var pp0 = CharsV3.personPos ? CharsV3.personPos() : null;
             if (pp0) {
               var bench = window.__bench;
-              if (!bench || !bench.cam) return;
+              if (!bench) return;
               var r = bench.renderer.domElement.getBoundingClientRect();
+              // **用屋里的相机**（bench.cam 是室外的 —— 屋里点人用错相机就打不中）
+              var cam = bench.cam;
+              if (IndoorV3 && IndoorV3.cam) { var ic = IndoorV3.cam(); if (ic) cam = ic; }   // 屋里用屋里那只相机（cam 是函数）
               ndc.x = ((cx - r.left) / r.width) * 2 - 1;
               ndc.y = -((cy - r.top) / r.height) * 2 + 1;
-              ray.setFromCamera(ndc, bench.cam);
+              ray.setFromCamera(ndc, cam);
               if (ray.intersectObject(pr, true).length) hitPerson = true;
               if (!hitPerson) {
                 // 屏幕空间兜底：离小人身体中心 48 像素内也算点到（跟室外一样好点中）
-                var v = new T.Vector3(pp0.x, 1.0, pp0.z).project(bench.cam);
+                var v = new T.Vector3(pp0.x, 1.0, pp0.z).project(cam);
                 var sx = r.left + (v.x + 1) / 2 * r.width, sy = r.top + (1 - v.y) / 2 * r.height;
                 if (Math.hypot(sx - cx, sy - cy) < 48) hitPerson = true;
               }
@@ -385,6 +388,17 @@
           IndoorV3.focusTap();
           return;
         }
+      }
+      // M5 第 5 步：专注时点椅子/书桌 → 走回去坐好；点地面 → 走过去（不自动回椅子）
+      if (IndoorV3.focusOn && IndoorV3.focusOn()) {
+        var fid = IndoorV3.hitFurn ? IndoorV3.hitFurn(cx, cy) : null;
+        if (fid === 'chair' || fid === 'desk') {
+          if (window.CharsV3 && CharsV3.noteClick) CharsV3.noteClick();
+          if (IndoorV3.focusSit) IndoorV3.focusSit();
+          return;
+        }
+        // 点地面 → 站起来走过去（**不自动回椅子**）
+        if (IndoorV3.focusUnsit) IndoorV3.focusUnsit();
       }
       // M5 第 1b 步：屋里点地面 → 小人走过去（家具和墙挡路）
       if (window.CharsV3 && CharsV3.noteClick) CharsV3.noteClick();

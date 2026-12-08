@@ -844,7 +844,20 @@ window.CharsV3 = (function () {
     if (P.mode === "work" || P.mode === "workpose") return false;
     var t = I.nearestWalkable(x, z);
     if (!t) return false;
-    var path = I.walkPath({ x: P.x, z: P.z }, t);
+    // 起点：坐在椅子上时，她站的那格在碰撞盒里 → 从那儿算路算不出来
+    // （walkTo 返回 false，人就不动）。所以先退到「椅子前面那块空地」再走。
+    var from = { x: P.x, z: P.z };
+    if (P.mode === "sit") {
+      var spot = I.seatSpot ? I.seatSpot() : null;
+      if (spot) from = spot;
+      else { var near = I.nearestWalkable(P.x, P.z); if (near) from = near; }
+    }
+    var path = I.walkPath(from, t);
+    if (!path || !path.length) {
+      // 从起点算不出（被家具挡着）→ 退到最近的空地再试一次
+      var alt = I.nearestWalkable(P.x, P.z);
+      if (alt) path = I.walkPath(alt, t);
+    }
     if (!path || !path.length) return false;
     P.path = path;
     P.mode = "walk";
@@ -908,6 +921,22 @@ window.CharsV3 = (function () {
   }
   // 临时换个表情（眨眨眼之类），ms 毫秒后自己恢复
   // —— chibi.js 自带的表情：normal / happy / surprised / sleepy / sad / blink
+  /* 转头看向某个方向（世界坐标）—— 限时 ms 毫秒，之后自己转回去。
+     转的是 **headPivot**（头的父组）：chibi 自己的 look 机制就是转它，
+     但 chibi 没在返回值里导出 headPivot —— 从 av.head.parent 拿。
+     注意：不能转 av.head —— 那个组已经被 mergeUnit 合并成网格了，转它不动。 */
+  function lookAt(x, z, ms) {
+    var P = S.person;
+    if (!P) return false;
+    // 她的朝向是 P.face（弧度，0 = +z）→ 目标方向与她的夹角
+    var want = Math.atan2(x - P.x, z - P.z);
+    var d = want - P.face;
+    while (d > Math.PI) d -= Math.PI * 2;
+    while (d < -Math.PI) d += Math.PI * 2;
+    P.lookY = Math.max(-1.40, Math.min(1.40, d));   // 头最多转 ±80°（再大脖子不自然）
+    P.lookYUntil = performance.now() + (ms || 2600);
+    return true;
+  }
   function faceNow(kind, ms) {
     var P = S.person;
     if (!P) return false;
@@ -1054,6 +1083,7 @@ window.CharsV3 = (function () {
     P.x = x; P.z = z;
     P.sitY = y || 0;
     P.sitState = state || "type";
+    // 注意：这里**不清** lookY —— 滑行时每帧都会调 sit()，清了转头就白转了
     if (face != null) { P.face = face; P.prevFace = face; }
     P.v = 0; P.lastDx = 0; P.lastDz = 0;   // 别转身：lastDx/lastDz 都是 0 时朝向不动
     P.expr = null;
@@ -1064,6 +1094,7 @@ window.CharsV3 = (function () {
     if (!P) return false;
     P.mode = "stay"; P.wait = 0;
     P.sitY = 0; P.sitState = null;
+    P.lookY = 0; P.lookYUntil = 0;   // 站起来了就别再转头看镜头
     P.path = [];
     return true;
   }
@@ -1200,6 +1231,9 @@ window.CharsV3 = (function () {
     if (P.poseUntil && now < P.poseUntil && P.mode !== "workpose") pstate = P.pose || pstate;
     // 临时表情到期 → 恢复正常（M5 第 3 步：点她眨眨眼）
     if (P.exprUntil && now > P.exprUntil) { P.expr = null; P.exprUntil = 0; }
+    // 转头看镜头：到期自己转回去
+    if (P.lookYUntil && now > P.lookYUntil) { P.lookY = 0; P.lookYUntil = 0; }
+    P.lookYS = (P.lookYS || 0) + ((P.lookY || 0) - (P.lookYS || 0)) * Math.min(1, dt * 3);
     P.av.update({ state: pstate, expr: P.expr, now: now, dt: pstate === "walk" ? dtw : dt });
     // 头发已经并进头的网格（省 draw call）：摆动改成整个头轻轻晃一下
     var drive = walking ? (.05 + Math.cos(P.walkPhase * 2) * .025) : 0;
@@ -1212,6 +1246,11 @@ window.CharsV3 = (function () {
     P.hairX += P.hairV * dt;
     P.turnSway += (turn - P.turnSway) * Math.min(1, dt * 6);
     if (P.av.head) { P.av.head.rotation.x = P.hairX; P.av.head.rotation.z = P.turnSway; }
+    // **转头看镜头**（M5 第 5 步）：转 headPivot（头的父组），不是 av.head
+    // —— av.head 已经被 mergeUnit 合并成网格，转它不带动静。
+    // 必须在 av.update() 之后写：chibi 的 rest() 每帧把 headPivot.rotation 清零。
+    var hp = P.av.head && P.av.head.parent;
+    if (hp) hp.rotation.y = P.lookYS || 0;
 
     /* --- 猫 --- */
     // 记下这帧走之前的落脚点：朝向要看「这一帧真的往哪儿走了」，
@@ -1530,6 +1569,7 @@ window.CharsV3 = (function () {
     // M5 第 3 步：坐下 / 站起来（书桌专注区）
     sit: sit, stand: stand, isSitting: isSitting,
     faceNow: faceNow,
+    lookAt: lookAt,
     debugSim: debugSim,
     debugCatGo: debugCatGo,
     // M5：走到位再回调（进屋：先走到门口，站稳了再切场景）
