@@ -23,7 +23,7 @@ var Companion = (function () {
   var BREAK_MS = 5 * 60 * 1000;
 
   // s = { text, minutes(0=不计时), scene, state: "run"|"pause"|"break"|"timeup"|"done", acc(已专注毫秒), runAt, breakEnd, startedAt }
-  var s = null, tick = 0, pick = { text: "", minutes: 25, custom: false, scene: "desk" };
+  var s = null, tick = 0, pick = { text: "", minutes: 25, custom: false, scene: "desk", pose: "desk" };
 
   function save() {
     try { if (s) localStorage.setItem(KEY, JSON.stringify(s)); else localStorage.removeItem(KEY); } catch (e) {}
@@ -54,6 +54,11 @@ var Companion = (function () {
     var lockDesk = scene === "desk" && inRoom;
     if (lockDesk) pick.scene = "desk";
     document.body.classList.toggle("comp-desk-only", lockDesk);
+    // M5 第 3 步：坐哪儿 —— 只有书桌场景才有这一问（屋里只有书桌这一种陪伴方式）
+    var showPose = (pick.scene === "desk");
+    var qp = $("comp-q-pose"), cs = $("comp-seats");
+    if (qp) qp.hidden = !showPose;
+    if (cs) cs.hidden = !showPose;
     var list = $("comp-tasks"); list.innerHTML = "";
     todos.slice(0, 8).forEach(function (t) {
       var b = document.createElement("button");
@@ -80,6 +85,12 @@ var Companion = (function () {
       b.classList.toggle("is-on", on);
       b.setAttribute("aria-pressed", on ? "true" : "false");
     });
+    var seats = $("comp-seats");
+    if (seats) seats.querySelectorAll("[data-seat]").forEach(function (b) {
+      var on = b.dataset.seat === pick.pose;
+      b.classList.toggle("is-on", on);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+    });
     var text = $("comp-new").value.trim() || pick.text;
     $("comp-go").disabled = !text;
   }
@@ -100,7 +111,7 @@ var Companion = (function () {
     if (window.Sheet && document.body.classList.contains("layout-portrait")) Sheet.go("peek");
     var d = scene();
     if (d) {
-      d.enter();
+      d.enter(pick.scene === "desk" ? pick.pose : null);
       if (reward) setTimeout(function () { if (d.startReward) d.startReward(); }, 1000);
       else if (d.showPot) d.showPot();
     }
@@ -194,6 +205,7 @@ var Companion = (function () {
     var k = s.minutes ? Math.min(1, ms / (s.minutes * 60000)) : Math.min(1, ms / (25 * 60000));
     $("comp-bar").style.width = (k * 100).toFixed(1) + "%";
     if (d) d.progress(k);
+    paintMenu();
     // 不同状态下显示哪一排按钮
     $("comp-btns-run").hidden = !(s.state === "run");
     $("comp-btns-pause").hidden = !(s.state === "pause" || s.state === "break");
@@ -203,6 +215,23 @@ var Companion = (function () {
     $("comp-pause-hint").textContent = s.state === "break" ? T("comp.breakHint") : T(document.body.classList.contains("comp-asking") ? "comp.askHint" : "comp.pauseHint");
   }
 
+  /* ---------- 计时卡右上角的菜单（换个姿势 / 换个视角）---------- */
+  function paintMenu() {
+    var list = $("comp-menu-seats");
+    if (!list) return;
+    var cur = (window.IndoorV3 && IndoorV3.focusSeat) ? IndoorV3.focusSeat() : "desk";
+    list.querySelectorAll("[data-seat]").forEach(function (b) {
+      var on = b.dataset.seat === cur;
+      b.classList.toggle("is-on", on);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+  }
+  function closeMenu() {
+    var m = $("comp-menu"), btn = $("comp-menu-btn");
+    if (!m) return;
+    m.hidden = true;
+    if (btn) btn.setAttribute("aria-expanded", "false");
+  }
   function init() {
     if (!$("comp-setup")) return;
     // 默认场景：岛上有田就去田园陪你看麦子，没有就去小屋
@@ -221,6 +250,12 @@ var Companion = (function () {
     });
     $("comp-custom-n").addEventListener("input", function () { var v = Math.round(+this.value); if (v >= 1) pick.minutes = v; });
     $("comp-scenes").addEventListener("click", function (e) { var b = e.target.closest("[data-scene]"); if (!b || b.disabled) return; pick.scene = b.dataset.scene; paintSetup(); });
+    // M5 第 3 步：坐哪儿（书桌场景）
+    var seatsEl = $("comp-seats");
+    if (seatsEl) seatsEl.addEventListener("click", function (e) {
+      var b = e.target.closest("[data-seat]"); if (!b || b.disabled) return;
+      pick.pose = b.dataset.seat; paintSetup();
+    });
     $("comp-go").addEventListener("click", start);
     $("comp-cancel").addEventListener("click", closeSetup);
     // 计时界面的按钮
@@ -233,6 +268,28 @@ var Companion = (function () {
     $("comp-t-break").addEventListener("click", takeBreak);
     $("comp-p-done").addEventListener("click", done);
     $("comp-home").addEventListener("click", leaveRoom);
+    // 计时卡右上角的菜单：换个姿势（以后并列肩 / 面对面两种视角也放这儿）
+    var menuBtn = $("comp-menu-btn"), menu = $("comp-menu");
+    if (menuBtn && menu) {
+      menuBtn.addEventListener("click", function () {
+        var open = menu.hidden;
+        menu.hidden = !open;
+        menuBtn.setAttribute("aria-expanded", open ? "true" : "false");
+        if (open) paintMenu();
+      });
+      var menuSeats = $("comp-menu-seats");
+      if (menuSeats) menuSeats.addEventListener("click", function (e) {
+        var b = e.target.closest("[data-seat]"); if (!b || b.disabled) return;
+        // 换座位：计时不重置（走 focusSetSeat，不走 focusLeave/focusEnter）
+        if (window.IndoorV3 && IndoorV3.focusSetSeat) IndoorV3.focusSetSeat(b.dataset.seat);
+        closeMenu();
+      });
+      document.addEventListener("click", function (e) {
+        if (menu.hidden) return;
+        if (menu.contains(e.target) || menuBtn.contains(e.target)) return;
+        closeMenu();
+      });
+    }
     $("comp-quit").addEventListener("click", quit);
     // Esc：先关选任务面板；在屋里 → 出门（桌面端快捷键）
     document.addEventListener("keydown", function (e) {

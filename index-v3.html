@@ -240,6 +240,24 @@
       </button>
     </div>
 
+    <!-- 在哪儿坐？（M5 第 3 步）：书桌场景才有这一问 —— 屋里只有书桌这一种陪伴方式。
+         床上那两个还没做，先灰着（跟「办公室 · 快来了」一个样式）。 -->
+    <p class="comp-q" id="comp-q-pose" data-i18n="comp.qPose" hidden>坐哪儿？</p>
+    <div class="comp-chips comp-seats" id="comp-seats" hidden>
+      <button type="button" class="chip" data-seat="desk" aria-pressed="false">
+        <span data-i18n="comp.poseDesk">书桌打字</span>
+      </button>
+      <button type="button" class="chip" data-seat="sofa" aria-pressed="false">
+        <span data-i18n="comp.poseSofa">沙发看书</span>
+      </button>
+      <button type="button" class="chip" data-seat="bed-read" aria-pressed="false" disabled>
+        <span data-i18n="comp.poseBedRead">床上看书</span><em class="comp-soon" data-i18n="comp.soon">快来了</em>
+      </button>
+      <button type="button" class="chip" data-seat="bed-pc" aria-pressed="false" disabled>
+        <span data-i18n="comp.poseBedPc">床上用电脑</span><em class="comp-soon" data-i18n="comp.soon">快来了</em>
+      </button>
+    </div>
+
     <!-- 做哪件事？：今天的任务做成胶囊按钮，下面可以写一件新的 -->
     <p class="comp-q" data-i18n="comp.qTask">做哪件事？</p>
     <div class="comp-chips" id="comp-tasks"></div>
@@ -267,10 +285,21 @@
   <div class="comp-hud" id="comp-hud" hidden>
     <div class="comp-card panel glass" role="timer" aria-live="off">
       <button type="button" class="comp-quit" id="comp-quit" data-i18n-aria="comp.quit" data-i18n-title="comp.quit">×</button>
+      <!-- 换个姿势 / 换个视角（并肩 · 面对面）：一个菜单，不往计时卡上堆按钮 -->
+      <button type="button" class="comp-menu-btn" id="comp-menu-btn" aria-expanded="false" aria-controls="comp-menu" data-i18n-aria="comp.menu" data-i18n-title="comp.menu">
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 8h14M5 13h14M5 18h9"/></svg>
+      </button>
       <p class="comp-state" id="comp-state"></p>
       <p class="comp-task" id="comp-task"></p>
       <p class="comp-time" id="comp-time">25:00</p>
       <div class="comp-track"><i id="comp-bar"></i></div>
+      <div class="comp-menu glass" id="comp-menu" hidden>
+        <p class="comp-menu-h" data-i18n="comp.menuPose">换个姿势</p>
+        <div class="comp-menu-list" id="comp-menu-seats">
+          <button type="button" class="chip" data-seat="desk" aria-pressed="false"><span data-i18n="comp.poseDesk">书桌打字</span></button>
+          <button type="button" class="chip" data-seat="sofa" aria-pressed="false"><span data-i18n="comp.poseSofa">沙发看书</span></button>
+        </div>
+      </div>
     </div>
     <div class="comp-bottom">
       <div class="comp-btns glass" id="comp-btns-run">

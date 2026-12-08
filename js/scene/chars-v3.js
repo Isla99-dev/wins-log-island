@@ -356,6 +356,15 @@ window.CharsV3 = (function () {
       { g: av.head, skip: [], dropStrandOutline: true }   // 头 + 头发 + 眼镜（脸半透明，单独留着）
     ];
     units.forEach(function (u) { mergeUnit(u.g, u.skip, u); });
+    // 「手」的锚点（M5 第 3 步）：mergeUnit 把手的网格合进小臂了 —— chibi.js 里
+    // hand 是**网格**不是组，合并后它被摘下来挂在一边（成了孤儿，transform 也不更新了）。
+    // 所以在小臂下挂一个空组当锚点（不产生 draw call），位置就正好是手球该在的地方。
+    av.handAnchors = [a0, a1].map(function (a) {
+      var h = new T.Group();
+      h.position.set(0, -.092, 0);
+      a.fore.add(h);
+      return h;
+    });
     var g = av.root;
     g.scale.setScalar(2.0);                               // 新岛的房子 5m 高，人要 1.7m
     g.traverse(function (o) { if (o.isMesh) { o.frustumCulled = true; o.castShadow = false; } });
@@ -374,6 +383,8 @@ window.CharsV3 = (function () {
       mode: "idle", path: [], wait: 1.5,
       cheerUntil: 0, cheerBack: null, expr: null,
       hairV: 0, hairX: 0, turnSway: 0, prevFace: 0, walkPhase: 0, lastDx: 0, lastDz: 1,
+      // M5 第 3 步：姿势覆写 + 道具（地基，见下面的 setPoseOver / setProp）
+      poseOver: null, propKind: null, propNode: null, propDef: null,
       meshesBefore: before, meshesAfter: countMeshes(av.root)
     };
   }
@@ -1100,6 +1111,136 @@ window.CharsV3 = (function () {
   }
   function isSitting() { return !!(S.person && S.person.mode === "sit"); }
 
+  /* ==================== 姿势覆写（M5 第 3 步 · 地基）====================
+     chibi.js 每帧开头 rest() 会把胳膊、腿、头全重置成默认姿势。
+     想摆新姿势、又不动 chibi.js，唯一的办法就是**在 av.update() 之后把旋转改回来** ——
+     第 5 步「转头看镜头」用的就是同一招（转 headPivot）。
+     覆写表：
+       { arm:   [[x,y,z],[x,y,z]],   // 左右上臂
+         fore:  [[x,y,z],[x,y,z]],   // 左右小臂
+         leg:   [[x,y,z],[x,y,z]],   // 左右腿
+         rigRot:[x,y,z], rigPos:[x,y,z],
+         headTilt: x,               // 低头（正数 = 往下看）
+         headYaw:  y }              // 侧歪（左右胳膊的 z 旋转一般是镜像的）
+     角度都是弧度。 */
+  function setPoseOver(ov) {
+    var P = S.person;
+    if (!P) return false;
+    P.poseOver = ov || null;
+    return true;
+  }
+  function applyPoseOver(P) {
+    var ov = P.poseOver, av = P.av;
+    if (!ov || !av) return;
+    if (ov.rigRot) av.rig.rotation.set(ov.rigRot[0], ov.rigRot[1], ov.rigRot[2]);
+    if (ov.rigPos) av.rig.position.set(ov.rigPos[0], ov.rigPos[1], ov.rigPos[2]);
+    if (ov.arm && av.arms) {
+      for (var i = 0; i < 2 && i < av.arms.length; i++) {
+        var a = ov.arm[i]; if (!a) continue;
+        av.arms[i].arm.rotation.set(a[0], a[1], a[2]);
+      }
+    }
+    if (ov.fore && av.arms) {
+      for (var j = 0; j < 2 && j < av.arms.length; j++) {
+        var f = ov.fore[j]; if (!f) continue;
+        av.arms[j].fore.rotation.set(f[0], f[1], f[2]);
+      }
+    }
+    if (ov.leg && av.legs) {
+      for (var k = 0; k < 2 && k < av.legs.length; k++) {
+        var l = ov.leg[k]; if (!l) continue;
+        av.legs[k].rotation.set(l[0], l[1], l[2]);
+      }
+    }
+    // 头的俯仰用 headPivot（脖子那个关节）。Y 不碰 —— 那是「转头看镜头」在写
+    var hp = av.head && av.head.parent;
+    if (hp) {
+      if (ov.headTilt) hp.rotation.x = ov.headTilt;
+      if (ov.headYaw) hp.rotation.z = ov.headYaw;
+    }
+  }
+
+  /* ==================== 道具（M5 第 3 步 · 地基）====================
+     手上的书、腿上的电脑 —— 都是**独立的 3D 小物件**，挂在人身上：
+       · 几何自己拼（几个小方块）→ 颜色写进顶点 → 合成 1 个网格 + 1 份描边 = 2 个 draw call
+       · 位置每帧跟着**两只手中间那个点**（手的世界位置换算回 rig 局部坐标）
+         → 胳膊抬多高都不用重摆道具，换姿势也不用重新摆
+       · 挂在 rig 上 → 她转身、躺下时道具跟着走
+     每件道具自己的摆法：off = 在手中间那个点上的偏移，rot = 在 rig 里的朝向。 */
+  var PROPS = {};
+  function propDef(kind) {
+    if (PROPS[kind]) return PROPS[kind];
+    var parts;
+    if (kind === "book") {
+      // 摊开的书：封面 + 两页（微微立起来）+ 书脊
+      parts = [
+        { g: new T.BoxGeometry(.138, .007, .105), c: "#8a5a44", p: [0, 0, 0] },
+        { g: new T.BoxGeometry(.073, .008, .096), c: "#f2ead9", p: [-.037, .008, .002], r: [0, 0, .13] },
+        { g: new T.BoxGeometry(.073, .008, .096), c: "#f2ead9", p: [.037, .008, .002], r: [0, 0, -.13] },
+        { g: new T.BoxGeometry(.014, .015, .105), c: "#74492f", p: [0, .004, 0] }
+      ];
+    } else return null;
+    var geos = [];
+    parts.forEach(function (p) {
+      var g = p.g;
+      if (!g.attributes.normal) g.computeVertexNormals();
+      var m = new T.Matrix4();
+      m.compose(
+        new T.Vector3(p.p[0], p.p[1], p.p[2]),
+        new T.Quaternion().setFromEuler(new T.Euler(p.r ? p.r[0] : 0, p.r ? p.r[1] : 0, p.r ? p.r[2] : 0)),
+        new T.Vector3(1, 1, 1));
+      g.applyMatrix4(m);
+      var col = new T.Color(p.c);
+      geos.push(prep(g, { r: col.r, g: col.g, b: col.b }, [.86, .84, .84]));
+    });
+    var merged = null;
+    try { merged = T.BufferGeometryUtils.mergeBufferGeometries(geos, false); } catch (e) { merged = null; }
+    geos.forEach(function (x) { x.dispose(); });
+    if (!merged) return null;
+    var main = new T.Mesh(merged, softVC());
+    var og = merged.clone(); bakeOutline(og, .0035);
+    var outline = new T.Mesh(og, outlineMat());
+    main.castShadow = false; main.receiveShadow = false;
+    outline.castShadow = false; outline.receiveShadow = false;
+    // 摆法：书立起来一点（页面朝着她），别平摊成一张纸
+    var def = { main: main, outline: outline, off: [0, .002, .022], rot: [-1.05, 0, 0] };
+    PROPS[kind] = def;
+    return def;
+  }
+  /* 挂 / 收道具：kind = null（收起来）| "book"（手上的书） */
+  function setProp(kind) {
+    var P = S.person;
+    if (!P || !P.av) return false;
+    kind = kind || null;
+    if (P.propKind === kind && (!kind || (P.propNode && P.propNode.parent))) return true;
+    if (P.propNode) { if (P.propNode.parent) P.propNode.parent.remove(P.propNode); P.propNode = null; }
+    P.propKind = kind; P.propDef = null;
+    if (!kind) return true;
+    var def = propDef(kind);
+    if (!def) return false;
+    var g = new T.Group();
+    g.add(def.main); g.add(def.outline);
+    g.rotation.set(def.rot[0], def.rot[1], def.rot[2]);
+    P.av.rig.add(g);
+    P.propNode = g; P.propDef = def;
+    return true;
+  }
+  /* 道具每帧跟着两只手中间那个点 */
+  function syncProp(P) {
+    if (!P.propNode || !P.propDef || !P.av || !P.av.arms) return;
+    var an = P.av.handAnchors;
+    if (!an || !an[0] || !an[1]) return;
+    var h0 = an[0], h1 = an[1];
+    var va = new T.Vector3(), vb = new T.Vector3();
+    h0.getWorldPosition(va); h1.getWorldPosition(vb);
+    P.av.rig.worldToLocal(va); P.av.rig.worldToLocal(vb);
+    var off = P.propDef.off;
+    P.propNode.position.set(
+      (va.x + vb.x) / 2 + off[0],
+      (va.y + vb.y) / 2 + off[1],
+      (va.z + vb.z) / 2 + off[2]);
+  }
+
   /* ==================== 每帧 ==================== */
   function step(now) {
     if (!S.person || !S.cat) return;
@@ -1251,6 +1392,9 @@ window.CharsV3 = (function () {
     // 必须在 av.update() 之后写：chibi 的 rest() 每帧把 headPivot.rotation 清零。
     var hp = P.av.head && P.av.head.parent;
     if (hp) hp.rotation.y = P.lookYS || 0;
+    // M5 第 3 步：姿势覆写 + 道具（chibi 每帧 rest() 重置了胳膊腿，我们在 update 之后改回来）
+    applyPoseOver(P);
+    syncProp(P);
 
     /* --- 猫 --- */
     // 记下这帧走之前的落脚点：朝向要看「这一帧真的往哪儿走了」，
@@ -1580,6 +1724,23 @@ window.CharsV3 = (function () {
     // M3.6 农场：走到位 → 做一个动作（挖地 / 播种 / 收割）→ 回调
     workAt: workAt,
     poseNow: poseNow,
+    // M5 第 3 步：姿势覆写（不改 chibi.js 也能摆新姿势）+ 手上的道具
+    setPoseOver: setPoseOver, setProp: setProp,
+    propDebug: function () {
+      var P = S.person; if (!P || !P.av) return null;
+      var out = { kind: P.propKind, over: P.poseOver, hands: [] };
+      var an = P.av.handAnchors || [];
+      for (var i = 0; i < 2; i++) {
+        var h = an[i]; if (!h) continue;
+        var w = new T.Vector3(); h.getWorldPosition(w); P.av.rig.worldToLocal(w);
+        out.hands.push({ x: +w.x.toFixed(4), y: +w.y.toFixed(4), z: +w.z.toFixed(4) });
+      }
+      if (P.propNode) {
+        var pw = new T.Vector3(); P.propNode.getWorldPosition(pw);
+        out.propWorld = { x: +pw.x.toFixed(3), y: +pw.y.toFixed(3), z: +pw.z.toFixed(3) };
+      }
+      return out;
+    },
     region: activeRegion,
     noteClick: noteClick,
     STAY_SECONDS: STAY_SECONDS,

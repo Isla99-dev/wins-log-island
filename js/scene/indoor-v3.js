@@ -818,7 +818,7 @@ window.IndoorV3 = (function () {
        idle(now)     专注久了偶尔抬头看你一眼
      屋里点「一起做」→ 选任务和时长 → 开始 → 走进来坐下。 */
   var FOCUS = { on: false, mode: "type", idleAt: 0, slide: null, cam: null, camBack: null, hold: null, aim: null, seated: true,
-                  bubble: null, bubbleUntil: 0, lastTap: -1, plantK: 0 };
+                  bubble: null, bubbleUntil: 0, lastTap: -1, plantK: 0, seatKey: "desk" };
   var DESK_PLANT = null;              // 桌上那盆小植物（专注时随进度长大）
 
   /* 座位：正对书桌（face = PI，朝 -z 对着桌上的笔记本电脑）。
@@ -827,8 +827,60 @@ window.IndoorV3 = (function () {
      头顶比脸更靠近 +z → 镜头在她身后时**必然看到后脑勺和头发**。
      这次按用户的要求：默认镜头放她身后，能看到桌子和笔记本；
      想看脸就转到正面（靠「离镜头最近的墙淡出」解决穿墙）。 */
-  var SEAT = { x: 1.50, z: -2.12, y: .21, face: Math.PI };
-  var SEAT_WALK = { x: 1.50, z: -1.45 };   // 椅子前面那块站得住的地
+  /* ==================== 座位表（M5 第 3 步 · 地基）====================
+     之前只有书桌一把椅子：SEAT / DESK_AIM / SEAT_CAM 都是写死的常量，
+     换地方坐就得改一堆代码。现在改成一张表 —— 每个座位 = 坐哪 + 朝哪 + 坐多高 +
+     相机站哪 + 看哪 + 用 chibi 的哪个姿势 + 手上的道具 + 姿势覆写。
+     切座位只改 FOCUS.seatKey，**计时一个字不碰**（companion 的 s.acc / s.runAt）。
+
+     字段：
+       x/z    屁股落在哪（世界坐标，米）
+       y      坐高（整个人抬多高）—— 椅子和沙发座高一样（0.44），所以 y 一样
+       face   朝向（0 = +z，PI = -z，-PI/2 = -x）
+       walk   起身站的地方（走过去先到这儿，再滑到座位上）
+       aim    相机盯着的点（默认在她脸附近）
+       cam    默认机位（相机站哪）
+       chibi  专注时用 chibi 自带的哪个姿势（type 打字 / sit 坐着）
+       look   「抬头看你一眼」用哪个姿势
+       prop   手上的道具（book = 书）
+       over   姿势覆写表（给 chars-v3.js 的 setPoseOver 用） */
+  var SEATS = {
+    desk: {
+      key: "desk", chibi: "type", look: "sit", prop: null,
+      x: 1.50, z: -2.12, y: .21, face: Math.PI,
+      walk: { x: 1.50, z: -1.45 },
+      aim: { x: 1.50, y: 1.30, z: -2.12 },
+      cam: { px: 1.50, py: 2.05, pz: -4.40 },
+      over: null
+    },
+    sofa: {
+      key: "sofa", chibi: "sit", look: "sit", prop: "book",
+      x: 3.14, z: 1.32, y: .21, face: -Math.PI / 2,
+      walk: { x: 2.56, z: 1.32 },
+      aim: { x: 3.14, y: 1.30, z: 1.32 },
+      // 相机退到 3.25 米外：能看全她坐在沙发上的样子 + 手里那本书
+      // （书桌那套是「正对她的脸」特写，沙发这套要看动作，退远一点）
+      cam: { px: 0.15, py: 1.66, pz: 1.92 },
+      over: {
+        // 沙发上看书：上臂朝前、小臂抬起往内收 → 两只手在胸前捧书；头低一点看书
+        arm: [[-.35, 0, 0], [-.35, 0, 0]],
+        fore: [[-1.5, 0, .7], [-1.5, 0, -.7]],
+        headTilt: .22
+      }
+    }
+  };
+  function seat() { return SEATS[FOCUS.seatKey] || SEATS.desk; }
+  /* 机位：相机站哪 + 看哪 → 极坐标（手势通道要的是 th/ph/d）
+     相机减目标 = (sin(th)*cp*d, sin(ph)*d, cos(th)*cp*d) → dx/dy/dz 都取「相机 - 目标」 */
+  function seatView(s) {
+    var dx = s.cam.px - s.aim.x, dy = s.cam.py - s.aim.y, dz = s.cam.pz - s.aim.z;
+    var dist = Math.hypot(dx, dy, dz);
+    return {
+      th: Math.atan2(dx, dz),
+      ph: Math.asin(Math.max(-1, Math.min(1, dy / dist))),
+      d: dist
+    };
+  }
 
   /* 机位只有一份出处：SEAT_CAM（相机站哪）+ DESK_AIM（看哪），
      SEAT_VIEW 由这两点反推（手势通道要的是极坐标）。
@@ -852,17 +904,6 @@ window.IndoorV3 = (function () {
      顺带的好处：她本来就朝着这个方向，**「转头看镜头」几乎不用转**（角度差 0）。
      她走开时相机跟着走（目标点交还 updateCam）→ 相机回到屋里，正常。 */
   var SEAT_CAM = { px: 1.50, py: 2.05, pz: -4.40 };   // 她身后 2.28 米、抬高 0.75 米（墙外）
-  var SEAT_VIEW = (function () {
-    // 相机的位置 = 目标 + (sin(th)*cp*d, sin(ph)*d, cos(th)*cp*d)
-    // → 相机减目标 = 上面那个向量，所以 dx/dy/dz 都取「相机 - 目标」
-    var dx = SEAT_CAM.px - DESK_AIM.x, dy = SEAT_CAM.py - DESK_AIM.y, dz = SEAT_CAM.pz - DESK_AIM.z;
-    var dist = Math.hypot(dx, dy, dz);
-    return {
-      th: Math.atan2(dx, dz),
-      ph: Math.asin(Math.max(-1, Math.min(1, dy / dist))),
-      d: dist
-    };
-  })();
 
   /* 专注期间的机位：每帧写一次 + 同步给手势通道。
      只在动画那 900ms 里改 ICAM 的话，动画一停手势就把旧值灌回来（镜头弹回原位）——
@@ -876,7 +917,7 @@ window.IndoorV3 = (function () {
   /* 换专注机位（越肩 / 正面 / 侧面…）—— 换了之后常驻，不会被手势打回 */
   function focusView(th, ph, d) {
     if (th == null) return FOCUS.hold;
-    if (!FOCUS.hold) FOCUS.hold = { th: SEAT_VIEW.th, ph: SEAT_VIEW.ph, d: SEAT_VIEW.d };
+    if (!FOCUS.hold) { var v0 = seatView(seat()); FOCUS.hold = { th: v0.th, ph: v0.ph, d: v0.d }; }
     FOCUS.hold = { th: th, ph: ph == null ? FOCUS.hold.ph : ph, d: d == null ? FOCUS.hold.d : d };
     focusCamSet(FOCUS.hold.th, FOCUS.hold.ph, FOCUS.hold.d);
     return FOCUS.hold;
@@ -884,7 +925,7 @@ window.IndoorV3 = (function () {
   /* 绝对机位：相机站在 (px,py,pz)、看着 (ax,ay,az)。
      比极坐标好调 —— 改距离不会让相机绕着目标点跑到人物背后。 */
   function focusViewAbs(px, py, pz, ax, ay, az) {
-    if (!FOCUS.hold) FOCUS.hold = { th: SEAT_VIEW.th, ph: SEAT_VIEW.ph, d: SEAT_VIEW.d };
+    if (!FOCUS.hold) { var v1 = seatView(seat()); FOCUS.hold = { th: v1.th, ph: v1.ph, d: v1.d }; }
     // 相机减目标 = (sin(th)*cp*d, sin(ph)*d, cos(th)*cp*d)
     var dx = px - ax, dy = py - ay, dz = pz - az;
     var dist = Math.hypot(dx, dy, dz);
@@ -958,31 +999,35 @@ window.IndoorV3 = (function () {
     var s = .55 + .45 * FOCUS.plantK;
     DESK_PLANT.scale.set(s, s, s);
   }
-  function focusEnter() {
+  function focusEnter(seatKey) {
     if (FOCUS.on) return;
+    if (seatKey && SEATS[seatKey]) FOCUS.seatKey = seatKey;
+    var s = seat();
     FOCUS.on = true; FOCUS.mode = "type";
     // 盆栽进度不清零：出门再回来时接着上次长（第一次进来本来就是 0）
     focusPlant(FOCUS.plantK);
+    applySeatLook(s, "type");
     if (window.CharsV3) {
-      // 滑行起点 = 走到椅子前面的**那一刻**的位置（不是刚进专注区时的位置，
-      // 否则人从门口一路直线滑到椅子，中间会穿过家具）
+      // 滑行起点 = 走到座位前面的**那一刻**的位置（不是刚进专注区时的位置，
+      // 否则人从门口一路直线滑到座位，中间会穿过家具）
       var slideFrom = function () {
         var p = CharsV3.personPos ? CharsV3.personPos() : null;
-        return { x: p ? p.x : SEAT_WALK.x, z: p ? p.z : SEAT_WALK.z };
+        return { x: p ? p.x : s.walk.x, z: p ? p.z : s.walk.z };
       };
       var p0 = slideFrom();
-      var ok = CharsV3.walkToDone ? CharsV3.walkToDone(SEAT_WALK.x, SEAT_WALK.z, function () {
+      var ok = CharsV3.walkToDone ? CharsV3.walkToDone(s.walk.x, s.walk.z, function () {
         var q = slideFrom();
         FOCUS.slide = { t0: performance.now(), x0: q.x, z0: q.z };
       }) : false;
       if (!ok) FOCUS.slide = { t0: performance.now(), x0: p0.x, z0: p0.z };
     }
     FOCUS.camBack = { th: ICAM.th, ph: ICAM.ph, d: ICAM.d };
-    // 镜头缓动到书桌视角，但**只是缓动一次**，之后就交还给手势（单指转、双指缩放）
+    // 镜头缓动到座位视角，但**只是缓动一次**，之后就交还给手势（单指转、双指缩放）
     FOCUS.hold = null;
-    FOCUS.aim = { x: DESK_AIM.x, y: DESK_AIM.y, z: DESK_AIM.z };   // 坐着时瞄书桌那片
+    FOCUS.aim = { x: s.aim.x, y: s.aim.y, z: s.aim.z };
+    var v = seatView(s);
     FOCUS.cam = { from: { th: ICAM.th, ph: ICAM.ph, d: ICAM.d },
-                  to: { th: SEAT_VIEW.th, ph: SEAT_VIEW.ph, d: SEAT_VIEW.d }, t0: performance.now() };
+                  to: { th: v.th, ph: v.ph, d: v.d }, t0: performance.now() };
     FOCUS.idleAt = performance.now() + 90000 + Math.random() * 90000;
   }
   function focusLeave(resetPlant) {
@@ -1009,19 +1054,22 @@ window.IndoorV3 = (function () {
   /* 点椅子/书桌 → 走回去坐好（坐下后镜头回到书桌视角） */
   function focusSit() {
     if (!FOCUS.on) return false;
+    var s = seat();
     FOCUS.seated = true;
-    FOCUS.aim = { x: DESK_AIM.x, y: DESK_AIM.y, z: DESK_AIM.z };   // 坐回去 → 瞄书桌
+    FOCUS.aim = { x: s.aim.x, y: s.aim.y, z: s.aim.z };   // 坐回去 → 瞄座位
+    applySeatLook(s, FOCUS.mode);
     if (window.CharsV3 && CharsV3.walkToDone) {
       var slideFrom = function () {
         var q = window.CharsV3 && CharsV3.personPos ? CharsV3.personPos() : null;
-        return { x: q ? q.x : SEAT_WALK.x, z: q ? q.z : SEAT_WALK.z };
+        return { x: q ? q.x : s.walk.x, z: q ? q.z : s.walk.z };
       };
       var p0 = slideFrom();
-      var ok = CharsV3.walkToDone(SEAT_WALK.x, SEAT_WALK.z, function () {
+      var ok = CharsV3.walkToDone(s.walk.x, s.walk.z, function () {
         var q = slideFrom();
         FOCUS.slide = { t0: performance.now(), x0: q.x, z0: q.z };
-        // 坐回去时镜头缓动回书桌视角
-        FOCUS.cam = { from: { th: ICAM.th, ph: ICAM.ph, d: ICAM.d }, to: { th: SEAT_VIEW.th, ph: SEAT_VIEW.ph, d: SEAT_VIEW.d }, t0: performance.now() };
+        // 坐回去时镜头缓动回座位视角
+        var v = seatView(s);
+        FOCUS.cam = { from: { th: ICAM.th, ph: ICAM.ph, d: ICAM.d }, to: { th: v.th, ph: v.ph, d: v.d }, t0: performance.now() };
       });
       if (!ok) FOCUS.slide = { t0: performance.now(), x0: p0.x, z0: p0.z };
     }
@@ -1045,10 +1093,59 @@ window.IndoorV3 = (function () {
     var pp = window.CharsV3 && CharsV3.state ? CharsV3.state() : null;
     if (pp && pp.rawMode === "walk") return;
     FOCUS.mode = state || "type";
+    var s = seat();
+    applySeatLook(s, FOCUS.mode);
     if (window.CharsV3 && CharsV3.sit) {
-      var p = CharsV3.personPos ? CharsV3.personPos() : SEAT;
-      CharsV3.sit(p.x, p.z, SEAT.face, FOCUS.mode, SEAT.y);
+      var p = CharsV3.personPos ? CharsV3.personPos() : s;
+      CharsV3.sit(p.x, p.z, s.face, seatPose(FOCUS.mode), s.y);
     }
+  }
+  /* ---------- 姿势 / 道具（M5 第 3 步 · 地基）----------
+     companion 传的是**语义**（type 专注 / sit 抬头看你 / game 休息 / happy 庆祝），
+     每个座位把它翻成自己的 chibi 姿势。 */
+  function seatPose(state) {
+    var s = seat();
+    if (state === "type") return s.chibi;                 // 专注时的姿势
+    if (state === "sit") return s.look || s.chibi;        // 抬头看你一眼
+    return state;                                         // game / happy 直接用 chibi 自带的
+  }
+  /* 道具 + 姿势覆写：只有「基准姿势」才带（休息 / 庆祝的时候书先收起来） */
+  function applySeatLook(s, mode) {
+    if (!window.CharsV3) return;
+    // 「基准姿势」= 专注中（type）或这个座位自己的默认姿势 —— 这两种才带书和姿势覆写
+    var base = (mode === "type" || mode === s.chibi);
+    if (CharsV3.setProp) CharsV3.setProp(base ? s.prop : null);
+    if (CharsV3.setPoseOver) CharsV3.setPoseOver(base ? s.over : null);
+  }
+  /* ---------- 换座位（专注中也能换）----------
+     **计时不重置**：companion 的 s.acc / s.runAt 一个字不碰。
+     也不走 focusLeave / focusEnter —— 那会复位盆栽、清掉气泡和机位备份。
+     做法：改座位 → 换道具和姿势 → 镜头缓动到新机位 → 她走过去坐下。 */
+  function focusSetSeat(key) {
+    if (!FOCUS.on) return false;
+    var s = SEATS[key];
+    if (!s) return false;
+    if (FOCUS.seatKey === key) return true;
+    FOCUS.seatKey = key;
+    FOCUS.mode = "type";
+    FOCUS.seated = true;
+    applySeatLook(s, "type");
+    FOCUS.aim = { x: s.aim.x, y: s.aim.y, z: s.aim.z };
+    if (window.CharsV3 && CharsV3.walkToDone) {
+      var slideFrom = function () {
+        var q = window.CharsV3 && CharsV3.personPos ? CharsV3.personPos() : null;
+        return { x: q ? q.x : s.walk.x, z: q ? q.z : s.walk.z };
+      };
+      var p0 = slideFrom();
+      var ok = CharsV3.walkToDone(s.walk.x, s.walk.z, function () {
+        var q = slideFrom();
+        FOCUS.slide = { t0: performance.now(), x0: q.x, z0: q.z };
+        var v = seatView(s);
+        FOCUS.cam = { from: { th: ICAM.th, ph: ICAM.ph, d: ICAM.d }, to: { th: v.th, ph: v.ph, d: v.d }, t0: performance.now() };
+      });
+      if (!ok) FOCUS.slide = { t0: performance.now(), x0: p0.x, z0: p0.z };
+    }
+    return true;
   }
   function focusProgress(k) { if (FOCUS.on) focusPlant(k); }
   function focusReward() { if (FOCUS.on) focusPlant(0); }
@@ -1085,9 +1182,10 @@ window.IndoorV3 = (function () {
     // 动画一结束就不再写机位 —— 镜头交还给手势，玩家可以单指拖动环视、双指捏合缩放
     if (FOCUS.slide && window.CharsV3 && CharsV3.sit) {
       var sk = Math.min(1, (now - FOCUS.slide.t0) / 600), se = sk * sk * (3 - 2 * sk);
-      CharsV3.sit(FOCUS.slide.x0 + (SEAT.x - FOCUS.slide.x0) * se,
-                   FOCUS.slide.z0 + (SEAT.z - FOCUS.slide.z0) * se,
-                   SEAT.face, FOCUS.mode, SEAT.y * se);
+      var ss = seat();
+      CharsV3.sit(FOCUS.slide.x0 + (ss.x - FOCUS.slide.x0) * se,
+                   FOCUS.slide.z0 + (ss.z - FOCUS.slide.z0) * se,
+                   ss.face, seatPose(FOCUS.mode), ss.y * se);
       if (sk >= 1) FOCUS.slide = null;
     }
     if (FOCUS.on) focusIdle(now);
@@ -1095,8 +1193,9 @@ window.IndoorV3 = (function () {
   }
   /* 椅子前面那块能站的地（从椅子上起身时先退到这儿） */
   function seatSpot() {
-    var t = nearestWalkable(SEAT_WALK.x, SEAT_WALK.z);
-    return t || { x: SEAT_WALK.x, z: SEAT_WALK.z };
+    var w = seat().walk;
+    var t = nearestWalkable(w.x, w.z);
+    return t || { x: w.x, z: w.z };
   }
 
   /* ---------- 屋里点家具（M5 第 5 步）----------
@@ -1624,9 +1723,10 @@ window.IndoorV3 = (function () {
     leaveRoom: leaveRoom,
     hitFurn: hitFurn,
     cam: function () { return S.cam; },   // 屋里那只相机（点人判定要用它）
+    scene: function () { return S.scene; },   // 屋里那只场景（量室内 draw call 用）
     // 调试出口：看专注区内部状态（验收脚本用）
     focusDebug: function () {
-      return { on: FOCUS.on, seated: FOCUS.seated, mode: FOCUS.mode,
+      return { on: FOCUS.on, seated: FOCUS.seated, mode: FOCUS.mode, seat: FOCUS.seatKey,
                hasSlide: !!FOCUS.slide, slide: FOCUS.slide,
                hasCam: !!FOCUS.cam, aim: FOCUS.aim };
     },
@@ -1635,6 +1735,12 @@ window.IndoorV3 = (function () {
     focusCheer: focusCheer, focusIdle: focusIdle, focusTap: focusTap,
     focusView: focusView, focusViewAbs: focusViewAbs,
     focusSit: focusSit, focusUnsit: focusUnsit,
+    // M5 第 3 步：换座位（专注中可切，计时不重置）
+    focusSetSeat: focusSetSeat,
+    focusSeat: function () { return FOCUS.seatKey; },
+    seats: function () {
+      return Object.keys(SEATS).map(function (k) { return { key: k, prop: SEATS[k].prop }; });
+    },
     focusOn: function () { return FOCUS.on; },
     plantScale: function () { return DESK_PLANT ? +DESK_PLANT.scale.x.toFixed(4) : null; },
     project: project,

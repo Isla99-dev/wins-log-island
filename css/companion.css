@@ -52,6 +52,17 @@ body.comp-desk-only .comp-q[data-i18n="comp.qScene"], body.comp-desk-only #comp-
 /* ---- 做哪件事 / 多久：胶囊按钮（选中的淡灰绿在 home.css 里） ---- */
 .comp-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .comp-chips .chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.comp-chips[hidden], .comp-q[hidden] { display: none; }
+
+/* ---------- 坐哪儿（M5 第 3 步）：书桌场景才有这一行 ---------- */
+.comp-seats .chip { display: inline-flex; align-items: center; gap: 6px; }
+.comp-seats .chip[disabled] { opacity: .55; cursor: default; }
+.comp-seats .chip[disabled]:hover { transform: none; }
+/* 手机竖屏放不下一行四个 → 2×2 */
+@media (max-width: 460px) {
+  .comp-seats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .comp-seats .chip { justify-content: center; }
+}
 .comp-empty { margin: 0 0 6px; font-size: 12.5px; color: var(--text-2); }
 .comp-input { width: 100%; margin-top: 10px; padding: 9px 14px; font: inherit; font-size: 15px; color: var(--text); background: var(--pill-bg); border: var(--pill-border); }
 .comp-input::placeholder { color: var(--text-2); opacity: .85; }
@@ -107,6 +118,16 @@ body.is-companion .i3-clock { opacity: 0; pointer-events: none; transition: opac
   width: min(320px, calc(100% - 32px)); padding: 10px 16px 12px; text-align: center; pointer-events: auto;
 }
 .comp-quit { position: absolute; right: 6px; top: 4px; width: 28px; height: 28px; border: 0; background: none; font-size: 20px; color: var(--ink-soft); cursor: pointer; }
+/* 换个姿势 / 换个视角：一个菜单，不往计时卡上堆按钮（M5 第 3 步） */
+.comp-menu-btn { position: absolute; right: 36px; top: 4px; width: 28px; height: 28px; border: 0; background: none; padding: 0;
+  display: flex; align-items: center; justify-content: center; color: var(--ink-soft); cursor: pointer; }
+.comp-menu-btn:hover { color: var(--ink); }
+.comp-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 3; min-width: 150px; padding: 9px 11px; text-align: left; pointer-events: auto;
+  box-shadow: 0 0 0 1px rgba(201, 173, 140, .55), 0 4px 12px rgba(74, 58, 46, .10); }
+.comp-menu[hidden] { display: none; }
+.comp-menu-h { margin: 0 0 6px; font-size: 11px; color: var(--ink-soft); }
+.comp-menu-list { display: flex; flex-direction: column; gap: 6px; }
+.comp-menu-list .chip { width: 100%; text-align: left; }
 .comp-state { margin: 0; font-size: 12px; color: var(--ink-soft); }
 .comp-task { margin: 2px 24px 0; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .comp-time { margin: 2px 0 6px; font-family: "Pixelify Sans", var(--font-cute), sans-serif; font-size: 44px; line-height: 1.05; letter-spacing: 1px; font-variant-numeric: tabular-nums; }

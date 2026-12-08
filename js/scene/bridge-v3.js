@@ -57,17 +57,17 @@
      还在岛上就先进屋再坐下；屋里没有这套东西才回一句「还没开放」。 */
   var deskApi = {
     on: false,
-    enter: function () {
+    enter: function (seatKey) {
       var I = window.IndoorV3;
       if (!I || !I.focusEnter) { soon(); return; }
-      if (I.active()) { I.focusEnter(); return; }
+      if (I.active()) { I.focusEnter(seatKey); return; }
       I.enter();                                       // 还在岛上：先进屋
       // 进屋要走一遍淡入 + 等家具模型，900ms 常常还没准备好 —— 重试几次，
       // 屋子真的 active 了才坐下来（不然「从岛上开始」会站着不坐）
       var tries = 0;
       var wait = setInterval(function () {
         tries++;
-        if (I.active()) { clearInterval(wait); I.focusEnter(); return; }
+        if (I.active()) { clearInterval(wait); I.focusEnter(seatKey); return; }
         if (tries > 40) clearInterval(wait);           // 大约 20 秒还没进去：算了
       }, 500);
     },
