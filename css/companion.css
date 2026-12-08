@@ -157,10 +157,10 @@ body.layout-portrait.comp-asking .comp-bottom { top: auto; bottom: auto; top: ca
 @keyframes comp-pop { from { transform: scale(.88); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .comp-setup .panel { animation: none; } }
 
-/* 前景：你这边的桌面（虚化）。**只在「面对面」视角出现**（并肩没有这层）。
-   门控靠 hud 上的 data-view（js/ui/companion.js 每 0.25 秒写一次）。 */
-.comp-fg { display: none; position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 26vh; max-height: 220px; pointer-events: none; filter: blur(3px); opacity: .96; }
-.comp-hud[data-view="face"] .comp-fg { display: block; }
+/* 前景：你这边的桌面（虚化）。**新岛不用了**（index-v3.html 里已经删掉这个 SVG ——
+   它是旧岛那套 2D 画的桌角，跟屋里的 3D 桌子对不上，看着像一块残留物）。
+   这条规则是**旧世界（index.html）** 还在用的，别删。 */
+.comp-fg { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 26vh; max-height: 220px; pointer-events: none; filter: blur(3px); opacity: .96; }
 body.layout-portrait .comp-fg { bottom: calc(118px + env(safe-area-inset-bottom, 0px)); height: 20vh; } /* 竖屏：放在按钮上面，不被挡住 */
 .comp-hud[data-state="done"] .comp-fg { opacity: .9; }
 .comp-steam { opacity: 0; animation: comp-steam 3.2s ease-in-out infinite; }

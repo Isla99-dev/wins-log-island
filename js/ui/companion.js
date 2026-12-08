@@ -206,8 +206,6 @@ var Companion = (function () {
     }
     if (s.state === "break" && now >= s.breakEnd) { s.state = "pause"; s.breakEnd = 0; save(); if (d) d.pose("sit"); Sound.play("add"); }
     hud.dataset.state = s.state;
-    // 当前视角（并肩 / 面对面）—— .comp-fg 的虚化前景只在面对面时显示
-    hud.dataset.view = (window.IndoorV3 && IndoorV3.focusView) ? IndoorV3.focusView() : "face";
     $("comp-task").textContent = s.text;
     var big, label;
     if (s.state === "break") { big = mmss(s.breakEnd - now); label = T("comp.stateBreak"); }
