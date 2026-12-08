@@ -853,6 +853,27 @@ window.IndoorV3 = (function () {
       cam: { px: 1.50, py: 2.05, pz: -4.40 },
       over: null
     },
+    bed: {
+      // 床上看书（M5 第 3 步 · 第二步）
+      // 几何是量出来的（探针打射线量的床面高度）：
+      //   枕头 z∈[-2.7,-2.1] 高 0.755 / 被面 0.50 / 床头板 0.92
+      // Q 版头大身体薄 —— 平躺的话头和身体没法同时贴床（差 0.42 米），
+      // 所以她**半躺 30° 靠着枕头**：背贴被面、头陷进枕头 9cm，两边都对得上。
+      // face = 0：躺下时头要朝 -z（床头），face=0 正好（face=PI 会把头翻到床尾）
+      key: "bed", chibi: "sleep", look: "sleep", game: "sleep", prop: "book",
+      x: -2.54, z: -1.33, y: .45, face: 0,
+      walk: { x: -2.54, z: -0.05 },   // 床尾那块能站的地（床的碰撞盒到 z=-0.22）
+      aim: { x: -2.50, y: 0.85, z: -1.90 },
+      cam: { px: -0.30, py: 2.30, pz: 0.20 },   // 斜侧拉远：竖屏横屏都看得全
+      // 躺着不动的那部分（rig 的旋转/位置）—— 任何姿势都得保留
+      over: { rigRot: [-1.05, 0, 0], rigPos: [0, 0, 0] },
+      // 只有「基准姿势」才有的部分：手臂、头、眼镜、睁眼
+      overBase: {
+        arm: [[-.35, 0, 0], [-.35, 0, 0]],
+        fore: [[-1.5, 0, .7], [-1.5, 0, -.7]],
+        headTilt: -.2, glasses: true, face: "normal"
+      }
+    },
     sofa: {
       key: "sofa", chibi: "sit", look: "sit", prop: "book",
       x: 3.14, z: 1.32, y: .21, face: -Math.PI / 2,
@@ -1063,13 +1084,14 @@ window.IndoorV3 = (function () {
         var q = window.CharsV3 && CharsV3.personPos ? CharsV3.personPos() : null;
         return { x: q ? q.x : s.walk.x, z: q ? q.z : s.walk.z };
       };
+      // 机位缓动**立刻开始**（不等她走到位）：走到位要好几秒，
+      // 这期间目标点已经是新的、机位还是旧的 → 相机会跑到「旧机位 + 新目标点」的错位地方
+      var v = seatView(s);
+      FOCUS.cam = { from: { th: ICAM.th, ph: ICAM.ph, d: ICAM.d }, to: { th: v.th, ph: v.ph, d: v.d }, t0: performance.now() };
       var p0 = slideFrom();
       var ok = CharsV3.walkToDone(s.walk.x, s.walk.z, function () {
         var q = slideFrom();
         FOCUS.slide = { t0: performance.now(), x0: q.x, z0: q.z };
-        // 坐回去时镜头缓动回座位视角
-        var v = seatView(s);
-        FOCUS.cam = { from: { th: ICAM.th, ph: ICAM.ph, d: ICAM.d }, to: { th: v.th, ph: v.ph, d: v.d }, t0: performance.now() };
       });
       if (!ok) FOCUS.slide = { t0: performance.now(), x0: p0.x, z0: p0.z };
     }
@@ -1107,15 +1129,26 @@ window.IndoorV3 = (function () {
     var s = seat();
     if (state === "type") return s.chibi;                 // 专注时的姿势
     if (state === "sit") return s.look || s.chibi;        // 抬头看你一眼
-    return state;                                         // game / happy 直接用 chibi 自带的
+    if (state === "game") return s.game || state;         // 休息（床上还是躺着）
+    return state;                                         // happy 直接用 chibi 自带的
   }
   /* 道具 + 姿势覆写：只有「基准姿势」才带（休息 / 庆祝的时候书先收起来） */
   function applySeatLook(s, mode) {
     if (!window.CharsV3) return;
-    // 「基准姿势」= 专注中（type）或这个座位自己的默认姿势 —— 这两种才带书和姿势覆写
+    // 「基准姿势」= 专注中（type）或这个座位自己的默认姿势 —— 这两种才带书和手臂覆写
     var base = (mode === "type" || mode === s.chibi);
     if (CharsV3.setProp) CharsV3.setProp(base ? s.prop : null);
-    if (CharsV3.setPoseOver) CharsV3.setPoseOver(base ? s.over : null);
+    if (CharsV3.setPoseOver) {
+      // over = 骨架（躺着的人就算换姿势也得躺着）；overBase = 只有基准姿势才有
+      var ov = null;
+      if (s.over || (base && s.overBase)) {
+        ov = {};
+        var k;
+        if (s.over) for (k in s.over) ov[k] = s.over[k];
+        if (base && s.overBase) for (k in s.overBase) ov[k] = s.overBase[k];
+      }
+      CharsV3.setPoseOver(ov);
+    }
   }
   /* ---------- 换座位（专注中也能换）----------
      **计时不重置**：companion 的 s.acc / s.runAt 一个字不碰。
@@ -1131,6 +1164,10 @@ window.IndoorV3 = (function () {
     FOCUS.seated = true;
     applySeatLook(s, "type");
     FOCUS.aim = { x: s.aim.x, y: s.aim.y, z: s.aim.z };
+    // 机位缓动**立刻开始**（她走过去要好几秒，不能等到了才动镜头 ——
+    // 那几秒里目标点已经是新的、机位还是旧的 → 相机跑到错位的地方）
+    var v = seatView(s);
+    FOCUS.cam = { from: { th: ICAM.th, ph: ICAM.ph, d: ICAM.d }, to: { th: v.th, ph: v.ph, d: v.d }, t0: performance.now() };
     if (window.CharsV3 && CharsV3.walkToDone) {
       var slideFrom = function () {
         var q = window.CharsV3 && CharsV3.personPos ? CharsV3.personPos() : null;
@@ -1140,8 +1177,6 @@ window.IndoorV3 = (function () {
       var ok = CharsV3.walkToDone(s.walk.x, s.walk.z, function () {
         var q = slideFrom();
         FOCUS.slide = { t0: performance.now(), x0: q.x, z0: q.z };
-        var v = seatView(s);
-        FOCUS.cam = { from: { th: ICAM.th, ph: ICAM.ph, d: ICAM.d }, to: { th: v.th, ph: v.ph, d: v.d }, t0: performance.now() };
       });
       if (!ok) FOCUS.slide = { t0: performance.now(), x0: p0.x, z0: p0.z };
     }

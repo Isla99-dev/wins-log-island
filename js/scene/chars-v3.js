@@ -1158,6 +1158,36 @@ window.CharsV3 = (function () {
       if (ov.headTilt) hp.rotation.x = ov.headTilt;
       if (ov.headYaw) hp.rotation.z = ov.headYaw;
     }
+    // chibi 的 sleep 姿势会**摘掉眼镜**（睡觉嘛）—— 躺着看书要戴着，改回来
+    if (ov.glasses && av.glasses) av.glasses.visible = true;
+    // chibi 的 sleep 姿势会**强制闭眼** —— 看书要睁着眼
+    if (ov.face) setFace(ov.face);
+  }
+
+  /* ==================== 脸的表情（M5 第 3 步 · 床上看书）====================
+     chibi 的 sleep 姿势会强制闭眼（`if (state === "sleep") e = "blink"`），
+     躺着看书当然要睁着眼 —— 而 chibi 没把表情贴图导出，只能自己画。
+     Chibi.drawFace(kind) 是公开的，画完做成贴图换到脸上的材质上。 */
+  var FACE_TEX = {};
+  function faceTex(kind) {
+    if (!FACE_TEX[kind]) {
+      var t = new T.CanvasTexture(window.Chibi.drawFace(kind));
+      t.anisotropy = 8;
+      FACE_TEX[kind] = t;
+    }
+    return FACE_TEX[kind];
+  }
+  function setFace(kind) {
+    var P = S.person;
+    if (!P || !P.av || !P.av.head) return false;
+    var face = null;
+    P.av.head.traverse(function (o) {
+      if (!face && o.isMesh && o.material && o.material.transparent && o.material.map) face = o;
+    });
+    if (!face) return false;
+    face.material.map = faceTex(kind);
+    face.material.needsUpdate = true;
+    return true;
   }
 
   /* ==================== 道具（M5 第 3 步 · 地基）====================
@@ -1738,6 +1768,11 @@ window.CharsV3 = (function () {
       if (P.propNode) {
         var pw = new T.Vector3(); P.propNode.getWorldPosition(pw);
         out.propWorld = { x: +pw.x.toFixed(3), y: +pw.y.toFixed(3), z: +pw.z.toFixed(3) };
+      }
+      var hp2 = P.av.head && P.av.head.parent;
+      if (hp2) {
+        var hw = new T.Vector3(); hp2.getWorldPosition(hw);
+        out.headWorld = { x: +hw.x.toFixed(3), y: +hw.y.toFixed(3), z: +hw.z.toFixed(3) };
       }
       return out;
     },
