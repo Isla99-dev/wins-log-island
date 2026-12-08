@@ -55,7 +55,7 @@ body.comp-desk-only .comp-q[data-i18n="comp.qScene"], body.comp-desk-only #comp-
 .comp-chips[hidden], .comp-q[hidden] { display: none; }
 
 /* ---------- 坐哪儿（M5 第 3 步）：书桌场景才有这一行 ---------- */
-.comp-seats .chip { display: inline-flex; align-items: center; gap: 6px; }
+.comp-seats .chip, .comp-views .chip { display: inline-flex; align-items: center; gap: 6px; }
 .comp-seats .chip[disabled] { opacity: .55; cursor: default; }
 .comp-seats .chip[disabled]:hover { transform: none; }
 /* 手机竖屏放不下一行四个 → 2×2 */
@@ -63,6 +63,7 @@ body.comp-desk-only .comp-q[data-i18n="comp.qScene"], body.comp-desk-only #comp-
   .comp-seats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .comp-seats .chip { justify-content: center; }
 }
+.comp-menu-h2 { margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(201, 173, 140, .45); }
 .comp-empty { margin: 0 0 6px; font-size: 12.5px; color: var(--text-2); }
 .comp-input { width: 100%; margin-top: 10px; padding: 9px 14px; font: inherit; font-size: 15px; color: var(--text); background: var(--pill-bg); border: var(--pill-border); }
 .comp-input::placeholder { color: var(--text-2); opacity: .85; }
@@ -156,8 +157,10 @@ body.layout-portrait.comp-asking .comp-bottom { top: auto; bottom: auto; top: ca
 @keyframes comp-pop { from { transform: scale(.88); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .comp-setup .panel { animation: none; } }
 
-/* 前景：你这边的桌面（虚化）。只在书桌陪伴时出现，盖在小岛画面上、按钮下面 */
-.comp-fg { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 26vh; max-height: 220px; pointer-events: none; filter: blur(3px); opacity: .96; }
+/* 前景：你这边的桌面（虚化）。**只在「面对面」视角出现**（并肩没有这层）。
+   门控靠 hud 上的 data-view（js/ui/companion.js 每 0.25 秒写一次）。 */
+.comp-fg { display: none; position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 26vh; max-height: 220px; pointer-events: none; filter: blur(3px); opacity: .96; }
+.comp-hud[data-view="face"] .comp-fg { display: block; }
 body.layout-portrait .comp-fg { bottom: calc(118px + env(safe-area-inset-bottom, 0px)); height: 20vh; } /* 竖屏：放在按钮上面，不被挡住 */
 .comp-hud[data-state="done"] .comp-fg { opacity: .9; }
 .comp-steam { opacity: 0; animation: comp-steam 3.2s ease-in-out infinite; }

@@ -258,6 +258,17 @@
       </button>
     </div>
 
+    <!-- 怎么陪？（M5 第 4 步）：书桌场景才有 —— 桌子在中间、她坐对面，还是肩并肩 -->
+    <p class="comp-q" id="comp-q-view" data-i18n="comp.qView" hidden>怎么陪？</p>
+    <div class="comp-chips comp-views" id="comp-views" hidden>
+      <button type="button" class="chip" data-view="side" aria-pressed="false">
+        <span data-i18n="comp.viewSide">并肩</span>
+      </button>
+      <button type="button" class="chip" data-view="face" aria-pressed="false">
+        <span data-i18n="comp.viewFace">面对面</span>
+      </button>
+    </div>
+
     <!-- 做哪件事？：今天的任务做成胶囊按钮，下面可以写一件新的 -->
     <p class="comp-q" data-i18n="comp.qTask">做哪件事？</p>
     <div class="comp-chips" id="comp-tasks"></div>
@@ -298,9 +309,32 @@
         <div class="comp-menu-list" id="comp-menu-seats">
           <button type="button" class="chip" data-seat="desk" aria-pressed="false"><span data-i18n="comp.poseDesk">书桌打字</span></button>
           <button type="button" class="chip" data-seat="sofa" aria-pressed="false"><span data-i18n="comp.poseSofa">沙发看书</span></button>
+          <button type="button" class="chip" data-seat="bed" aria-pressed="false"><span data-i18n="comp.poseBedRead">床上看书</span></button>
+        </div>
+        <!-- 换个视角：只在书桌场景有（并肩 / 面对面） -->
+        <p class="comp-menu-h comp-menu-h2" id="comp-menu-view-h" data-i18n="comp.menuView" hidden>换个视角</p>
+        <div class="comp-menu-list" id="comp-menu-views" hidden>
+          <button type="button" class="chip" data-view="side" aria-pressed="false"><span data-i18n="comp.viewSide">并肩</span></button>
+          <button type="button" class="chip" data-view="face" aria-pressed="false"><span data-i18n="comp.viewFace">面对面</span></button>
         </div>
       </div>
     </div>
+    <!-- 前景：你这边的桌面（虚化）。从 7093652 原样恢复，只在「面对面」视角显示 -->
+    <svg class="comp-fg" viewBox="0 0 400 120" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+      <path d="M-20 70 L420 52 L420 130 L-20 130 Z" fill="#a8744a"/>
+      <path d="M-20 70 L420 52 L420 60 L-20 78 Z" fill="#c08a5c"/>
+      <path d="M0 96 L400 82 M0 112 L400 100" stroke="#8f6140" stroke-width="2" opacity=".5"/>
+      <g transform="translate(260 40) rotate(-5)">
+        <rect x="0" y="10" width="110" height="46" fill="#f4efe6"/><rect x="55" y="10" width="2" height="46" fill="#d9cdb6"/>
+        <path d="M8 22h40M8 30h36M8 38h42M64 22h38M64 30h30" stroke="#b9a98f" stroke-width="2"/>
+      </g>
+      <g transform="translate(58 30)">
+        <path class="comp-steam" d="M14 0 q-6 -10 0 -20 q6 -10 0 -20" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round"/>
+        <path class="comp-steam comp-steam--2" d="M26 2 q-6 -10 0 -20 q6 -10 0 -20" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round"/>
+        <rect x="0" y="6" width="42" height="40" rx="5" fill="#f1e8d8"/><rect x="0" y="6" width="42" height="8" fill="#5a3d2b"/>
+        <path d="M42 16 q14 0 14 12 q0 12 -14 12" stroke="#f1e8d8" stroke-width="6" fill="none"/>
+      </g>
+    </svg>
     <div class="comp-bottom">
       <div class="comp-btns glass" id="comp-btns-run">
         <button type="button" class="pixel-btn" id="comp-done" data-ico="check"><span data-i18n="comp.done">做完了</span></button>

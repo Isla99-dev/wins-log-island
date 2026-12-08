@@ -818,7 +818,7 @@ window.IndoorV3 = (function () {
        idle(now)     专注久了偶尔抬头看你一眼
      屋里点「一起做」→ 选任务和时长 → 开始 → 走进来坐下。 */
   var FOCUS = { on: false, mode: "type", idleAt: 0, slide: null, cam: null, camBack: null, hold: null, aim: null, seated: true,
-                  bubble: null, bubbleUntil: 0, lastTap: -1, plantK: 0, seatKey: "desk" };
+                  bubble: null, bubbleUntil: 0, lastTap: -1, plantK: 0, seatKey: "desk", viewKey: "face" };
   var DESK_PLANT = null;              // 桌上那盆小植物（专注时随进度长大）
 
   /* 座位：正对书桌（face = PI，朝 -z 对着桌上的笔记本电脑）。
@@ -846,11 +846,11 @@ window.IndoorV3 = (function () {
        over   姿势覆写表（给 chars-v3.js 的 setPoseOver 用） */
   var SEATS = {
     desk: {
+      // 机位跟着「视角」走（并肩 / 面对面），位置不变
       key: "desk", chibi: "type", look: "sit", prop: null,
       x: 1.50, z: -2.12, y: .21, face: Math.PI,
       walk: { x: 1.50, z: -1.45 },
-      aim: { x: 1.50, y: 1.30, z: -2.12 },
-      cam: { px: 1.50, py: 2.05, pz: -4.40 },
+      useView: true,
       over: null
     },
     bed: {
@@ -891,16 +891,56 @@ window.IndoorV3 = (function () {
     }
   };
   function seat() { return SEATS[FOCUS.seatKey] || SEATS.desk; }
+
+  /* ==================== 视角（M5 第 4 步 · 面对面）====================
+     「视角」是另一个维度：同一个座位（书桌）有两种看法 ——
+       并肩   ：第 5 步那版的侧后方机位（看得到侧脸、桌上的杯子），360° 随便转
+       面对面 ：正对她的脸（相机在墙外），画面底部有一层虚化的桌面前景
+     面对面第一版**只允许小范围转动**（±20°）——
+     因为那层前景是屏幕空间的 SVG，转太多就露馅（它不跟镜头转）。
+     桌子**不用改成 3D**：书桌本来就是真模型（Kenney desk，在 (1.50,-2.84)），
+     屏幕空间的只有那张 SVG 前景。 */
+  var VIEWS = {
+    side: {   // 并肩：第 5 步那版（侧后方，看得到侧脸和桌上的杯子）
+      key: "side",
+      aim: { x: 0.70, y: 1.60, z: -2.30 },
+      cam: { px: -1.47, py: 2.60, pz: -1.05 },
+      clamp: null                     // 360° 不限
+    },
+    face: {   // 面对面：正对她的脸（相机在墙外）+ 虚化的桌面前景
+      key: "face",
+      aim: { x: 1.50, y: 1.30, z: -2.12 },
+      cam: { px: 1.50, py: 2.05, pz: -4.40 },
+      // 转 ±20° 时桌上的台灯会挡住她的下巴（实测）→ 收到 ±12°
+      clamp: { th: 0.21, ph: 0.12, d: 0.25 }   // ±12° / ±7° / ±0.25m
+    }
+  };
+  /* 座位 + 视角 → 这一套的机位（目标点 + 相机站哪 + 转动的限制） */
+  function seatCam(s) {
+    if (s.useView) {
+      var v = VIEWS[FOCUS.viewKey] || VIEWS.face;
+      return { aim: v.aim, cam: v.cam, clamp: v.clamp };
+    }
+    return { aim: s.aim, cam: s.cam, clamp: null };
+  }
   /* 机位：相机站哪 + 看哪 → 极坐标（手势通道要的是 th/ph/d）
      相机减目标 = (sin(th)*cp*d, sin(ph)*d, cos(th)*cp*d) → dx/dy/dz 都取「相机 - 目标」 */
-  function seatView(s) {
-    var dx = s.cam.px - s.aim.x, dy = s.cam.py - s.aim.y, dz = s.cam.pz - s.aim.z;
+  function seatViewOf(aim, cam) {
+    var dx = cam.px - aim.x, dy = cam.py - aim.y, dz = cam.pz - aim.z;
     var dist = Math.hypot(dx, dy, dz);
     return {
       th: Math.atan2(dx, dz),
       ph: Math.asin(Math.max(-1, Math.min(1, dy / dist))),
       d: dist
     };
+  }
+  function seatView(s) { var c = seatCam(s); return seatViewOf(c.aim, c.cam); }
+  /* 当前视角的转动限制（面对面才有；别的座位是纯 3D，不限） */
+  function viewLimit() {
+    var s = seat();
+    if (!s.useView) return null;
+    var c = seatCam(s);
+    return c.clamp || null;
   }
 
   /* 机位只有一份出处：SEAT_CAM（相机站哪）+ DESK_AIM（看哪），
@@ -1020,9 +1060,10 @@ window.IndoorV3 = (function () {
     var s = .55 + .45 * FOCUS.plantK;
     DESK_PLANT.scale.set(s, s, s);
   }
-  function focusEnter(seatKey) {
+  function focusEnter(seatKey, viewKey) {
     if (FOCUS.on) return;
     if (seatKey && SEATS[seatKey]) FOCUS.seatKey = seatKey;
+    if (viewKey && VIEWS[viewKey]) FOCUS.viewKey = viewKey;
     var s = seat();
     FOCUS.on = true; FOCUS.mode = "type";
     // 盆栽进度不清零：出门再回来时接着上次长（第一次进来本来就是 0）
@@ -1045,7 +1086,8 @@ window.IndoorV3 = (function () {
     FOCUS.camBack = { th: ICAM.th, ph: ICAM.ph, d: ICAM.d };
     // 镜头缓动到座位视角，但**只是缓动一次**，之后就交还给手势（单指转、双指缩放）
     FOCUS.hold = null;
-    FOCUS.aim = { x: s.aim.x, y: s.aim.y, z: s.aim.z };
+    var sc = seatCam(s);
+    FOCUS.aim = { x: sc.aim.x, y: sc.aim.y, z: sc.aim.z };
     var v = seatView(s);
     FOCUS.cam = { from: { th: ICAM.th, ph: ICAM.ph, d: ICAM.d },
                   to: { th: v.th, ph: v.ph, d: v.d }, t0: performance.now() };
@@ -1077,7 +1119,8 @@ window.IndoorV3 = (function () {
     if (!FOCUS.on) return false;
     var s = seat();
     FOCUS.seated = true;
-    FOCUS.aim = { x: s.aim.x, y: s.aim.y, z: s.aim.z };   // 坐回去 → 瞄座位
+    var sc = seatCam(s);
+    FOCUS.aim = { x: sc.aim.x, y: sc.aim.y, z: sc.aim.z };   // 坐回去 → 瞄座位
     applySeatLook(s, FOCUS.mode);
     if (window.CharsV3 && CharsV3.walkToDone) {
       var slideFrom = function () {
@@ -1163,7 +1206,8 @@ window.IndoorV3 = (function () {
     FOCUS.mode = "type";
     FOCUS.seated = true;
     applySeatLook(s, "type");
-    FOCUS.aim = { x: s.aim.x, y: s.aim.y, z: s.aim.z };
+    var sc = seatCam(s);
+    FOCUS.aim = { x: sc.aim.x, y: sc.aim.y, z: sc.aim.z };
     // 机位缓动**立刻开始**（她走过去要好几秒，不能等到了才动镜头 ——
     // 那几秒里目标点已经是新的、机位还是旧的 → 相机跑到错位的地方）
     var v = seatView(s);
@@ -1179,6 +1223,27 @@ window.IndoorV3 = (function () {
         FOCUS.slide = { t0: performance.now(), x0: q.x, z0: q.z };
       });
       if (!ok) FOCUS.slide = { t0: performance.now(), x0: p0.x, z0: p0.z };
+    }
+    return true;
+  }
+  /* ---------- 换视角（并肩 / 面对面）----------
+     专注中也能切，**计时不重置**（companion 的 s.acc / s.runAt 一个字不碰），
+     也不走 focusLeave / focusEnter —— 那是会复位盆栽、清掉机位备份的。
+     只有书桌场景有视角（沙发 / 床上是纯 3D，没有屏幕空间的前景层）。 */
+  function focusSetMode(key) {
+    if (!FOCUS.on) return false;
+    var v = VIEWS[key];
+    if (!v) return false;
+    if (FOCUS.viewKey === key) return true;
+    FOCUS.viewKey = key;
+    var s = seat();
+    if (s.useView) {
+      var c = seatCam(s);
+      FOCUS.aim = { x: c.aim.x, y: c.aim.y, z: c.aim.z };
+      var b = seatViewOf(c.aim, c.cam);
+      // 机位缓动立刻开始（别等下一帧：目标点和机位必须同时换）
+      FOCUS.cam = { from: { th: ICAM.th, ph: ICAM.ph, d: ICAM.d }, to: { th: b.th, ph: b.ph, d: b.d }, t0: performance.now() };
+      FOCUS.hold = null;
     }
     return true;
   }
@@ -1342,7 +1407,23 @@ window.IndoorV3 = (function () {
 
   /* ---------- 手势：进屋接到室内相机，出屋接回室外 ---------- */
   var GAPI = {
-    apply: function (R) { ICAM.th = R.th; ICAM.ph = R.ph; ICAM.d = R.d; },
+    apply: function (R) {
+      // 面对面模式：镜头只允许小范围转动 —— 那层前景是屏幕空间的 SVG，转太多就露馅
+      // 机位动画期间不钳（动画路径是故意的，不然会和钳制打架，画面会一跳一跳）
+      var lim = FOCUS.cam ? null : viewLimit();
+      if (lim) {
+        var b = seatViewOf(seatCam(seat()).aim, seatCam(seat()).cam);
+        var nt = clamp(R.th, b.th - lim.th, b.th + lim.th);
+        var np = clamp(R.ph, b.ph - lim.ph, b.ph + lim.ph);
+        var nd = clamp(R.d, b.d - lim.d, b.d + lim.d);
+        if (nt !== R.th || np !== R.ph || nd !== R.d) {
+          R.th = nt; R.ph = np; R.d = nd;
+          // 手势通道内部的值也要拉回来（不然它会一直往越界方向推）
+          if (window.WorldGesture && WorldGesture.setState) WorldGesture.setState({ th: nt, ph: np, d: nd });
+        }
+      }
+      ICAM.th = R.th; ICAM.ph = R.ph; ICAM.d = R.d;
+    },
     minD: function () { return ILIM.dMin; },
     maxD: function () { return ILIM.dMax; },
     pitchMin: function () { return ILIM.phMin; },     // 室内要能压得更低（5°）
@@ -1773,6 +1854,9 @@ window.IndoorV3 = (function () {
     // M5 第 3 步：换座位（专注中可切，计时不重置）
     focusSetSeat: focusSetSeat,
     focusSeat: function () { return FOCUS.seatKey; },
+    // M5 第 4 步：换视角（并肩 / 面对面），计时不重置
+    focusSetMode: focusSetMode,
+    focusView: function () { return FOCUS.viewKey; },
     seats: function () {
       return Object.keys(SEATS).map(function (k) { return { key: k, prop: SEATS[k].prop }; });
     },
