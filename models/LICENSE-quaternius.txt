@@ -1,0 +1,51 @@
+js/scene 里的农场模型（Quaternius 三个包）都是 CC0 许可（公共领域：可以随便用、可以商用、可以改，也不用署名）。
+下面是下载页上关于许可的原文，出处都记在这里，方便以后查。
+
+================================================================================
+1. Quaternius · Farm Buildings Pack（农场建筑）
+================================================================================
+页面：https://quaternius.com/packs/farmbuildings.html
+页面原文："License  CC0" / "This pack includes a set of farm buildings.
+          All in FBX, OBJ and Blend formats, free to use in personal and commercial projects."
+另一个镜像页：https://quaternius.itch.io/lowpoly-farm-buildings
+          "13 Farm buildings in FBX, OBJ and Blend format.
+           CC0 License https://creativecommons.org/publicdomain/zero/1.0/"
+模型数：13
+
+================================================================================
+2. Quaternius · Ultimate Crops Pack（作物，Jan 2020）
+================================================================================
+页面：https://quaternius.com/packs/ultimatecrops.html
+页面原文："License  CC0" / "The ultimate crops pack, 100+ models of different crops in 5 stages of growth!
+          FBX, OBJ and Blend formats."
+另一个镜像页：https://opengameart.org/content/lowpoly-crops-pack
+          "License(s): CC0"（上传者 quaternius，下载文件 nature_crops_pack_by_quaternius.zip）
+模型数：102
+
+================================================================================
+3. Quaternius · Farm Animal Pack（动物）
+================================================================================
+页面：https://quaternius.com/packs/farmanimal.html
+页面原文："License  CC0" / "This pack includes 7 farm animals, each with their own animations.
+          All in FBX, OBJ and Blend formats, free to use in personal and commercial projects."
+另一个镜像页：https://opengameart.org/content/lowpoly-animated-farm-animal-pack
+          "License(s): CC0"（上传者 quaternius，下载文件 "Farm Animals by @Quaternius.zip"，7 Mb）
+模型数：7（pig / cow / horse / llama / pug / dog / sheep）
+
+⚠️ 说明：素材包里**没有**附带的许可文件（三个包都没有），所以这份说明是我们照下载页原文整理的。
+   核实时间：2026-12-08。三个页面当时都写着 CC0，没有署名（CC-BY）要求。
+   如果以后拿到带版本号的包（例如 FarmAnimals_v1.1），请重新核一遍那个包的许可再打包。
+
+================================================================================
+4. Kenney · Nature Kit（围栏 / 栅栏门 / 花草 / 石头）
+================================================================================
+页面：https://kenney.nl/assets/nature-kit
+许可：CC0 1.0（http://creativecommons.org/publicdomain/zero/1.0/）
+原始许可文件：包内 License.txt（拿到包后请复制一份到本目录，命名 LICENSE-kenney-nature.txt）
+和已有的 models/LICENSE-kenney.txt 是同一个作者、同一种许可。
+
+================================================================================
+CC0 1.0 全文（法律文本）
+================================================================================
+https://creativecommons.org/publicdomain/zero/1.0/legalcode
+（CC0 = Creative Commons Zero v1.0 Universal）
