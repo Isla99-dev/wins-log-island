@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>农场模型预览 · M5</title>
+<style>
+  html,body{margin:0;height:100%;background:#efe4d2;color:#3a3440;overflow:hidden;
+    font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif}
+  #c{position:fixed;inset:0;width:100%;height:100%;display:block}
+  #hd{position:fixed;left:12px;top:12px;padding:8px 12px;background:rgba(255,255,255,.92);
+    border-radius:12px;font-size:13px;line-height:1.6;z-index:5;max-width:min(480px,72vw)}
+  #st{position:fixed;right:12px;top:12px;padding:8px 12px;background:rgba(255,255,255,.92);
+    border-radius:12px;font-size:12px;z-index:5;text-align:right;white-space:pre}
+  .lbl{position:absolute;transform:translate(-50%,-100%);font-size:11px;color:#3a3440;
+    background:rgba(255,255,255,.88);padding:2px 6px;border-radius:8px;white-space:nowrap;z-index:4}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hd"><b>农场模型预览（M5 第 3 步）</b><br>
+  Quaternius CC0 · 卡通材质 + 3 档渐变 + #1b2133 轮廓线（38°）<br>
+  颜色按 island3d.js 的 PAL / SEASONS 重映射到小岛色板</div>
+<div id="st">加载中…</div>
+
+<script src="lib/three.min.js"></script>
+<script src="lib/GLTFLoader.js"></script>
+<script src="lib/BufferGeometryUtils.js"></script>
+<script src="js/scene/farm-models.js"></script>
+<script src="js/scene/farm-sizes.js"></script>
+<script src="js/scene/furn-kenney.js"></script>
+<script src="js/scene/furn-kaykit.js"></script>
+<script src="js/scene/furn-sjolle.js"></script>
+<script src="js/scene/furn-sizes.js"></script>
+<script>
+(function () {
+  var T = THREE;
+  var MODE = (location.search.match(/mode=(\w)/) || [])[1] || 'a';
+  var cv = document.getElementById('c');
+  var renderer = new T.WebGLRenderer({ canvas: cv, antialias: true });
+  renderer.setPixelRatio(1);
+  renderer.setSize(innerWidth, innerHeight);
+  renderer.outputEncoding = T.sRGBEncoding;
+  var scene = new T.Scene();
+  scene.background = new T.Color(0xefe4d2);
+  var camera = new T.PerspectiveCamera(38, innerWidth / innerHeight, .1, 400);
+  camera.position.set(0, 8, 14); camera.lookAt(0, 1, 0);
+
+  var grad = new T.DataTexture(new Uint8Array([100,100,100,180,180,180,238,238,238]), 3, 1, T.RGBFormat);
+  grad.minFilter = grad.magFilter = T.NearestFilter; grad.generateMipmaps = false; grad.needsUpdate = true;
+  var MAT = new T.MeshToonMaterial({ color: 0xffffff, vertexColors: true, gradientMap: grad, side: T.DoubleSide });
+  var EDGE = new T.LineBasicMaterial({ color: 0x1b2133, transparent: true, opacity: .7 });
+
+  var hemi = new T.HemisphereLight(0xfff3e0, 0xc9a98a, .85); scene.add(hemi);
+  var sun = new T.DirectionalLight(0xffe6c0, .9); sun.position.set(3, 6, 4); scene.add(sun);
+  var fill = new T.DirectionalLight(0xd8e8f6, .35); fill.position.set(-4, 3, -3); scene.add(fill);
+
+  function ground(color) {
+    var g = new T.Mesh(new T.PlaneGeometry(200, 200),
+      new T.MeshToonMaterial({ color: color, gradientMap: grad }));
+    g.rotation.x = -Math.PI / 2; g.position.y = -0.01; scene.add(g);
+    return g;
+  }
+  var gnd = ground(0x86b86a);
+
+  var loader = new T.GLTFLoader();
+  var FSIZE = window.FARM_SIZES || {};
+
+  function addModel(b64, name, pos, scale) {
+    var bin = atob(b64), u8 = new Uint8Array(bin.length);
+    for (var k = 0; k < bin.length; k++) u8[k] = bin.charCodeAt(k);
+    return new Promise(function (res) {
+      loader.parse(u8.buffer, '', function (gltf) {
+        var g = gltf.scene || gltf.scenes[0];
+        var box = new T.Box3().setFromObject(g);
+        var ctr = box.getCenter(new T.Vector3());
+        g.position.set(-ctr.x, -box.min.y, -ctr.z);
+        g.traverse(function (o) {
+          if (!o.isMesh) return;
+          o.material = MAT; o.castShadow = true; o.receiveShadow = true;
+          var eg = new T.EdgesGeometry(o.geometry, 38);
+          var l = new T.LineSegments(eg, EDGE); l.raycast = function () {}; o.add(l);
+        });
+        g.position.set(pos[0], pos[1] || 0, pos[2]);
+        g.scale.setScalar(scale || 1);
+        scene.add(g);
+        res({ g: g, box: box });
+      });
+    });
+  }
+
+  function fitCamera(cx, cz, halfW, halfD, top) {
+    var vFov = camera.fov * Math.PI / 180;
+    var hFov = 2 * Math.atan(Math.tan(vFov / 2) * camera.aspect);
+    var dV = (halfD * 0.6 + top * 0.5) / Math.tan(vFov / 2);
+    var dH = halfW / Math.tan(hFov / 2);
+    var d = Math.max(dV, dH) * 1.12 + 2;
+    camera.position.set(cx, top * 0.55 + d * 0.34, cz + d);
+    camera.lookAt(cx, top * 0.34, cz);
+  }
+
+  var LABELS = [];
+  function domLabel(text, wx, wy, wz) {
+    var d = document.createElement('div'); d.className = 'lbl'; d.textContent = text;
+    document.body.appendChild(d);
+    LABELS.push({ el: d, p: new T.Vector3(wx, wy, wz) });
+    return d;
+  }
+  function placeLabels() {
+    LABELS.forEach(function (L) {
+      var v = L.p.clone(); v.project(camera);
+      L.el.style.left = ((v.x + 1) / 2 * innerWidth) + 'px';
+      L.el.style.top = ((1 - v.y) / 2 * innerHeight) + 'px';
+    });
+  }
+
+  function project(x, y, z) {
+    var v = new T.Vector3(x, y, z); v.project(camera);
+    return { x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight };
+  }
+
+  var FARM = window.FARM_MODELS || {};
+  var ids = Object.keys(FARM);
+  var made = 0;
+  var st = document.getElementById('st');
+
+  // 家具（对比模式用）：和 furn-v3.js 一样，从 base64 解出来
+  function furnModel(b64) {
+    return new Promise(function (res) {
+    var bin = atob(b64), u8 = new Uint8Array(bin.length);
+    for (var k = 0; k < bin.length; k++) u8[k] = bin.charCodeAt(k);
+    loader.parse(u8.buffer, '', function (gltf) {
+      var g = gltf.scene || gltf.scenes[0];
+      var box = new T.Box3().setFromObject(g);
+      var ctr = box.getCenter(new T.Vector3());
+      g.position.set(-ctr.x, -box.min.y, -ctr.z);
+      g.traverse(function (o) {
+        if (!o.isMesh) return;
+        o.material = MAT; o.castShadow = true; o.receiveShadow = true;
+        var eg = new T.EdgesGeometry(o.geometry, 38);
+        var l = new T.LineSegments(eg, EDGE); l.raycast = function () {}; o.add(l);
+      });
+      res(g);
+    });
+    });
+  }
+
+  function build() {
+    var promises = [];
+    if (MODE === 'a') {
+      // 每个放大看：5 列网格，每格按比例缩到能放下
+      var COLS = 5, GAP = 3.2, rows = Math.ceil(ids.length / COLS);
+      ids.forEach(function (id, i) {
+        var col = i % COLS, row = Math.floor(i / COLS);
+        var x = (col - (COLS - 1) / 2) * GAP;
+        var z = (row - (rows - 1) / 2) * GAP;
+        var sz = FSIZE[id] && FSIZE[id].size ? FSIZE[id].size : [1, 1, 1];
+        var k = Math.min(2.4, 1.9 / Math.max(sz[0], sz[1], sz[2]));
+        promises.push(addModel(FARM[id], id, [x, 0, z], k).then(function (r) {
+          made++;
+          var p = project(x, r.box.max.y * k + .12, z);
+          domLabel(id + '  ' + sz.map(function (v) { return v.toFixed(2); }).join(' x '), x, r.box.max.y * k + .12, z);
+          var pad = new T.Mesh(new T.BoxGeometry(2.6, .04, 2.6), new T.MeshToonMaterial({ color: 0xd8c49a, gradientMap: grad }));
+          pad.position.set(x, .02, z); scene.add(pad);
+        }));
+      });
+      fitCamera(0, 0, (COLS * GAP) / 2 + 1.2, (rows * GAP) / 2 + 1.2, 2.6);
+    } else if (MODE === 'b') {
+      // 等比一排：真实尺寸（先算好位置，再摆）
+      var x0 = 0, plan = [];
+      ids.forEach(function (id) {
+        var sz = FSIZE[id] && FSIZE[id].size ? FSIZE[id].size : [1, 1, 1];
+        plan.push({ id: id, x: x0, sz: sz });
+        x0 += sz[0] + 1.4;
+      });
+      fitCamera(x0 * .5, 0, x0 * .5 + 1.5, 1.6, 5.2);
+      plan.forEach(function (it) {
+        promises.push(addModel(FARM[it.id], it.id, [it.x, 0, 0], 1).then(function (r) {
+          made++;
+          var p = project(it.x, r.box.max.y + .12, 0);
+          domLabel(it.id, it.x, r.box.max.y + .12, 0);
+        }));
+      });
+    } else if (MODE === 'd') {
+      // 单个模型放大看
+      var one = (location.search.match(/one=([A-Za-z0-9_]+)/) || [])[1] || 'cow';
+      var osz = FSIZE[one] && FSIZE[one].size ? FSIZE[one].size : [1, 1, 1];
+      var vFov = camera.fov * Math.PI / 180;
+      var hFov = 2 * Math.atan(Math.tan(vFov / 2) * camera.aspect);
+      var need = Math.max(osz[1] / Math.tan(vFov / 2), Math.max(osz[0], osz[2]) / Math.tan(hFov / 2)) * 1.25;
+      camera.position.set(0, osz[1] * .62, need);
+      camera.lookAt(0, osz[1] * .52, 0);
+      promises.push(addModel(FARM[one], one, [0, 0, 0], 1).then(function (r) {
+        made++;
+        var p = project(0, r.box.max.y + .15, 0);
+        domLabel(one + '  ' + osz.map(function (v) { return v.toFixed(2); }).join(' x '), 0, r.box.max.y + .15, 0);
+      }));
+    } else {
+      // 对比：上排农场模型（真实尺寸），下排屋里家具（真实尺寸）
+      var farmSel = ['barn', 'chickenCoop', 'well', 'chicken', 'cow', 'pig', 'sheep'];
+      var furnSel = [['FURN_KENNEY', 'bedDouble'], ['FURN_KENNEY', 'table'], ['FURN_KENNEY', 'chair'],
+                     ['FURN_KENNEY', 'loungeSofa'], ['FURN_KAYKIT', 'book_set'], ['FURN_KAYKIT', 'cabinet_medium']];
+      var fplan = [], xf = 0, halfW = 0;
+      farmSel.forEach(function (id) {
+        var sz = FSIZE[id] && FSIZE[id].size ? FSIZE[id].size : [1, 1, 1];
+        fplan.push({ id: id, x: xf, sz: sz });
+        xf += sz[0] + 1.5;
+      });
+      var furnPlan = [], xu = 0;
+      furnSel.forEach(function (pair) {
+        var fs = window.FURN_SIZES && window.FURN_SIZES[pair[1]] ? window.FURN_SIZES[pair[1]].size : [1, 1, 1];
+        furnPlan.push({ pair: pair, x: xu, sz: fs });
+        xu += fs[0] + 1.5;
+      });
+      halfW = Math.max(xf, xu) * .5;
+      fitCamera(halfW, 0, halfW + 1.5, 3.4, 5.4);
+      fplan.forEach(function (it) {
+        promises.push(addModel(FARM[it.id], it.id, [it.x, 0, -9.5], 1).then(function (r) {
+          made++;
+          var p = project(it.x, r.box.max.y + .15, -7.2);
+          domLabel('农场 ' + it.id, it.x, r.box.max.y + .15, -9.5);
+        }));
+      });
+      furnPlan.forEach(function (it) {
+        var b64 = window[it.pair[0]] && window[it.pair[0]][it.pair[1]];
+        if (!b64) return;
+        promises.push(furnModel(b64).then(function (g) {
+          g.position.x = it.x; g.position.z = 1.5; scene.add(g);
+          made++;
+          var p = project(it.x, it.sz[1] + .15, 0);
+          domLabel('屋里 ' + it.pair[1], it.x, it.sz[1] + .15, 1.5);
+        }));
+      });
+    }
+    Promise.all(promises).then(function () {
+      if (MODE !== 'a' && MODE !== 'd') fitScene();
+      placeLabels();
+      st.textContent = (MODE === 'a' ? '每个放大看' : MODE === 'b' ? '等比一排' : MODE === 'd' ? '单个模型' : '和屋里家具对比')
+        + '\n' + ids.length + ' 个农场模型\n' + made + ' 个已加载';
+      window.__ready = true;
+    });
+  }
+
+  // 按场景里实际有的东西取景（比手算靠谱）
+  function fitScene() {
+    var b = new T.Box3();
+    scene.traverse(function (o) {
+      if (!o.isMesh || o === gnd) return;
+      if (o.geometry && o.geometry.type === 'PlaneGeometry') return;
+      b.expandByObject(o);
+    });
+    if (b.isEmpty()) return;
+    var c = b.getCenter(new T.Vector3());
+    var size = b.getSize(new T.Vector3());
+    var vFov = camera.fov * Math.PI / 180;
+    var hFov = 2 * Math.atan(Math.tan(vFov / 2) * camera.aspect);
+    var dV = (size.z * .6 + size.y * .6) / Math.tan(vFov / 2);
+    var dH = (size.x * .5 + 1.5) / Math.tan(hFov / 2);
+    var d = Math.max(dV, dH) * 1.1 + 2;
+    camera.position.set(c.x, b.min.y + size.y * .45 + d * .3, c.z + d);
+    camera.lookAt(c.x, b.min.y + size.y * .38, c.z);
+  }
+
+  window.setNight = function (on) {
+    hemi.intensity = on ? .18 : .85;
+    hemi.color.setHex(on ? 0x9fb4d8 : 0xfff3e0);
+    hemi.groundColor.setHex(on ? 0x2a3550 : 0xc9a98a);
+    sun.intensity = on ? .12 : .9;
+    sun.color.setHex(on ? 0xa8b8e0 : 0xffe6c0);
+    fill.intensity = on ? .08 : .35;
+    scene.background = new T.Color(on ? 0x27324a : 0xefe4d2);
+    gnd.material.color.setHex(on ? 0x3f6a52 : 0x86b86a);
+  };
+
+  function loop() { requestAnimationFrame(loop); renderer.render(scene, camera); }
+  loop();
+  addEventListener('resize', function () {
+    renderer.setSize(innerWidth, innerHeight);
+    camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  });
+  build();
+})();
+</script>
+</body>
+</html>
