@@ -147,6 +147,28 @@
         }
       }
     }
+    // 1b. 农场商店买来的东西（C 轮）：同一种模型是一个 InstancedMesh
+    if (window.FarmProps && FarmProps.shopMeshes) {
+      var fms = FarmProps.shopMeshes() || [];
+      for (var fk = 0; fk < fms.length; fk++) {
+        var fm = fms[fk];
+        if (!fm || !fm.visible || !fm.count) continue;
+        var fhits = ray.intersectObject(fm, false);
+        if (fhits.length && (!best || fhits[0].distance < best.dist)) {
+          best = { dist: fhits[0].distance, kind: "farmitem", model: fm.userData.farmShop, point: fhits[0].point };
+        }
+        // 射线没打中（点在水井中间的空当）→ 用球代理兜底
+        var fnr = FarmProps.nearest(fm.userData.farmShop, o, d);
+        if (fnr) {
+          // 代理球：按模型大小来（大谷仓 4.8m 宽，代理不能太小）
+          var fr = Math.max(1.2, Math.min(2.2, (FarmProps.sizeOf ? FarmProps.sizeOf(fm.userData.farmShop).w : 2) / 2));
+          var fds = raySphere(o, d, fnr, fr);
+          if (fds != null && (!best || fds < best.dist)) {
+            best = { dist: fds, kind: "farmitem", model: fm.userData.farmShop, point: { x: fnr.x, y: fnr.y, z: fnr.z } };
+          }
+        }
+      }
+    }
     // 2. 小人：先打合并后的网格，再加一个球代理（好点中）
     if (window.CharsV3 && CharsV3.personRoot) {
       var pr = CharsV3.personRoot();
@@ -411,6 +433,18 @@
       }
       return;
     }
+    // 商店摆放模式（C 轮）：点一个能放的格子 → 放下去（放下那一刻才扣钱）
+    if (window.FarmV3 && FarmV3.shopMode && FarmV3.shopMode()) {
+      var sp = FarmV3.pickAt(cx, cy);
+      if (sp) {
+        FarmV3.stopPick();
+        document.dispatchEvent(new CustomEvent("farm:spot", { detail: { cell: sp.cell, rot: sp.rot } }));
+      } else if (window.FarmShopUI && FarmShopUI.cancel) {
+        FarmShopUI.cancel();      // 点空白 → 取消摆放，什么都不扣
+      }
+      hideCard();
+      return;
+    }
     // 开田模式：点田片区里的空地 → 交给农场玩法（farm-ui.js 弹窗问价格）
     if (window.FarmV3 && FarmV3.picking()) {
       var fc = FarmV3.pickAt(cx, cy);
@@ -435,6 +469,15 @@
     // 任何一次点击都算「有人在操作」→ 重置小人站着不动的计时
     if (window.CharsV3 && CharsV3.noteClick) CharsV3.noteClick();
     var hit = pick(cx, cy);
+    // 农场商店买来的东西：点一下 → 问要不要「收起」
+    if (hit && hit.kind === "farmitem") {
+      var fit = (window.FarmProps && FarmProps.itemNear) ? FarmProps.itemNear(hit.model, hit.point.x, hit.point.z) : null;
+      if (fit) {
+        document.dispatchEvent(new CustomEvent("farm:item", { detail: { id: fit.id, model: hit.model } }));
+        hideCard();
+        return;
+      }
+    }
     if (hit) {
       showCard(hit, cx, cy);
       // 手机上「轻点小人」= 镜头平滑回到小人（电脑上留给双击，鼠标单击还是出信息卡）

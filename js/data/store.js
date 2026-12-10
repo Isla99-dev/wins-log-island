@@ -35,7 +35,7 @@ var Store = (function () {
     try { return JSON.parse(localStorage.getItem(key)); } catch (e) { return null; }
   }
 
-  var SCHEMA = 4;
+  var SCHEMA = 5;
 
   function fresh() {
     return { version: SCHEMA, days: {}, meta: {} };
@@ -89,6 +89,12 @@ var Store = (function () {
       if (typeof s.earned !== "number" || !isFinite(s.earned)) s.earned = 0;
       if (!Array.isArray(s.ledger)) s.ledger = [];
       return d;
+    },
+    // 4 → 5：加上农场商店买来的东西（farm.items：模型 id + 格子编号）
+    //     只加字段：farm.items 缺就补成空数组，已有的田 / 作物 / 库存一个字不动。
+    4: function (d) {
+      normalizeFarm(d);
+      return d;
     }
   };
 
@@ -137,6 +143,17 @@ var Store = (function () {
     Object.keys(crops).forEach(function (k) { if (typeof f.inventory[k] !== "number" || !isFinite(f.inventory[k])) f.inventory[k] = 0; });
     if (typeof f.spent !== "number" || !isFinite(f.spent)) f.spent = 0;
     if (typeof f.tutorial !== "boolean") f.tutorial = false;   // 第一株小麦种过没有（决定成熟时长）
+    // 商店买来的东西（版本 5 加的）：{ id: 实例 id, model: 模型 id, cell: 格子编号, rot: 朝向 }
+    // 位置只存格子编号，不存坐标 —— 换岛只改小岛那边的换算函数
+    if (!Array.isArray(f.items)) f.items = [];
+    f.items = f.items.filter(function (x) { return x && typeof x === "object"; })
+      .map(function (x) {
+        x.id = x.id ? String(x.id) : newId();
+        x.model = String(x.model || "");
+        x.cell = Math.round(num(x.cell) || 0);
+        x.rot = num(x.rot) || 0;
+        return x;
+      });
     return f;
   }
 

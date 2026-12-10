@@ -64,12 +64,18 @@ window.FarmProps = (function () {
   })();
 
   /* ---------- 格子 ↔ 位置 ---------- */
-  var GRID = null;     // {x0, z0, cell} 开田格子表的原点和格宽
+  var GRID = null;     // 开田格子表 + 道具格子表的原点和格宽
   function grid() {
     if (GRID) return GRID;
     var g = (window.FarmV3 && FarmV3.grid) ? FarmV3.grid() : null;
-    GRID = g || { x0: 88.975, z0: 8.125, cell: 1.75, cols: 7, rows: 5, base: 100000 };
-    CELL = GRID.cell;
+    var b = g || { x0: 88.975, z0: 8.125, cell: 1.75, cols: 7, rows: 5, base: 100000 };
+    CELL = b.cell;
+    GRID = {
+      x0: b.x0, z0: b.z0, cell: b.cell, cols: b.cols, rows: b.rows, base: b.base,
+      // 道具格子表：同一格宽、同一格线，往西往北多出 15 列 12 行
+      px0: b.x0 - C0 * b.cell, pz0: b.z0 - R0 * b.cell,
+      pcell: b.cell, pcols: PCOLS, prows: PROWS, pbase: PBASE
+    };
     return GRID;
   }
   // 道具格编号 → 世界坐标（格子的中心）
@@ -79,8 +85,8 @@ window.FarmProps = (function () {
     if (k < 0 || k >= PCOLS * PROWS) return null;
     var c = k % PCOLS, r = Math.floor(k / PCOLS);
     return {
-      x: g.x0 - C0 * g.cell + (c + .5) * g.cell,
-      z: g.z0 - R0 * g.cell + (r + .5) * g.cell
+      x: g.px0 + (c + .5) * g.pcell,
+      z: g.pz0 + (r + .5) * g.pcell
     };
   }
   // 开田格编号 → 道具格编号
@@ -160,7 +166,16 @@ window.FarmProps = (function () {
     state.loading = true;
     var files = [{ file: 'js/scene/farm-models.js', key: 'FARM_MODELS' }];
     if (animalsOn) files.push({ file: 'js/scene/farm-animals.js', key: 'FARM_ANIMALS' });
-    loadScripts(files, function () { parseAll(function () { state.loading = false; done && done(); }); });
+    loadScripts(files, function () {
+      parseAll(function () {
+        state.loading = false;
+        // 模型到了之后，把存档里买来的东西摆出来（刷新后要恢复）
+        try {
+          if (window.IslandV3 && IslandV3.api && IslandV3.api().syncShop) IslandV3.api().syncShop();
+        } catch (e) { }
+        done && done();
+      });
+    });
   }
 
   /* ---------- 生成实例：1 个网格（共享卡通材质）+ 1 份轮廓线 ---------- */
@@ -208,6 +223,7 @@ window.FarmProps = (function () {
   function build(scene) {
     if (state.built) return GROUP;
     state.built = true;
+    SHOP_SCENE = scene;
     GROUP = new T.Group();
     GROUP.name = 'farm-props';
     scene.add(GROUP);
@@ -265,10 +281,11 @@ window.FarmProps = (function () {
 
   /* ---------- 小人能不能站在这儿（建筑和围栏占着地方，动物不占） ---------- */
   function blocksPoint(x, z) {
-    for (var i = 0; i < PLACED.length; i++) {
-      var it = PLACED[i];
+    var all = allPlaced();
+    for (var i = 0; i < all.length; i++) {
+      var it = all[i];
       if (it.animal) continue;
-      var s = sizeOf(it.id);
+      var s = sizeOf(it.model);
       var dx = x - it.x, dz = z - it.z;
       var c = Math.cos(it.rot), sn = Math.sin(it.rot);
       var lx = dx * c - dz * sn;
@@ -284,9 +301,169 @@ window.FarmProps = (function () {
     GROUP.visible = !!v;
   }
 
+
+  /* ================= 商店买来的东西（C 轮）====================
+     同一种模型用一个 **InstancedMesh**（摆 3 个还是 1 次 draw call），
+     轮廓线也合成一条（所有实例的边线合起来）—— 别一件一个网格。
+     位置只存**道具格子编号**（200000 起，和 A 轮那 15 件同一套格子）：
+     谷仓 4.8m 宽，1.75m 的开田格子塞不下，模型摆的是场院那一套格子。 */
+  var SHOPG = {};        // model -> { mesh, geo, edge, list:[{id, m}], lines }
+  var SHOP_SCENE = null;
+
+  function shopScene() { return SHOP_SCENE; }
+  function shopGroups() { return SHOPG; }
+
+  // 模型的几何（GLB 里就一个网格）
+  function modelGeo(model) {
+    var src = RAW[model];
+    if (!src) return null;
+    var geo = null;
+    src.traverse(function (o) { if (o.isMesh && !geo) geo = o.geometry; });
+    return geo;
+  }
+  function shopRender(model, itemId, x, z, rot, gy) {
+    var g = SHOPG[model];
+    if (!g) {
+      var geo = modelGeo(model);
+      if (!geo) return null;
+      var mesh = new T.InstancedMesh(geo, toonMat(), 32);
+      mesh.castShadow = true; mesh.receiveShadow = true;
+      mesh.frustumCulled = false;
+      mesh.name = 'farm-shop-' + model;
+      mesh.userData.farmShop = model;
+      if (SHOP_SCENE) SHOP_SCENE.add(mesh);
+      g = SHOPG[model] = { mesh: mesh, geo: geo, edge: new T.EdgesGeometry(geo, 38), list: [], lines: null };
+    }
+    var m = new T.Matrix4().compose(
+      new T.Vector3(x, gy || 0, z),
+      new T.Quaternion().setFromEuler(new T.Euler(0, rot || 0, 0)),
+      new T.Vector3(1, 1, 1));
+    g.list.push({ id: itemId, m: m, x: x, z: z, rot: rot || 0 });
+    shopRebuild(g);
+    return g;
+  }
+  // 实例矩阵 + 合并的轮廓线
+  function shopRebuild(g) {
+    var n = g.list.length, i;
+    for (i = 0; i < n; i++) g.mesh.setMatrixAt(i, g.list[i].m);
+    g.mesh.count = n;
+    g.mesh.instanceMatrix.needsUpdate = true;
+    if (g.lines && g.lines.parent) {
+      g.lines.parent.remove(g.lines);
+      g.lines.geometry.dispose();
+      g.lines = null;
+    }
+    if (!n) return;
+    var parts = [];
+    for (i = 0; i < n; i++) {
+      var eg = g.edge.clone();
+      eg.applyMatrix4(g.list[i].m);
+      parts.push(eg);
+    }
+    var merged = T.BufferGeometryUtils.mergeBufferGeometries(parts, false);
+    parts.forEach(function (p) { p.dispose(); });
+    g.lines = new T.LineSegments(merged, edgeMat());
+    g.lines.raycast = function () { };
+    g.lines.castShadow = g.lines.receiveShadow = false;
+    if (SHOP_SCENE) SHOP_SCENE.add(g.lines);
+  }
+  // 商店那几样东西的网格（点击时要能打中）
+  function shopMeshes() {
+    var out = [];
+    Object.keys(SHOPG).forEach(function (model) { if (SHOPG[model].mesh) out.push(SHOPG[model].mesh); });
+    return out;
+  }
+  // 离这条射线最近的那一件（射线没打中几何时兜底：点在水井中间的空当也能选中）
+  function nearest(model, o, d) {
+    var g = SHOPG[model];
+    if (!g) return null;
+    var h = sizeOf(model).h * .5, best = null, bd = 1e9;
+    g.list.forEach(function (e) {
+      var p = { x: e.x, y: h, z: e.z };
+      var vx = p.x - o.x, vy = p.y - o.y, vz = p.z - o.z;
+      var t = vx * d.x + vy * d.y + vz * d.z;
+      if (t < 0) t = 0;
+      var cx = o.x + d.x * t, cy = o.y + d.y * t, cz = o.z + d.z * t;
+      var dist = Math.hypot(p.x - cx, p.y - cy, p.z - cz);
+      if (dist < bd) { bd = dist; best = p; }
+    });
+    return (best && bd < 2.5) ? best : null;
+  }
+
+  // 离 (x,z) 最近的那一件（模型 id → 存档里的那一件）
+  function itemNear(model, x, z) {
+    var g = SHOPG[model];
+    if (!g) return null;
+    var best = null, bd = 1e9;
+    g.list.forEach(function (e) {
+      var d = Math.hypot(e.x - x, e.z - z);
+      if (d < bd) { bd = d; best = e; }
+    });
+    return (best && bd < 4) ? best : null;
+  }
+
+  // 摆一件 / 收掉一件
+  function placeShop(model, itemId, cell, rot) {
+    var p = cellPos(cell);
+    if (!p) return null;
+    var gy = (window.IslandV3 && IslandV3.groundY) ? IslandV3.groundY(p.x, p.z) : 0;
+    if (!shopRender(model, itemId, p.x, p.z, rot, gy)) return null;
+    return { x: p.x, z: p.z, y: gy };
+  }
+  function removeShop(model, itemId) {
+    var g = SHOPG[model];
+    if (!g) return;
+    var i = -1;
+    for (var k = 0; k < g.list.length; k++) if (g.list[k].id === itemId) { i = k; break; }
+    if (i < 0) return;
+    g.list.splice(i, 1);
+    shopRebuild(g);
+  }
+
+  /* ================= 占格（道具格子表）====================
+     静态布局 + 商店买来的东西，在道具格子表上占了哪些格子。
+     用模型**真实尺寸**算（尺寸表里的），不是表里写的 fw/fd ——
+     模型比占格表大的时候才不会漏判。 */
+  function allPlaced() {
+    var out = [];
+    PLACED.forEach(function (it) {
+      out.push({ id: it.id || null, model: it.id, x: it.x, z: it.z, rot: it.rot || 0, animal: !!it.animal });
+    });
+    Object.keys(SHOPG).forEach(function (model) {
+      var isAnimal = ANIMAL_IDS.indexOf(model) >= 0;
+      SHOPG[model].list.forEach(function (e) {
+        out.push({ id: e.id, model: model, x: e.x, z: e.z, rot: e.rot || 0, animal: isAnimal });
+      });
+    });
+    return out;
+  }
+  function occupiedPropCells() {
+    var g = grid(), occ = {};
+    allPlaced().forEach(function (it) {
+      var fp = footprint(it.model, it.rot);
+      for (var r = 0; r < g.prows; r++) {
+        for (var c = 0; c < g.pcols; c++) {
+          var n = g.pbase + r * g.pcols + c;
+          var cx = g.px0 + (c + .5) * g.pcell, cz = g.pz0 + (r + .5) * g.pcell;
+          if (Math.abs(cx - it.x) < fp.hx + g.pcell / 2 && Math.abs(cz - it.z) < fp.hz + g.pcell / 2) occ[n] = it.id || 'layout';
+        }
+      }
+    });
+    return occ;
+  }
+
   return {
     load: load,
     build: build,
+    // C 轮：商店买来的东西
+    placeShop: placeShop,
+    removeShop: removeShop,
+    shopMeshes: shopMeshes,
+    itemNear: itemNear,
+    nearest: nearest,
+    sizeOf: sizeOf,
+    occupiedPropCells: occupiedPropCells,
+    allPlaced: allPlaced,
     occupiedCells: occupiedCells,
     colliders: colliders,
     blocksPoint: blocksPoint,

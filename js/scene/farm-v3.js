@@ -562,12 +562,28 @@
   }
   function stopPick() {
     picking = false;
+    SHOP_MODEL = null;
+    SHOP_CELLS = null;
     if (hl) hl.visible = false;
     if (hlPlot) hlPlot.visible = false;
+    if (shopHl) shopHl.visible = false;
     hideBar();
   }
   // 光标跟着走：绿 = 能开，红 = 不能开（和旧岛一样，只有一个方块跟着光标）
   function hoverAt(cx, cy) {
+    if (shopMode()) {                        // 商店摆放模式：高亮跟着光标走
+      var sc = shopCellAtScreen(cx, cy);
+      if (sc < 0) { if (shopHl) shopHl.visible = false; return; }
+      var sp = window.FarmProps ? FarmProps.cellPos(sc) : null;
+      if (!sp) return;
+      var okp = shopSpotOk(sc);
+      if (shopHl) {
+        shopHl.visible = true;
+        shopHl.position.set(sp.x, .03, sp.z);
+        shopHl.material.color.setHex(okp ? 0x9be38a : 0xe8826e);
+      }
+      return;
+    }
     if (!picking) return;
     var i = cellAtScreen(cx, cy);
     if (i == null) { if (hl) hl.visible = false; if (hlPlot) hlPlot.visible = false; return; }
@@ -582,6 +598,11 @@
   }
   // 点一下：能开就派 farm:site，不能开就提示换地方
   function pickAt(cx, cy) {
+    if (shopMode()) {                        // 商店：只能放在能放的格子上
+      var sc = shopCellAtScreen(cx, cy);
+      if (sc < 0 || !shopSpotOk(sc)) return null;
+      return { cell: sc, rot: camRot() };
+    }
     var i = cellAtScreen(cx, cy);
     if (i == null || !isTillable(i)) return null;
     return { cell: i, rot: camRot() };
@@ -813,6 +834,16 @@
       pop: pop,
       pickSite: pickSite,
       stopPick: stopPick,
+      // M5 第 3 步 · C 轮：农场商店
+      pickSpot: pickSpot,
+      shopMode: shopMode,
+      shopFree: shopFree,
+      placeSpot: placeSpot,
+      collectSpot: collectSpot,
+      syncShop: syncShop,
+      focusShop: function () {
+        if (window.IslandV3 && IslandV3.look) IslandV3.look([PLOT_CX, 1.6, PLOT.z1 + 1.3], 18, 0, 0.12);
+      },
       burst: burst,
       cellPos: cellPos,
       cellIndex: cellIndex,
@@ -837,6 +868,7 @@
     var list = myFields();
     rebuildSoil(list);
     syncWheat(list);
+    syncShop();          // 商店买来的东西（刷新后也要恢复）
   }
 
   /* ==================== 真模型（谷仓/筒仓/围栏/动物） ====================
@@ -920,6 +952,8 @@
     if (window.Farm && Farm.setCellScope) Farm.setCellScope(mine);
     // 逻辑层也别在被谷仓 / 围栏压住的格子上开田（没登记的旧岛行为不变）
     if (window.Farm && Farm.setCellGuard) Farm.setCellGuard(function (cell) { return !hasProp(cell); });
+    // 商店摆东西：这一格能不能放（占住 / 压着田 / 出界 → 不行）
+    if (window.Farm && Farm.setPlaceGuard) Farm.setPlaceGuard(function (cell, model) { return shopSpotFree(model, cell); });
 
     sync();
 
@@ -936,6 +970,134 @@
     })();
   }
 
+
+  /* ==================== 商店（C 轮）====================
+     摆东西用**道具格子表**（200000 起）：谷仓 4.8m 宽，1.75m 的开田格子塞不下。
+     位置只存格子编号（逻辑层只认编号，不认识岛）；编号 → 坐标全在这里换算。
+     位置规则（照 5.14 节的规矩）：
+       - 空地、没被占住的格子才能放
+       - 放不下的格子（占住 / 压着田 / 超出农场区）不可选
+       - 放下那一刻才扣钱（扣钱在逻辑层 farm.js 里） */
+  var SHOP_MODEL = null;      // 正在摆的模型 id
+  var SHOP_CELLS = null;      // 这一款能放的格子（道具格子表）
+  var SHOP_PLACED = {};       // 已经画出来的实例（存档里的 id → true）
+  var shopHl = null;          // 摆放模式的高亮方块
+
+  function shopSize(model) {
+    var S = window.FARM_SIZES || {};
+    var s = S[model] && S[model].size;
+    return { hx: (s ? s[0] : 1) / 2, hz: (s ? s[2] : 1) / 2, h: s ? s[1] : 1 };
+  }
+  // 这一格能不能放这一款（道具格子表）
+  function shopSpotFree(model, cell) {
+    var g = (window.FarmProps ? FarmProps.grid() : null);
+    if (!g) return false;
+    var k = Math.round(cell) - g.pbase;
+    if (k < 0 || k >= g.pcols * g.prows) return false;
+    var c = k % g.pcols, r = Math.floor(k / g.pcols);
+    return shopSpotFreeAt(model, g.px0 + (c + .5) * g.pcell, g.pz0 + (r + .5) * g.pcell);
+  }
+  // 这个模型放在 (cx,cz) 行不行：压着田没有 / 和已占的格子撞上没有
+  function shopSpotFreeAt(model, cx, cz) {
+    var g = (window.FarmProps ? FarmProps.grid() : null);
+    if (!g) return false;
+    var sz = shopSize(model);
+    var occ = FarmProps.occupiedPropCells();
+    // 压着的田
+    var fs = (FIELD_SIZE || 1.15) / 2;
+    var list = myFields();
+    for (var i = 0; i < list.length; i++) {
+      var fp = cellPos(list[i].cell);
+      if (!fp) continue;
+      if (Math.abs(cx - fp.x) < sz.hx + fs && Math.abs(cz - fp.z) < sz.hz + fs) return false;
+    }
+    // 和已占的格子（AABB 对 AABB）
+    for (var n in occ) {
+      var k = Number(n) - g.pbase;
+      if (k < 0) continue;
+      var c = k % g.pcols, r = Math.floor(k / g.pcols);
+      var ox = g.px0 + (c + .5) * g.pcell, oz = g.pz0 + (r + .5) * g.pcell;
+      if (Math.abs(cx - ox) < sz.hx + g.pcell / 2 && Math.abs(cz - oz) < sz.hz + g.pcell / 2) return false;
+    }
+    return true;
+  }
+  // 这一款能放在哪些格子
+  function shopFree(model) {
+    if (!window.FarmProps) return [];
+    var g = FarmProps.grid(), out = [], sz = shopSize(model);
+    var occ = FarmProps.occupiedPropCells();
+    for (var r = 0; r < g.prows; r++) {
+      for (var c = 0; c < g.pcols; c++) {
+        var n = g.pbase + r * g.pcols + c;
+        var cx = g.px0 + (c + .5) * g.pcell, cz = g.pz0 + (r + .5) * g.pcell;
+        if (occ[n]) continue;
+        if (!shopSpotFreeAt(model, cx, cz)) continue;
+        out.push(n);
+      }
+    }
+    return out;
+  }
+  // 进入摆放模式
+  function pickSpot(model) {
+    if (!window.FarmProps) return;
+    SHOP_MODEL = model;
+    SHOP_CELLS = shopFree(model);
+    if (!shopHl) {
+      shopHl = new T.Mesh(new T.BoxGeometry(CELL, .04, CELL),
+        new T.MeshBasicMaterial({ color: 0x9be38a, transparent: true, opacity: .38, depthWrite: false }));
+      shopHl.visible = false;
+      shopHl.raycast = function () { };
+      if (fieldGroup) fieldGroup.add(shopHl);
+    }
+    shopHl.visible = false;
+  }
+  function shopMode() { return !!SHOP_MODEL; }
+  // 光标下的道具格（投影到道具格子表上）
+  function shopCellAtScreen(cx, cy) {
+    if (!window.FarmProps || !shopMode()) return -1;
+    var g = FarmProps.grid();
+    var best = -1, bd = 40 * 40;
+    for (var r = 0; r < g.prows; r++) {
+      for (var c = 0; c < g.pcols; c++) {
+        var p = project(g.px0 + (c + .5) * g.pcell, .02, g.pz0 + (r + .5) * g.pcell);
+        if (!p.ok) continue;
+        var dx = p.x - cx, dy = p.y - cy;
+        var d = dx * dx + dy * dy;
+        if (d < bd) { bd = d; best = g.pbase + r * g.pcols + c; }
+      }
+    }
+    return best;
+  }
+  function shopSpotOk(cell) {
+    if (!SHOP_CELLS) return false;
+    return SHOP_CELLS.indexOf(cell) >= 0;
+  }
+  // 放下 / 收起：逻辑层记账，画面跟着存档走
+  function placeSpot(model, cell, rot) {
+    var it = window.Farm ? Farm.placeItem(model, cell, rot) : null;
+    if (it) syncShop();
+    return it;
+  }
+  function collectSpot(itemId) {
+    var it = window.Farm ? Farm.collectItem(itemId) : null;
+    if (it) syncShop();
+    return it;
+  }
+  // 画面和存档对齐：存档里有就画出来，存档里没有就收掉
+  function syncShop() {
+    if (!window.FarmProps || !window.Farm) return;
+    var list = Farm.items();
+    var have = {};
+    list.forEach(function (it) { have[it.id] = true; });
+    FarmProps.allPlaced().forEach(function (p) {
+      if (p.id && !have[p.id]) { FarmProps.removeShop(p.model, p.id); delete SHOP_PLACED[p.id]; }
+    });
+    list.forEach(function (it) {
+      if (SHOP_PLACED[it.id]) return;
+      if (FarmProps.placeShop(it.model, it.id, it.cell, it.rot)) SHOP_PLACED[it.id] = true;
+    });
+  }
+
   /* ==================== 对外 ==================== */
   window.FarmV3 = {
     start: start,
@@ -944,6 +1106,8 @@
     // 面板 / 小人 / 点击处理用得到的小工具
     picking: function () { return picking; },
     pickAt: pickAt,
+    // C 轮：商店摆放模式
+    shopMode: shopMode,
     hoverAt: hoverAt,
     stopPick: stopPick,
     noRoom: noRoom,

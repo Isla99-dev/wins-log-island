@@ -47,6 +47,11 @@ var Farm = (function () {
   var cellGuard = null;
   function setCellGuard(fn) { cellGuard = fn; }
   function blocked(cell) { return cellGuard ? !cellGuard(cell) : false; }
+  /* 商店摆东西用得着的钩子：小岛登记「这一格能不能放东西」
+     （放不下：占住了 / 压着田 / 超出农场区）。没登记就照旧 —— 旧岛不登记。 */
+  var placeGuard = null;
+  function setPlaceGuard(fn) { placeGuard = fn; }
+  function canPlaceAt(cell, model) { return placeGuard ? !!placeGuard(cell, model) : true; }
   function myFields() {
     return fields().filter(function (f) { return inScope(f.cell); });
   }
@@ -218,6 +223,72 @@ var Farm = (function () {
     return y;
   }
 
+  /* ================= 商店（C 轮）：买 → 摆 → 存档 =================
+     逻辑层只管三件事：买没买、放在哪、能不能买。
+     - 位置存的是**格子编号**（不是坐标）—— 岛长什么样这一层不知道，
+       编号 → 位置由小岛那边换算（Island.farm().cellPos）。
+     - 钱：**放下那一刻**才扣（Store.spendCoins，reason = "farm.shop.<模型 id>"）。
+       买之前 / 取消 / 放不下都不扣。
+     - 商店只花币，不产币（收起默认不返钱：返钱就破坏了「金币只来自做完清单任务」这条规矩）。
+     - 前置条件：鸡鸭要先有鸡舍，牛羊猪要先有任一谷仓（needs 在 farm-config.js 里）。 */
+  function shopCfg() { return CFG.SHOP || {}; }
+  function shopDefs() { return shopCfg().ITEMS || {}; }
+  function shopDef(model) { return shopDefs()[model] || null; }
+  function items() { var f = st(); return Array.isArray(f.items) ? f.items : []; }
+  function itemById(id) {
+    var list = items();
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+    return null;
+  }
+  function ownedCount(model) {
+    var n = 0, list = items();
+    for (var i = 0; i < list.length; i++) if (list[i].model === model) n++;
+    return n;
+  }
+  // 还缺哪个前置模型（没有 = 都满足了）
+  function missingNeed(model) {
+    var d = shopDef(model);
+    if (!d || !d.needs || !d.needs.length) return null;
+    var have = items().map(function (x) { return x.model; });
+    for (var i = 0; i < d.needs.length; i++) if (have.indexOf(d.needs[i]) < 0) return d.needs[i];
+    return null;
+  }
+  // 能不能买：钱够不够 / 上限到了没 / 前置条件满足没
+  function canBuy(model) {
+    var d = shopDef(model);
+    if (!d) return { ok: false, why: "unknown", model: model };
+    if (ownedCount(model) >= d.limit) return { ok: false, why: "limit", model: model, def: d };
+    if (coins() < d.price) return { ok: false, why: "coins", model: model, def: d };
+    var miss = missingNeed(model);
+    if (miss) return { ok: false, why: "need", model: model, def: d, miss: miss };
+    return { ok: true, model: model, def: d };
+  }
+  // 放下：这一步才扣钱
+  function placeItem(model, cell, rot) {
+    var d = shopDef(model);
+    if (!d) return null;
+    if (!canBuy(model).ok) return null;
+    if (cell == null || !isFinite(cell)) return null;
+    if (!canPlaceAt(cell, model)) return null;      // 这一格放不下（占住 / 压着田 / 出界）
+    var r = Store.spendCoins(d.price, "farm.shop." + model, "farm");
+    if (!r || !r.ok) return null;
+    var it = { id: uid(), model: model, cell: cell, rot: rot || 0 };
+    items().push(it);
+    Store.save();
+    emit({ type: "place", id: it.id, model: model, cell: cell });
+    return it;
+  }
+  // 收起：退回仓库（默认不返钱）
+  function collectItem(id) {
+    var list = items(), i = -1;
+    for (var k = 0; k < list.length; k++) if (list[k].id === id) { i = k; break; }
+    if (i < 0) return null;
+    var it = list.splice(i, 1)[0];
+    Store.save();
+    emit({ type: "collect", id: it.id, model: it.model });
+    return it;
+  }
+
   /* ================= 启动 ================= */
 
   var timer = 0;
@@ -236,9 +307,14 @@ var Farm = (function () {
     fields: fields, fieldById: fieldById, fieldAt: fieldAt,
     // 小岛登记自己的格子编号范围（两个世界共用一份存档，见上面那段说明）
     setCellScope: setCellScope, myFields: myFields,
-    setCellGuard: setCellGuard,
+    setCellGuard: setCellGuard, setPlaceGuard: setPlaceGuard,
     fieldPrice: fieldPrice, seedPrice: seedPrice,
     dig: dig, finishDig: finishDig, canDig: canDig,
+    // C 轮：商店
+    items: items, itemById: itemById, ownedCount: ownedCount,
+    shopDef: shopDef, shopDefs: shopDefs, shopCfg: shopCfg,
+    canBuy: canBuy, missingNeed: missingNeed,
+    placeItem: placeItem, collectItem: collectItem,
     plant: plant, finishSow: finishSow, canPlant: canPlant,
     harvest: harvest, canHarvest: canHarvest, yieldOf: yieldOf,
     progressOf: progressOf, remainMs: remainMs, growMs: growMs, nextGrowMs: nextGrowMs, isTutorialNext: isTutorialNext, stageOf: stageOf,

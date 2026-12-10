@@ -43,5 +43,43 @@ var FarmConfig = {
     }
   },
 
+  /* ================= 商店（C 轮）====================
+     卖的是 A 轮接进农场区的那 15 个模型（商品 id 和 farm-props.js 里的 id 一致）。
+     价格 / 上限 / 占几格 / 前置条件 **全在这里** —— 逻辑、界面、3D 里一个数字都不写死。
+
+     占格：宽 × 深，单位 = 格（1 格 = 1.75m，和田片区同一格）。
+     前置条件 needs：要先有其中任意一个模型才能买（鸡鸭要鸡舍，牛羊猪要任一谷仓）。
+     ENABLE_ANIMALS_IN_PROD：动物的许可还没最终确认（models-incoming/SOURCES.md），
+     false 时线上发布版不显示「动物」这一类。 */
+  SHOP: {
+    REFUND: 0,                  // 「收起」退回来多少（0 = 不退）
+    ENABLE_ANIMALS_IN_PROD: false,
+    CATS: [
+      { id: "build",  nameKey: "farm.shopCatBuild" },
+      { id: "fence",  nameKey: "farm.shopCatFence" },
+      { id: "animal", nameKey: "farm.shopCatAnimal" }
+    ],
+    ITEMS: {
+      /* —— 建筑 —— */
+      barn:        { id: "barn",        cat: "build", price: 120, limit: 2,  fw: 3, fd: 3, needs: null },
+      smallBarn:   { id: "smallBarn",   cat: "build", price: 80,  limit: 2,  fw: 3, fd: 3, needs: null },
+      bigBarn:     { id: "bigBarn",     cat: "build", price: 200, limit: 1,  fw: 3, fd: 3, needs: null },
+      openBarn:    { id: "openBarn",    cat: "build", price: 100, limit: 2,  fw: 3, fd: 3, needs: null },
+      silo:        { id: "silo",        cat: "build", price: 90,  limit: 2,  fw: 2, fd: 2, needs: null },
+      chickenCoop: { id: "chickenCoop", cat: "build", price: 60,  limit: 2,  fw: 2, fd: 2, needs: null },
+      well:        { id: "well",        cat: "build", price: 40,  limit: 2,  fw: 1, fd: 1, needs: null },
+      windmill:    { id: "windmill",    cat: "build", price: 150, limit: 1,  fw: 3, fd: 1, needs: null },
+      /* —— 围栏 —— */
+      fence:       { id: "fence",       cat: "fence", price: 12,  limit: 24, fw: 4, fd: 1, needs: null },
+      fence2:      { id: "fence2",      cat: "fence", price: 12,  limit: 24, fw: 4, fd: 1, needs: null },
+      /* —— 动物（线上发布版先不显示）—— */
+      chicken:     { id: "chicken",     cat: "animal", price: 30,  limit: 6, fw: 1, fd: 1, needs: ["chickenCoop"] },
+      duck:        { id: "duck",        cat: "animal", price: 30,  limit: 6, fw: 1, fd: 1, needs: ["chickenCoop"] },
+      cow:         { id: "cow",         cat: "animal", price: 120, limit: 4, fw: 1, fd: 2, needs: ["barn", "smallBarn", "bigBarn", "openBarn"] },
+      pig:         { id: "pig",         cat: "animal", price: 80,  limit: 4, fw: 1, fd: 1, needs: ["barn", "smallBarn", "bigBarn", "openBarn"] },
+      sheep:       { id: "sheep",       cat: "animal", price: 70,  limit: 6, fw: 1, fd: 1, needs: ["barn", "smallBarn", "bigBarn", "openBarn"] }
+    }
+  },
+
   TICK_MS: 1000   // 多久检查一次生长
 };

@@ -17,6 +17,10 @@ var Icons = (function () {
     wclear: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/>',
     wrain: '<path d="M7.2 15.2a4 4 0 0 1 .7-7.93 5.4 5.4 0 0 1 10.4 2.2 3.3 3.3 0 0 1-.8 5.73z"/><path d="M9 18.2l-.9 2.6M13 18.2l-.9 2.6M17 18.2l-.9 2.6"/>',
     wsnow: '<path d="M7.2 14.4a4 4 0 0 1 .7-7.93 5.4 5.4 0 0 1 10.4 2.2 3.3 3.3 0 0 1-.8 5.73z"/><path d="M12 17.2v5M9.8 18.6l4.4 2.2M14.2 18.6l-4.4 2.2"/>',
+    // 商店的三个分类（建筑 / 围栏 / 动物）
+    shopbuild: '<path d="M3.5 11.5 12 4l8.5 7.5"/><path d="M5.5 11.5V20h13v-8.5"/><path d="M10 20v-5h4v5"/><path d="M2.5 20h19"/>',
+    shopfence: '<path d="M4 8v12M9 6v14M15 6v14M20 8v12"/><path d="M2.5 11h19M2.5 16h19"/>',
+    shopanimal: '<path d="M4.5 12.5c0-3 2.4-5 5.5-5s5.5 2 5.5 5-2.4 5-5.5 5-5.5-2-5.5-5z"/><path d="M6 8.5 4 5.5M14 8.5 16 5.5"/><circle cx="8.5" cy="11.5" r=".8"/><circle cx="11.5" cy="11.5" r=".8"/>',
     battery1: '<rect x="3" y="7.5" width="16" height="9" rx="2.2"/><path d="M21 10.5v3"/><path d="M6 10.5v3" stroke-width="2.6"/>',
     battery2: '<rect x="3" y="7.5" width="16" height="9" rx="2.2"/><path d="M21 10.5v3"/><path d="M6 10.5v3M9.5 10.5v3" stroke-width="2.6"/>',
     battery3: '<rect x="3" y="7.5" width="16" height="9" rx="2.2"/><path d="M21 10.5v3"/><path d="M6 10.5v3M9.5 10.5v3M13 10.5v3M16 10.5v3" stroke-width="2.6"/>',
