@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>A 交付：农田牧场区接入 15 个真模型</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:#f3efe7; color:#2c2a26;
+         font:15px/1.7 "PingFang SC","Microsoft YaHei",system-ui,sans-serif; }
+  .wrap { max-width:1180px; margin:0 auto; padding:32px 20px 64px; }
+  h1 { font-size:22px; margin:0 0 6px; letter-spacing:.5px; }
+  .sub { color:#6f6a61; font-size:13px; margin-bottom:4px; }
+  .note { background:#fffaf0; border:1px solid #e7dcc4; border-radius:12px;
+          padding:12px 16px; margin:18px 0 26px; font-size:13px; color:#5a5449; }
+  .note code { background:#efe7d6; padding:1px 6px; border-radius:5px; font-size:12px; word-break:break-all; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(330px,1fr)); gap:18px; }
+  .card { margin:0; background:#fff; border:1px solid #e6ded0; border-radius:14px; overflow:hidden;
+          box-shadow:0 1px 3px rgba(0,0,0,.05); }
+  .card img { display:block; width:100%; background:#e8e3d8; }
+  .card figcaption { padding:10px 12px 12px; font-size:13px; color:#5a5449; }
+  .card figcaption b { display:block; color:#2c2a26; font-size:14px; margin-bottom:2px; }
+  table { border-collapse:collapse; width:100%; margin:10px 0 4px; font-size:13px; }
+  th,td { border:1px solid #e6ded0; padding:6px 8px; text-align:left; }
+  th { background:#f7f2e8; font-weight:600; }
+  td.n { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  h2 { font-size:17px; margin:30px 0 8px; }
+  #lb { position:fixed; inset:0; background:rgba(28,26,22,.86); display:none; z-index:9;
+        align-items:center; justify-content:center; padding:24px; }
+  #lb.open { display:flex; }
+  #lbimg { max-width:100%; max-height:100%; border-radius:8px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>A 交付：农田牧场区接入 15 个真模型</h1>
+  <p class="sub">Quaternius CC0 · 谷仓 / 小谷仓 / 大谷仓 / 开棚 / 筒仓 / 鸡舍 / 水井 / 风车 / 围栏 ×2 + 鸡 / 牛 / 鸭 / 猪 / 羊</p>
+
+  <div class="note">
+    这一轮只做 <b>A：加载 + 摆放 + 占格子</b>；商店、购买、金币、存档一律没动。<br>
+    <b>动物许可还差最后一口气</b>，所以动物<b>默认不摆</b>：网址加 <code>?farmanimals=1</code> 才临时打开，
+    只给内部测试用，不进线上发布。<br>
+    摆放表在 <code>js/scene/farm-props.js</code>（模型 id + 格子编号 + 朝向 + 占格），
+    商店那一轮直接读它。
+  </div>
+
+  <div class="grid" id="grid"></div>
+
+  <h2>摆放表</h2>
+  <table>
+    <tr><th>模型 id</th><th>格子编号</th><th>朝向</th><th>占格</th><th>在哪</th></tr>
+    <tr><td><code>barn</code></td><td class="n">200327</td><td class="n">0</td><td class="n">3×3</td><td>谷仓：贴着田的西边（第 1 行），大门朝南</td></tr>
+    <tr><td><code>bigBarn</code></td><td class="n">200399</td><td class="n">0</td><td class="n">3×3</td><td>大谷仓：谷仓北边一格（第 5 行）</td></tr>
+    <tr><td><code>silo</code></td><td class="n">200088</td><td class="n">0</td><td class="n">2×2</td><td>筒仓：田的北面空地上（最高最远，当地标）</td></tr>
+    <tr><td><code>windmill</code></td><td class="n">200048</td><td class="n">0</td><td class="n">3×1</td><td>风车：场院西北角</td></tr>
+    <tr><td><code>smallBarn</code></td><td class="n">200199</td><td class="n">0</td><td class="n">3×3</td><td>小谷仓：场院南边（牲畜圈正南）</td></tr>
+    <tr><td><code>openBarn</code></td><td class="n">200195</td><td class="n">0</td><td class="n">3×3</td><td>开棚：小谷仓西边</td></tr>
+    <tr><td><code>chickenCoop</code></td><td class="n">200052</td><td class="n">0</td><td class="n">2×2</td><td>鸡舍：牲畜圈北边</td></tr>
+    <tr><td><code>well</code></td><td class="n">200202</td><td class="n">0</td><td class="n">1×1</td><td>水井：场院东边</td></tr>
+    <tr><td><code>fence</code></td><td class="n">200076</td><td class="n">0</td><td class="n">4×1</td><td>栅栏：牲畜圈北边</td></tr>
+    <tr><td><code>fence2</code></td><td class="n">200101</td><td class="n">90°</td><td class="n">1×4</td><td>栅栏二：牲畜圈东边</td></tr>
+    <tr><td><code>fence</code></td><td class="n">200148</td><td class="n">0</td><td class="n">4×1</td><td>栅栏：牲畜圈南边</td></tr>
+    <tr><td><code>fence2</code></td><td class="n">200098</td><td class="n">90°</td><td class="n">1×4</td><td>栅栏二：牲畜圈西边</td></tr>
+    <tr><td><code>chicken</code></td><td class="n">200051</td><td class="n">0</td><td class="n">1×1</td><td>鸡：鸡舍西边（默认不摆）</td></tr>
+    <tr><td><code>duck</code></td><td class="n">200054</td><td class="n">0</td><td class="n">1×1</td><td>鸭：鸡舍东边（默认不摆）</td></tr>
+    <tr><td><code>cow</code></td><td class="n">200099</td><td class="n">0</td><td class="n">1×2</td><td>牛：圈里（默认不摆）</td></tr>
+    <tr><td><code>pig</code></td><td class="n">200124</td><td class="n">0</td><td class="n">1×1</td><td>猪：圈里（默认不摆）</td></tr>
+    <tr><td><code>sheep</code></td><td class="n">200123</td><td class="n">0</td><td class="n">1×1</td><td>羊：圈里（默认不摆）</td></tr>
+  </table>
+
+  <h2>占格规则</h2>
+  <table>
+    <tr><th>规则</th><th>怎么做的</th></tr>
+    <tr><td>压住哪几格田</td><td>按<b>模型真实尺寸</b>（<code>js/scene/farm-sizes.js</code>）算，不是用表里写的占格</td></tr>
+    <tr><td>开田高亮 / 点地开田</td><td><code>isTillable()</code> 多一条「被道具压住就不算」—— 高亮和点地用的是同一个判断</td></tr>
+    <tr><td>逻辑层</td><td><code>Farm.setCellGuard()</code>（新加的钩子，旧岛不登记 → 行为不变）</td></tr>
+    <tr><td>动物</td><td>不占地、不挡路</td></tr>
+    <tr><td>结果</td><td>开田格子 35 → <b>能开 25 格</b>（谷仓 + 大谷仓压掉西边两列 10 格），剩 5×5 连成一片</td></tr>
+  </table>
+
+  <h2>实测数据</h2>
+  <table>
+    <tr><th>验的什么</th><th>结果</th></tr>
+    <tr><td>室外 draw call 增加量</td><td class="n">+30（预算 ≤ +40）</td></tr>
+    <tr><td>三角面</td><td class="n">建筑 + 围栏 18,248；动物 3,766（默认不摆）</td></tr>
+    <tr><td>网格 / 材质</td><td class="n">12 件 = 12 网格 + 12 轮廓线，共用 1 份卡通材质</td></tr>
+    <tr><td>开田链路</td><td>被压的格子开不了田；空地能开、能播种出麦子</td></tr>
+    <tr><td>点田</td><td>投影到屏幕点田能命中田本身；谷仓那一格点不到田</td></tr>
+    <tr><td>控制台</td><td class="n">0 条新报错</td></tr>
+    <tr><td>测试</td><td>node .test/farm.test.js 71 项全过</td></tr>
+  </table>
+</div>
+
+<div id="lb"><img id="lbimg" alt="放大图"></div>
+
+<script src="img-01.js"></script>
+<script src="img-02.js"></script>
+<script src="img-03.js"></script>
+<script src="img-04.js"></script>
+<script src="img-05.js"></script>
+<script>
+(function () {
+  var CAPS = {
+    '01-俯视全场院.jpg': '俯视全场院：左边风车，中间牲畜圈和鸡舍，右边筒仓，下面两座谷仓贴着田的西边',
+    '02-从田边看.jpg': '从田边看（游戏平时的视角）：两座谷仓在左手边，不挡田；筒仓在中间远处',
+    '03-谷仓正面.jpg': '谷仓正面：大门朝南正对镜头，材质和描边和岛上一致',
+    '04-场院.jpg': '场院：风车 + 木栅栏围出来的牲畜圈 + 鸡舍 + 两座小谷仓',
+    '05-动物近景.jpg': '动物近景（?farmanimals=1 打开动物开关）：牛 / 羊 / 猪在圈里，鸡在鸡舍旁边'
+  };
+  var grid = document.getElementById('grid');
+  Object.keys(window.__AIMG || {}).forEach(function (k) {
+    var b64 = window.__AIMG[k];
+    var fig = document.createElement('figure');
+    fig.className = 'card';
+    var img = document.createElement('img');
+    img.src = 'data:image/jpeg;base64,' + b64;
+    img.alt = k;
+    var cap = document.createElement('figcaption');
+    cap.innerHTML = '<b>' + k.replace(/^\d+-/, '').replace(/\.jpg$/, '') + '</b>' + (CAPS[k] || '');
+    fig.appendChild(img); fig.appendChild(cap);
+    grid.appendChild(fig);
+    img.addEventListener('click', function () {
+      var lb = document.getElementById('lb'), lbi = document.getElementById('lbimg');
+      lbi.src = img.src; lb.classList.add('open');
+    });
+  });
+  document.getElementById('lb').addEventListener('click', function () {
+    this.classList.remove('open');
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') document.getElementById('lb').classList.remove('open');
+  });
+})();
+</script>
+</body>
+</html>
