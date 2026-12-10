@@ -70,11 +70,12 @@ console.log('\n【2】旧存档（v2）能升到最新格式，老数据不丢')
   const k = dayKey(new Date());
   const old = { version: 2, days: { [k]: { tasks: [{ id: 'a1', text: '写周报', createdAt: 1, doneAt: 2 }] } }, meta: {}, island: { spent: 0 } };
   const { ctx } = makeEnv({ 'winslog-island-v1': JSON.stringify(old) });
-  // 存档格式已经到 v4 了（js/data/store.js 的 SCHEMA），这里跟着它走
-  eq(ctx.Store.version(), 4, '版本升到 4');
+  // 存档格式已经到 v5 了（js/data/store.js 的 SCHEMA），这里跟着它走
+  eq(ctx.Store.version(), 5, '版本升到 5');
   eq(ctx.Store.farm().fields.length, 0, '农场从空开始');
   eq(ctx.Store.winsOf().length, 1, '原来完成的任务还在');
   ok(ctx.Store.farm().inventory && ctx.Store.farm().inventory.wheat === 0, '库存初始化为 0');
+  ok(Array.isArray(ctx.Store.farm().items), '商店买来的东西有地方放（farm.items）');
 }
 
 /* ================= 3. 金币只来自做完清单任务 ================= */
