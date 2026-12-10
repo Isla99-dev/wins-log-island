@@ -2306,6 +2306,8 @@ var IslandV3 = (function () {
     camAway: camAway,
     // 屏幕坐标 → 地面点（平移 1:1 跟手用；自动测试脚本也用它核对跟手）
     groundAt: function (cx, cy) { return groundPoint(cx, cy); },
+    // 某个世界坐标处的地面高度（摆模型时贴着地，别飘在空中）
+    groundY: function (x, z) { return stageY(x, z); },
     // 回到小人：镜头平滑回到小人身上（方向和距离都不变）
     focusPerson: focusPerson,
     aoSkip: function (o) { if (o && aoSkipList.indexOf(o) < 0) aoSkipList.push(o); },

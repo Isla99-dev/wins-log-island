@@ -44,18 +44,30 @@ window.FarmProps = (function () {
     { id: 'fence2',    cell: 200098, rot: Math.PI / 2, fw: 1, fd: 4, shadow: false },
     /* 动物：许可待确认，默认不摆（见文件头） */
     { id: 'chicken',   cell: 200051, rot: 0,          fw: 1, fd: 1, shadow: false },
-    { id: 'duck',      cell: 200054, rot: 0,          fw: 1, fd: 1, shadow: false },
+    { id: 'duck',      cell: 200053, rot: 0,          fw: 1, fd: 1, shadow: false },
     { id: 'cow',       cell: 200099, rot: 0,          fw: 1, fd: 2, shadow: false },
     { id: 'pig',       cell: 200124, rot: 0,          fw: 1, fd: 1, shadow: false },
     { id: 'sheep',     cell: 200123, rot: 0,          fw: 1, fd: 1, shadow: false }
   ];
   var ANIMAL_IDS = ['chicken', 'cow', 'duck', 'pig', 'sheep'];
 
-  /* ---------- 动物开关：默认关（许可待确认，不进默认场景） ---------- */
+  /* ---------- 动物开关：只管「线上发布」 ----------
+     本地（file:// 或 localhost）默认**显示**动物 —— 本地是给自己看的，动物要能看全；
+     线上（github.io 等）默认**不显示** —— 许可还没最终确认，线上那一版先别带动物。
+     网址加 #animals=on / #animals=off 可以手动改（截图检查用）；
+     老的 ?farmanimals=1 也还认。 */
+  function hostIsLocal() {
+    var h = location.hostname || '';
+    return location.protocol === 'file:' || h === '' || h === 'localhost' ||
+      h === '127.0.0.1' || h === '::1' || h === '[::1]';
+  }
   var animalsOn = false;
-  try {
-    animalsOn = /[?&]farmanimals=1/.test(location.search);
-  } catch (e) { }
+  (function () {
+    var m = /[#&]animals=(on|off)/.exec(location.hash || '');
+    if (m) { animalsOn = (m[1] === 'on'); return; }
+    try { if (/[?&]farmanimals=1/.test(location.search)) { animalsOn = true; return; } } catch (e) { }
+    animalsOn = hostIsLocal();
+  })();
 
   /* ---------- 格子 ↔ 位置 ---------- */
   var GRID = null;     // {x0, z0, cell} 开田格子表的原点和格宽
@@ -212,7 +224,9 @@ window.FarmProps = (function () {
       if (!p) return;
       var g = make(it.id, { shadow: !!it.shadow });
       if (!g) return;
-      g.position.set(p.x, 0, p.z);
+      // 贴地：高度取岛面的高度（现在是平的 = 0，但地形一变也不会飘）
+      var gy = (window.IslandV3 && IslandV3.groundY) ? IslandV3.groundY(p.x, p.z) : 0;
+      g.position.set(p.x, gy, p.z);
       g.rotation.y = it.rot || 0;
       GROUP.add(g);
       PLACED.push({
