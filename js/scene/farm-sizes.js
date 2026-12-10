@@ -87,6 +87,76 @@ var FARM_SIZES = {
   "dropped": 13,
   "scale": 0.62
  },
+ "smallBarn": {
+  "size": [
+   3.769,
+   3.076,
+   3.89
+  ],
+  "tris": 2175,
+  "bytes": 39544,
+  "colors": [
+   "base",
+   "roofBrick",
+   "roofClay",
+   "wallWhite"
+  ],
+  "dropped": 1,
+  "scale": 0.62
+ },
+ "bigBarn": {
+  "size": [
+   4.791,
+   4.89,
+   5.098
+  ],
+  "tris": 4211,
+  "bytes": 76800,
+  "colors": [
+   "base",
+   "roofBrick",
+   "roofClay",
+   "wallWhite"
+  ],
+  "dropped": 13,
+  "scale": 0.62
+ },
+ "openBarn": {
+  "size": [
+   3.561,
+   2.941,
+   3.833
+  ],
+  "tris": 1609,
+  "bytes": 26868,
+  "colors": [
+   "base",
+   "roofBrick",
+   "roofClay",
+   "wallWhite",
+   "woodDark"
+  ],
+  "dropped": 3,
+  "scale": 0.62
+ },
+ "silo": {
+  "size": [
+   2.274,
+   5.623,
+   2.176
+  ],
+  "tris": 1592,
+  "bytes": 26476,
+  "colors": [
+   "roofBrick",
+   "roofClay",
+   "stone",
+   "wallWhite",
+   "woodDark"
+  ],
+  "dropped": 0,
+  "scale": 0.62
+ },
  "chickenCoop": {
   "size": [
    2.046,
@@ -104,6 +174,39 @@ var FARM_SIZES = {
   ],
   "dropped": 0,
   "scale": 0.85
+ },
+ "well": {
+  "size": [
+   1.277,
+   2.146,
+   1.487
+  ],
+  "tris": 2864,
+  "bytes": 44516,
+  "colors": [
+   "metal",
+   "roofClay",
+   "stone",
+   "wallWhite",
+   "woodDark"
+  ],
+  "dropped": 16,
+  "scale": 1.0
+ },
+ "windmill": {
+  "size": [
+   4.035,
+   6.942,
+   1.177
+  ],
+  "tris": 1440,
+  "bytes": 21512,
+  "colors": [
+   "stone",
+   "woodDark"
+  ],
+  "dropped": 0,
+  "scale": 0.62
  },
  "fence": {
   "size": [
@@ -131,24 +234,6 @@ var FARM_SIZES = {
    "woodDark"
   ],
   "dropped": 0,
-  "scale": 1.0
- },
- "well": {
-  "size": [
-   1.277,
-   2.146,
-   1.487
-  ],
-  "tris": 2864,
-  "bytes": 44516,
-  "colors": [
-   "metal",
-   "roofClay",
-   "stone",
-   "wallWhite",
-   "woodDark"
-  ],
-  "dropped": 16,
   "scale": 1.0
  },
  "chicken": {

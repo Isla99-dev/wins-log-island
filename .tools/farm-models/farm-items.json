@@ -1,0 +1,102 @@
+[
+ {
+  "id": "wheat1",
+  "src": "/workspace/repo/models-incoming/quaternius-crops/Nature Crops Pack - Jan 2020/FBX/Wheat_1.fbx",
+  "group": "farm"
+ },
+ {
+  "id": "wheat2",
+  "src": "/workspace/repo/models-incoming/quaternius-crops/Nature Crops Pack - Jan 2020/FBX/Wheat_2.fbx",
+  "group": "farm"
+ },
+ {
+  "id": "wheat3",
+  "src": "/workspace/repo/models-incoming/quaternius-crops/Nature Crops Pack - Jan 2020/FBX/Wheat_3.fbx",
+  "group": "farm"
+ },
+ {
+  "id": "wheat4",
+  "src": "/workspace/repo/models-incoming/quaternius-crops/Nature Crops Pack - Jan 2020/FBX/Wheat_4.fbx",
+  "group": "farm"
+ },
+ {
+  "id": "wheatCrop",
+  "src": "/workspace/repo/models-incoming/quaternius-crops/Nature Crops Pack - Jan 2020/FBX/Wheat_Crop.fbx",
+  "group": "farm"
+ },
+ {
+  "id": "barn",
+  "src": "/workspace/repo/models-incoming/quaternius-farm-buildings/FBX/Barn.fbx",
+  "group": "farm"
+ },
+ {
+  "id": "smallBarn",
+  "src": "/workspace/repo/models-incoming/quaternius-farm-buildings/FBX/SmallBarn.fbx",
+  "group": "farm"
+ },
+ {
+  "id": "bigBarn",
+  "src": "/workspace/repo/models-incoming/quaternius-farm-buildings/FBX/BigBarn.fbx",
+  "group": "farm"
+ },
+ {
+  "id": "openBarn",
+  "src": "/workspace/repo/models-incoming/quaternius-farm-buildings/FBX/OpenBarn.fbx",
+  "group": "farm"
+ },
+ {
+  "id": "silo",
+  "src": "/workspace/repo/models-incoming/quaternius-farm-buildings/FBX/Silo.fbx",
+  "group": "farm"
+ },
+ {
+  "id": "chickenCoop",
+  "src": "/workspace/repo/models-incoming/quaternius-farm-buildings/FBX/ChickenCoop.fbx",
+  "group": "farm"
+ },
+ {
+  "id": "well",
+  "src": "/workspace/repo/models-incoming/quaternius-farm-buildings/FBX/Well.fbx",
+  "group": "farm"
+ },
+ {
+  "id": "windmill",
+  "src": "/workspace/repo/models-incoming/quaternius-farm-buildings/FBX/Windmill.fbx",
+  "group": "farm"
+ },
+ {
+  "id": "fence",
+  "src": "/workspace/repo/models-incoming/quaternius-farm-buildings/FBX/Fence.fbx",
+  "group": "farm"
+ },
+ {
+  "id": "fence2",
+  "src": "/workspace/repo/models-incoming/quaternius-farm-buildings/FBX/Fence2.fbx",
+  "group": "farm"
+ },
+ {
+  "id": "chicken",
+  "src": "/workspace/repo/models-incoming/animals/ChickenBrown.fbx",
+  "group": "animals"
+ },
+ {
+  "id": "cow",
+  "src": "/workspace/repo/models-incoming/animals/CowBlW.fbx",
+  "group": "animals"
+ },
+ {
+  "id": "duck",
+  "src": "/workspace/repo/models-incoming/animals/DuckWhite.fbx",
+  "group": "animals"
+ },
+ {
+  "id": "pig",
+  "src": "/workspace/repo/models-incoming/animals/Pig.fbx",
+  "group": "animals"
+ },
+ {
+  "id": "sheep",
+  "src": "/workspace/repo/models-incoming/animals/SheepWhite.fbx",
+  "group": "animals"
+ }
+]

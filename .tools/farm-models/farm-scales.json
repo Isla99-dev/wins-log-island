@@ -1,0 +1,23 @@
+{
+ "barn": {
+  "scale": 0.62
+ },
+ "smallBarn": {
+  "scale": 0.62
+ },
+ "bigBarn": {
+  "scale": 0.62
+ },
+ "openBarn": {
+  "scale": 0.62
+ },
+ "silo": {
+  "scale": 0.62
+ },
+ "windmill": {
+  "scale": 0.62
+ },
+ "chickenCoop": {
+  "scale": 0.85
+ }
+}

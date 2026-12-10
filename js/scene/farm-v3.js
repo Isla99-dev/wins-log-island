@@ -108,11 +108,17 @@
     if (!window.Farm) return null;
     return Farm.fieldAt(cell) || null;
   }
+  /* 这一格有没有被道具模型压住（谷仓、筒仓、围栏…）
+     —— 压住了就不能开田，开田高亮和点地开田都会跳过它。
+     PROP_OCC 是道具摆好以后算出来的（见 stepProps）。 */
+  var PROP_OCC = {};
+  function hasProp(cell) { return !!PROP_OCC[cell]; }
   function isTillable(i) {
     var p = cellPos(i);
     if (!p) return false;
     if (fieldAt(i)) return false;
     if (hasTool(i)) return false;          // 农具占了这一格
+    if (hasProp(i)) return false;          // 道具模型占了这一格
     if (blocked(p.x, p.z)) return false;
     return true;
   }
@@ -833,6 +839,30 @@
     syncWheat(list);
   }
 
+  /* ==================== 真模型（谷仓/筒仓/围栏/动物） ====================
+     进农田区才用动态 script 标签加载 js/scene/farm-models.js（不占首屏流量），
+     摆好以后：
+       · 算出被压住的田格子 → 开田高亮和点地开田跳过它们
+       · 建筑和围栏登记进碰撞体表（WorldCollide 的现有接口，不改那个文件本身）→ 挡小人、挡镜头
+     动物默认不摆（许可待确认，见 js/scene/farm-props.js 的文件头）。 */
+  function stepProps() {
+    if (!window.FarmProps) return;
+    var rid = (window.WorldRegionsMgr && WorldRegionsMgr.current) ? WorldRegionsMgr.current() : null;
+    var inFarm = (rid === 'farm');
+    if (inFarm && !FarmProps.built()) {
+      FarmProps.load(function () {
+        if (!FarmProps.build(scene)) return;
+        PROP_OCC = FarmProps.occupiedCells();
+        if (window.WorldCollide) {
+          FarmProps.colliders().forEach(function (c) {
+            WorldCollide.addBox(c.x, c.z, c.hw, c.hd, c.rot, c.top, c.tag);
+          });
+        }
+      });
+    }
+    FarmProps.setVisible(inFarm);
+  }
+
   /* ==================== 启动 ==================== */
   function start() {
     if (started) return;
@@ -888,6 +918,8 @@
 
     // 逻辑层只算「本岛」的田（别的世界存的田不占新岛的名额）
     if (window.Farm && Farm.setCellScope) Farm.setCellScope(mine);
+    // 逻辑层也别在被谷仓 / 围栏压住的格子上开田（没登记的旧岛行为不变）
+    if (window.Farm && Farm.setCellGuard) Farm.setCellGuard(function (cell) { return !hasProp(cell); });
 
     sync();
 
@@ -900,6 +932,7 @@
       stepParticles(t, dt);
       stepFlashes(t);
       stepWheat(t);
+      stepProps();
     })();
   }
 
@@ -916,6 +949,8 @@
     noRoom: noRoom,
     cellIndex: cellIndex,
     cellPos: cellPos,
+    // 格子表：道具格子表（farm-props.js）和开田格子表靠它对得上
+    grid: function () { return { x0: X0, z0: Z0, cell: CELL, cols: COLS, rows: ROWS, base: BASE }; },
     mine: mine,
     // 小人进农田区时站的位置（田片区南边，离田近）。
     // 镜头永远跟着小人走：他站在田的**南边**，镜头就落在他身后往北看 ——
@@ -938,6 +973,8 @@
         var q = toolPos(toolObjs[t].cell); if (!q) continue;
         if (Math.abs(x - q.x) < .35 && Math.abs(z - q.z) < .35) return true;
       }
+      // 建筑和围栏也占着地方（动物不占）
+      if (window.FarmProps && FarmProps.blocksPoint && FarmProps.blocksPoint(x, z)) return true;
       return false;
     },
     // 画面上点到哪块田了（点田 = 播种 / 收割）

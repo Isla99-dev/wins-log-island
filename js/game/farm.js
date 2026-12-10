@@ -42,6 +42,11 @@ var Farm = (function () {
   var cellScope = null;
   function setCellScope(fn) { cellScope = fn; }
   function inScope(cell) { return cellScope ? !!cellScope(cell) : true; }
+  /* 小岛还可以登记「这一格被别的东西占住了」（新岛的谷仓、筒仓、围栏会占格）。
+     没登记就照旧 —— 旧岛不登记，行为一个字没变。 */
+  var cellGuard = null;
+  function setCellGuard(fn) { cellGuard = fn; }
+  function blocked(cell) { return cellGuard ? !cellGuard(cell) : false; }
   function myFields() {
     return fields().filter(function (f) { return inScope(f.cell); });
   }
@@ -142,6 +147,7 @@ var Farm = (function () {
   function canDig(cell) {
     if (fields().length >= (FIELD.MAX || 99)) return false;
     if (fieldAt(cell)) return false;
+    if (blocked(cell)) return false;     // 被小岛那边的建筑 / 围栏占住了
     return true;
   }
   function dig(cell, rot) {
@@ -230,6 +236,7 @@ var Farm = (function () {
     fields: fields, fieldById: fieldById, fieldAt: fieldAt,
     // 小岛登记自己的格子编号范围（两个世界共用一份存档，见上面那段说明）
     setCellScope: setCellScope, myFields: myFields,
+    setCellGuard: setCellGuard,
     fieldPrice: fieldPrice, seedPrice: seedPrice,
     dig: dig, finishDig: finishDig, canDig: canDig,
     plant: plant, finishSow: finishSow, canPlant: canPlant,
