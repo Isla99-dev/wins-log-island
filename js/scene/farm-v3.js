@@ -21,18 +21,27 @@
 
   /* ==================== 格子表 ====================
      田片区：农田牧场区里靠南的一块空地（不压路、不压树）。
-     一格 2.6m，一块田 2.2m —— 比旧岛大一号（新岛的尺度大）。
+
+     两层分开：
+       PLOT  = 田片区本身（18.2 × 13m）—— 区域内容模块用它来不长草、铺泥地。
+               这一块**和改之前一模一样**，所以农区的地面没被动过。
+       格子表 = 能在哪儿挖田（7 列 × 5 行），摆在 PLOT 正中间。
+               田块边长 = FarmConfig.FIELD.SIZE（1.15m，和旧岛一致），
+               一格 1.75m（田块 + 田埂）—— 两块田之间留一道田埂。
+
      编号从 100000 起：旧岛的田是 0~624，两边各算各的。 */
   var BASE = 100000;
   var COLS = 7, ROWS = 5;
-  var CELL = 2.6;
-  var X0 = 86, Z0 = 6;
-  var PLOT = { x0: X0, z0: Z0, x1: X0 + COLS * CELL, z1: Z0 + ROWS * CELL };
-  var FIELD_SIZE = 2.2;
+  var FIELD_SIZE = FFIELD.SIZE || 1.15;   // 田块边长：数值在 farm-config.js，这里不写死
+  var CELL = FIELD_SIZE + .6;             // 一格 1.75m：田块 + 田埂（农具摆得下）
+  var PLOT = { x0: 86, z0: 6, x1: 86 + 7 * 2.6, z1: 6 + 5 * 2.6 };
+  // 格子表摆在 PLOT 正中间
+  var X0 = PLOT.x0 + (PLOT.x1 - PLOT.x0 - COLS * CELL) / 2;
+  var Z0 = PLOT.z0 + (PLOT.z1 - PLOT.z0 - ROWS * CELL) / 2;
   // 每块田 9 丛麦子（3×3），一丛 3 根秆 → 一块田 27 根
-  var CLUMPS = [[-.55, -.55], [0, -.55], [.55, -.55],
-                [-.55, 0], [0, 0], [.55, 0],
-                [-.55, .55], [0, .55], [.55, .55]];
+  var CLUMPS = [[-.38, -.38], [0, -.38], [.38, -.38],
+                [-.38, 0], [0, 0], [.38, 0],
+                [-.38, .38], [0, .38], [.38, .38]];
   // 小人在农田区里能走的地方：田片区 + 四周一圈（别让他跑到区的另一头去）
   var ZONE = { x0: X0 - 5, z0: Z0 - 5, x1: X0 + COLS * CELL + 5, z1: Z0 + ROWS * CELL + 5 };
   var PLOT_CX = X0 + COLS * CELL / 2, PLOT_CZ = Z0 + ROWS * CELL / 2;
@@ -81,6 +90,18 @@
       var P = ps[j];
       if (distSeg(x, z, P.x1, P.z1, P.x2, P.z2) < (P.w || 2.6) / 2 + .8) return true;
     }
+    // 农具占住的地方：不能开田、也不能再放别的东西
+    for (var t = 0; t < toolObjs.length; t++) {
+      var tp = toolPos(toolObjs[t].cell); if (!tp) continue;
+      if (Math.hypot(x - tp.x, z - tp.z) < .55) return true;
+    }
+    return false;
+  }
+  // 这一格有没有农具（占了就不能开田）
+  function hasTool(cell) {
+    for (var t = 0; t < toolObjs.length; t++) {
+      if (toolObjs[t].cell === cell) return true;
+    }
     return false;
   }
   function fieldAt(cell) {
@@ -91,6 +112,7 @@
     var p = cellPos(i);
     if (!p) return false;
     if (fieldAt(i)) return false;
+    if (hasTool(i)) return false;          // 农具占了这一格
     if (blocked(p.x, p.z)) return false;
     return true;
   }
@@ -110,13 +132,51 @@
   /* ==================== 场景对象 ==================== */
   var scene = null, cam = null, renderer = null, started = false;
   var fieldGroup = null;          // 田（合并后的土 + 麦子 + 闪光）
+  var aoSkipGrp = null;           // 不进 SSAO 的那组（田的土 + 农具）
+  var toolShadow = null;          // 农具脚下的接触阴影（合成一个网格）
   var soilBed = null, soilRidge = null;
   var wheat = [null, null, null];  // 三个阶段各一个 InstancedMesh
   var wheatBorn = [[], [], []], wheatBase = [[], [], []], wheatLast = [[], [], []];
-  var hl = null;                  // 开田模式的高亮方块
+  var hl = null;                  // 开田模式的高亮方块（不能开的地方）
+  var hlPlot = null;               // 开田模式：能开的地方显示浅色的空地块
   var picking = false;
   var flashes = [];
   var matBed = null, matRidge = null, matWheat = null;
+  /* 田块和农具的材质：跟屋里家具、人物同一套 —— MeshToonMaterial + 3 档渐变
+     （暗 100 / 中 180 / 亮 238），描边线 #1b2133 / 0.7。 */
+  var GRAD3 = null, fieldMat = null, toolMat = null, edgeMat = null;
+  /* 农具脚下的接触阴影：一张径向渐变贴图（软边）+ 偏暖紫的颜色
+     —— 和岛上别的影子（树、房子、围栏）一个路子，只是颜色更暖一点。
+     贴图直接借 art-spec 的 contactShadow 用的那张（径向渐变、边缘虚化）。 */
+  var toolShadowMat = null;
+  function toolShadowMaterial() {
+    if (toolShadowMat) return toolShadowMat;
+    var proto = A.contactShadow(1, .5);        // 借它的贴图（软边径向渐变）
+    var tex = proto.material.map;
+    proto.geometry.dispose();
+    // 颜色是反推出来的：按岛上真投影的明暗比（草地 0.59/0.62/0.91）反解出这个色值，
+    // 草地和泥地两种地面上压出来的深浅就都差不多。
+    // **必须走 srgb() 转线性**：three.js 里材质颜色直接当线性值用，
+    // 不转的话这个深紫会渲染成一片浅紫的雾（比地面还亮），看着根本不像影子。
+    toolShadowMat = new T.MeshBasicMaterial({
+      map: tex, color: A.srgb(0x2E1C35),
+      transparent: true, opacity: .86, depthWrite: false
+    });
+    return toolShadowMat;
+  }
+  function grad3() {
+    if (GRAD3) return GRAD3;
+    GRAD3 = new T.DataTexture(new Uint8Array([100,100,100,180,180,180,238,238,238]), 3, 1, T.RGBFormat);
+    GRAD3.minFilter = GRAD3.magFilter = T.NearestFilter; GRAD3.generateMipmaps = false; GRAD3.needsUpdate = true;
+    return GRAD3;
+  }
+  function edgeOf(m, th) {          // 轮廓线：#1b2133 / 0.7
+    if (!edgeMat) edgeMat = new T.LineBasicMaterial({ color: 0x1b2133, transparent: true, opacity: .7 });
+    var l = new T.LineSegments(new T.EdgesGeometry(m.geometry, th), edgeMat);
+    l.raycast = function () { };
+    m.add(l);
+    return l;
+  }
 
   /* ---------- 顶点色（art-spec 的 tintSolid 没导出，这里自己写一份） ---------- */
   function paint(geo, hex) {
@@ -128,36 +188,118 @@
   }
 
   /* ==================== 土（照旧岛：土床 + 三条垄） ====================
-     所有田的土合成两个网格：土床一个颜色，垄另一个颜色 —— 整片田 2 次 draw call。 */
+     所有田的土合成**一个**网格（顶点色区分沟底 / 垄 / 土块）+ 一条轮廓线
+     —— 整片田 2 次 draw call，和改之前一样。 */
+  /* 一块田的几何（世界坐标摆好）。
+     每个顶点带一个 'zone' 标记，用来决定它是哪个颜色：
+       0 地表面（垄间的沟底）  1 垄  2 翻起来的土块  3 地块侧边
+     —— 两个状态用**同一份几何**，只换顶点色，不重建网格、不加 draw call。 */
+  var ZONE_SURF = 0, ZONE_RIDGE = 1, ZONE_CLOD = 2, ZONE_SIDE = 3;
+  // 翻起来的土块：铺满整块田（不是堆在中间）
+  var CLODS = [[-.26, .20], [.18, .10], [-.10, -.18], [.30, -.22], [-.33, -.10], [.08, .32],
+                [-.05, -.30], [.26, .34], [-.30, .34], [.36, .06], [-.38, -.02], [.02, .04]];
+  /* 田里的尺寸都按 FIELD_SIZE 算（1.15m）：垄间距 = 田宽 * .28，垄宽 = 田宽 * .13，
+     垄高 = 田宽 * .07 —— 改了田块大小，整块田跟着变，不用改别处的数。 */
+  function tagZone(geo, zone) {
+    var n = geo.attributes.position.count;
+    var zs = new Float32Array(n);
+    for (var i = 0; i < n; i++) zs[i] = zone;
+    geo.setAttribute('zone', new T.BufferAttribute(zs, 1));
+    return geo;
+  }
   function soilGeos(list) {
-    var beds = [], ridges = [];
+    var parts = [];
+    var BED_H = FIELD_SIZE * .13;          // 土床厚
+    var CAP_H = FIELD_SIZE * .01;          // 沟底那层薄皮
+    var RIDGE_H = FIELD_SIZE * .07;        // 垄高
+    var RIDGE_D = FIELD_SIZE * .13;        // 垄宽（沿 z）
+    var RIDGE_SP = FIELD_SIZE * .28;       // 垄间距（沿 z）
+    var CLOD_S = FIELD_SIZE * .12;         // 土块边长
     list.forEach(function (f) {
       var p = cellPos(f.cell); if (!p) return;
       var rot = f.rot || 0, cs = Math.cos(rot), sn = Math.sin(rot);
-      function place(geo, ox, oz, oy) {
+      function place(geo, ox, oz, oy, zone) {
         var wx = p.x + ox * cs - oz * sn, wz = p.z + ox * sn + oz * cs;
         geo.applyMatrix4(new T.Matrix4().compose(
           new T.Vector3(wx, oy, wz),
           new T.Quaternion().setFromEuler(new T.Euler(0, rot, 0)),
           new T.Vector3(1, 1, 1)));
-        return geo;
+        parts.push(tagZone(geo, zone));
       }
-      beds.push(place(new T.BoxGeometry(FIELD_SIZE, .16, FIELD_SIZE), 0, 0, .02));
+      // 土床**埋进地里**（中心在 y=0，一半在地下）—— 和旧岛一样：
+      // 翻好的田是地面上的几道垄，不是架在草地上的花盆
+      place(new T.BoxGeometry(FIELD_SIZE, BED_H, FIELD_SIZE), 0, 0, 0, ZONE_SIDE);                    // 土床（侧边）
+      place(new T.BoxGeometry(FIELD_SIZE, CAP_H, FIELD_SIZE), 0, 0, BED_H / 2, ZONE_SURF);           // 沟底
       for (var i = -1; i <= 1; i++) {
-        ridges.push(place(new T.BoxGeometry(FIELD_SIZE * .86, .13, .28), 0, i * .58, .13));
+        place(new T.BoxGeometry(FIELD_SIZE * .86, RIDGE_H, RIDGE_D), 0, i * RIDGE_SP, BED_H / 2 + CAP_H + RIDGE_H / 2, ZONE_RIDGE);
       }
+      CLODS.forEach(function (c) {                                                  // 翻起来的土块
+        var g = new T.BoxGeometry(CLOD_S, CLOD_S * .5, CLOD_S * .85);
+        g.rotateY(c[0] * 2.2);
+        place(g, c[0] * FIELD_SIZE * .46, c[1] * FIELD_SIZE * .46, BED_H / 2 + CAP_H + RIDGE_H + CLOD_S * .2, ZONE_CLOD);
+      });
     });
-    return { beds: beds, ridges: ridges };
+    return parts;
   }
+  // 一块田摆在原点的几何（开田模式的预览用；位置靠 mesh.position 挪）
+  // 尺寸和 soilGeos 完全一致 —— 空地预览 = 同一份几何、浅色顶点色
+  function fieldTemplateGeo() {
+    var parts = [];
+    var BED_H = FIELD_SIZE * .13, CAP_H = FIELD_SIZE * .01;
+    var RIDGE_H = FIELD_SIZE * .07, RIDGE_D = FIELD_SIZE * .13, RIDGE_SP = FIELD_SIZE * .28;
+    var CLOD_S = FIELD_SIZE * .12;
+    function place(geo, ox, oz, oy, zone) { geo.translate(ox, oy, oz); parts.push(tagZone(geo, zone)); }
+    place(new T.BoxGeometry(FIELD_SIZE, BED_H, FIELD_SIZE), 0, 0, 0, ZONE_SIDE);
+    place(new T.BoxGeometry(FIELD_SIZE, CAP_H, FIELD_SIZE), 0, 0, BED_H / 2, ZONE_SURF);
+    for (var i = -1; i <= 1; i++) place(new T.BoxGeometry(FIELD_SIZE * .86, RIDGE_H, RIDGE_D), 0, i * RIDGE_SP, BED_H / 2 + CAP_H + RIDGE_H / 2, ZONE_RIDGE);
+    CLODS.forEach(function (c) {
+      var g = new T.BoxGeometry(CLOD_S, CLOD_S * .5, CLOD_S * .85);
+      g.rotateY(c[0] * 2.2);
+      place(g, c[0] * FIELD_SIZE * .46, c[1] * FIELD_SIZE * .46, BED_H / 2 + CAP_H + RIDGE_H + CLOD_S * .2, ZONE_CLOD);
+    });
+    var m = A.merge(parts, fieldMat, false);
+    return paintField(m.geometry, false);     // 空地：浅色浅垄
+  }
+  /* 两态：空地 = 浅色浅垄；翻好的田 = 深色垄沟 + 一层翻起来的土块。
+     颜色用 art-spec 的 PAL（soilTop / soil / soilFurrow），不新增色板。 */
+  var FIELD_CLR = null;
+  function fieldClr() {
+    if (FIELD_CLR) return FIELD_CLR;
+    FIELD_CLR = {
+      emptySurf: A.srgb(A.PAL.soilTop), emptyRidge: A.srgb(A.PAL.soilTop),
+      tillSurf: A.srgb(A.PAL.soilFurrow), tillRidge: A.srgb(A.PAL.soil),
+      // 翻起来的土块 = 亮一点的新土；地块侧边用最深的沟土色 ——
+      // 侧边一深，整块田才像「翻过的地」，不像一个亮盒子
+      clod: A.srgb(A.PAL.soilTop), side: A.srgb(A.PAL.soilFurrow)
+    };
+    return FIELD_CLR;
+  }
+  function paintField(geo, tilled) {
+    var C = fieldClr();
+    var zone = geo.attributes.zone, n = zone.count;
+    var arr = new Float32Array(n * 3);
+    for (var i = 0; i < n; i++) {
+      var z = zone.getX(i);
+      var c = z === ZONE_SURF ? (tilled ? C.tillSurf : C.emptySurf)
+            : z === ZONE_RIDGE ? (tilled ? C.tillRidge : C.emptyRidge)
+            : z === ZONE_CLOD ? C.clod : C.side;
+      arr[i * 3] = c.r; arr[i * 3 + 1] = c.g; arr[i * 3 + 2] = c.b;
+    }
+    geo.setAttribute('color', new T.BufferAttribute(arr, 3));
+    return geo;
+  }
+  /* 所有田的土合成**一个**网格（顶点色区分地表面 / 垄 / 土块）→ 1 次 draw call + 1 条轮廓线 */
   function rebuildSoil(list) {
-    if (soilBed) { fieldGroup.remove(soilBed); soilBed.geometry.dispose(); soilBed = null; }
-    if (soilRidge) { fieldGroup.remove(soilRidge); soilRidge.geometry.dispose(); soilRidge = null; }
-    var g = soilGeos(list);
-    if (!g.beds.length) return;
-    soilBed = A.merge(g.beds, matBed, false);      // 贴地的土不投影：看不出来，白占一次 draw call
-    soilRidge = A.merge(g.ridges, matRidge, false);
-    fieldGroup.add(soilBed);
-    fieldGroup.add(soilRidge);
+    if (soilBed) { aoSkipGrp.remove(soilBed); soilBed.geometry.dispose(); soilBed = null; }
+    var parts = soilGeos(list);
+    if (!parts.length) return;
+    if (!fieldMat) fieldMat = new T.MeshToonMaterial({ color: 0xffffff, vertexColors: true, gradientMap: grad3() });
+    var geo = paintField(A.merge(parts, fieldMat, true).geometry, true);   // 翻好的田：深色垄沟
+    soilBed = new T.Mesh(geo, fieldMat);
+    // 土是贴着地的，投影看不出来 —— 不投影（省一次 draw call，和改之前一样）
+    soilBed.castShadow = false; soilBed.receiveShadow = true;
+    edgeOf(soilBed, 25);
+    aoSkipGrp.add(soilBed);
   }
 
   /* ==================== 麦子（三个阶段） ====================
@@ -410,21 +552,27 @@
     picking = true;
     showBar(T_("farm.pickHint"));
     if (hl) hl.visible = false;
+    if (hlPlot) hlPlot.visible = false;
   }
   function stopPick() {
     picking = false;
     if (hl) hl.visible = false;
+    if (hlPlot) hlPlot.visible = false;
     hideBar();
   }
   // 光标跟着走：绿 = 能开，红 = 不能开（和旧岛一样，只有一个方块跟着光标）
   function hoverAt(cx, cy) {
-    if (!picking || !hl) return;
+    if (!picking) return;
     var i = cellAtScreen(cx, cy);
-    if (i == null) { hl.visible = false; return; }
+    if (i == null) { if (hl) hl.visible = false; if (hlPlot) hlPlot.visible = false; return; }
     var p = cellPos(i);
-    hl.visible = true;
-    hl.position.set(p.x, .03, p.z);
-    hl.material.color.setHex(isTillable(i) ? 0x9be38a : 0xe8826e);
+    var ok = isTillable(i);
+    if (hl) { hl.visible = !ok; hl.position.set(p.x, .03, p.z); hl.material.color.setHex(0xe8826e); }
+    if (hlPlot) {                       // 能开的地方：显示浅色的空地块（和翻好的田同一份几何）
+      hlPlot.visible = ok;
+      hlPlot.position.set(p.x, .012, p.z);
+      hlPlot.rotation.y = camRot();
+    }
   }
   // 点一下：能开就派 farm:site，不能开就提示换地方
   function pickAt(cx, cy) {
@@ -434,6 +582,147 @@
   }
   function noRoom() {
     if (window.FarmUI && FarmUI.toast) FarmUI.toast(T_("farm.noRoom"));
+  }
+
+  /* ==================== 农具（可放置的摆设）====================
+     铲子 / 水壶 / 锄头 —— 简单几何拼的（木柄 + 金属头，0.3~0.5m）。
+     摆在田边、占住一个格子（blocked() 里算进去 → 那一格不能再开田、也不能再放别的东西）。
+     这一步不进商店：placeTool() 是手动摆的，购买流程下一步再接。
+     木柄 / 金属头的颜色用小岛现成的（island3d.js 的 PAL.woodDark / PAL.metalMedium），不新增色板。 */
+  var toolGroup = null, toolObjs = [];
+  /* 木柄 = art-spec.js 的 PAL.woodDark（0x8A5A3A）—— 新岛自己的木头色
+     （树皮、栅栏、门框都是它），农具跟着走才不像外来物。
+     金属头 = island3d.js 的 PAL.metalMedium（0x7A808A）——
+     art-spec 的色板里没有金属色，这一项就沿用小岛现成的，不新增色板。 */
+  var TOOL_WOOD = A.PAL.woodDark;
+  var TOOL_METAL = 0x7a808a;
+  /* 农具的几何：木柄 + 金属头，都是简单几何拼的（0.3~0.5m）。
+     柄做得粗一点（半径 3cm）—— 太细的话描边线会把它整个盖住，看着像根铁棍。 */
+  function toolGeos(kind) {
+    var parts = [];
+    function cyl(rt, rb, h, x, y, z, rz, seg) { var g = new T.CylinderGeometry(rt, rb, h, seg || 10); if (rz) g.rotateZ(rz); g.translate(x, y, z); return g; }
+    function box(w, h, d, x, y, z, rz) { var g = new T.BoxGeometry(w, h, d); if (rz) g.rotateZ(rz); g.translate(x, y, z); return g; }
+    if (kind === 'wateringCan') {
+      parts.push(paint(cyl(.10, .11, .20, 0, .10, 0, 0, 12), TOOL_METAL));      // 壶身
+      parts.push(paint(cyl(.07, .09, .08, 0, .21, 0, 0, 10), TOOL_METAL));      // 壶口
+      parts.push(paint(cyl(.026, .034, .20, .155, .13, 0, -.85, 6), TOOL_METAL));// 壶嘴
+      var hd = new T.TorusGeometry(.075, .015, 8, 12, Math.PI);                 // 提手
+      hd.rotateY(Math.PI / 2); hd.translate(-.11, .14, 0);
+      parts.push(paint(hd, TOOL_METAL));
+    } else if (kind === 'hoe') {
+      parts.push(paint(cyl(.028, .031, .42, 0, .21, 0, 0, 8), TOOL_WOOD));      // 木柄
+      parts.push(paint(box(.15, .034, .07, .065, .034, 0, .5), TOOL_METAL));    // 锄头
+    } else {                                                                   // 铲子
+      parts.push(paint(cyl(.028, .031, .36, 0, .20, 0, 0, 8), TOOL_WOOD));      // 木柄
+      parts.push(paint(box(.17, .030, .21, 0, .030, 0), TOOL_METAL));           // 铲面
+      var grip = new T.TorusGeometry(.05, .013, 8, 12, Math.PI);                // 握把
+      grip.rotateY(Math.PI / 2); grip.translate(0, .40, 0);
+      parts.push(paint(grip, TOOL_WOOD));
+    }
+    return parts;
+  }
+  /* 农具摆在田块边上（田在格子中间）——
+     往**有田的那一侧**挪：农具挨着它要用的那块田站，而不是躲在格子另一头。
+     四个方向都看看，哪边有田就朝哪边挪；都没田就默认挪到 +x。
+     偏移量按格子算 —— 不管怎么挪都还在自己那一格里面。 */
+  function toolPos(cell) {
+    var p = cellPos(cell); if (!p) return null;
+    var o = Math.min(FIELD_SIZE * .5 + .18, CELL * .5 - .16);
+    var mine = myFields();
+    var best = null, bd = 1e9;
+    var dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    for (var d = 0; d < dirs.length; d++) {
+      var nx = p.x + dirs[d][0] * CELL, nz = p.z + dirs[d][1] * CELL;
+      for (var i = 0; i < mine.length; i++) {
+        var q = cellPos(mine[i].cell); if (!q) continue;
+        var dd = Math.hypot(nx - q.x, nz - q.z);
+        if (dd < bd) { bd = dd; best = dirs[d]; }
+      }
+    }
+    if (!best || bd > CELL * 1.5) best = [1, 0];
+    return { x: p.x + best[0] * o, z: p.z + best[1] * o };
+  }
+  // 所有农具合成**一个**网格 + 一条轮廓线（和土一样）——
+  // 三件农具只占 2 次 draw call，不是 6 次
+  function rebuildTools() {
+    if (toolGroup) aoSkipGrp.remove(toolGroup);
+    toolGroup = new T.Group();
+    var parts = [];
+    toolObjs.forEach(function (o) {
+      var pos = toolPos(o.cell); if (!pos) return;
+      var rot = o.rot || 0, cs = Math.cos(rot), sn = Math.sin(rot);
+      toolGeos(o.tool || 'shovel').forEach(function (g) {
+        // 农具本来是站在原点的：先转到田边，再绕自己的轴转
+        g.applyMatrix4(new T.Matrix4().compose(
+          new T.Vector3(pos.x, .02, pos.z),
+          new T.Quaternion().setFromEuler(new T.Euler(0, rot, 0)),
+          new T.Vector3(1, 1, 1)));
+        parts.push(g);
+      });
+    });
+    if (!parts.length) { aoSkipGrp.add(toolGroup); rebuildToolShadows(); return; }
+    var m = new T.Mesh(A.merge(parts, toolMat, true).geometry, toolMat);
+    // 农具不投影：一件 0.4m 的农具，投影小得几乎看不见，
+    // 却要占一次阴影通道的 draw call —— 不划算
+    m.castShadow = false; m.receiveShadow = true;
+    // 描边用 60°：圆柱的接缝（30° 左右）不算边，只有真正的转折角才描 ——
+    // 否则壶身会被一圈竖线划成楞，水壶看着像木桶
+    edgeOf(m, 60);
+    toolGroup.add(m);
+    aoSkipGrp.add(toolGroup);
+    rebuildToolShadows();
+  }
+
+  /* 每件农具脚下一小团接触阴影（软边、暖紫、和岛上其他影子一个颜色）。
+     真投影看不见 → 用一小团贴地的柔影代替（岛上的树、房子也是这么画的：
+     art-spec 的 contactShadow + 一张径向渐变贴图）。
+     合成**一个**网格 —— 三件农具的影子只占 1 次 draw call。 */
+  function rebuildToolShadows() {
+    if (toolShadow) { aoSkipGrp.remove(toolShadow); toolShadow.geometry.dispose(); toolShadow = null; }
+    var geos = [];
+    toolObjs.forEach(function (o) {
+      var pos = toolPos(o.cell); if (!pos) return;
+      var g = new T.CircleGeometry(.22, 20);
+      g.rotateX(-Math.PI / 2);
+      g.translate(pos.x, .014, pos.z);
+      geos.push(g);
+    });
+    if (!geos.length) return;
+    var m = new T.Mesh(T.BufferGeometryUtils.mergeBufferGeometries(geos, false), toolShadowMaterial());
+    m.name = "farm-tool-shadow";
+    m.renderOrder = 2;
+    m.castShadow = false; m.receiveShadow = false;
+    m.raycast = function () { };
+    toolShadow = m;
+    aoSkipGrp.add(m);      // 影贴片也别进 SSAO 的深度预渲染（否则会被当成一个面）
+  }
+  // 手动摆一件农具（这一步不进商店）
+  function placeTool(kind, cell) {
+    if (!started || !toolGroup) return null;
+    if (cellPos(cell) == null) return null;
+    if (hasTool(cell)) return null;        // 这一格已经有农具了
+    if (fieldAt(cell)) return null;        // 这一格已经是田了
+    var o = { type: "supply", tool: kind, cell: cell, rot: 0 };
+    toolObjs.push(o);
+    rebuildTools();
+    try {
+      var isl = Store.island(); isl.objs = isl.objs || [];
+      var pos = toolPos(cell);
+      isl.objs.push({ type: "supply", tool: kind, x: pos.x, z: pos.z, rot: 0, date: Store.dayKey(new Date()) });
+      Store.save();
+    } catch (e) { }
+    return o;
+  }
+  // 读档：把存档里的农具放回来
+  function restoreTools() {
+    try {
+      var isl = Store.island(); var list = (isl && isl.objs) || [];
+      list.forEach(function (o) {
+        if (!o || o.type !== "supply") return;
+        var i = cellIndex(o.x, o.z); if (i == null) return;
+        toolObjs.push({ type: "supply", tool: o.tool, cell: i, rot: o.rot || 0 });
+      });
+    } catch (e) { }
   }
 
   /* ==================== 让小人去干活 ==================== */
@@ -523,6 +812,10 @@
       cellIndex: cellIndex,
       tillable: tillableCells,
       project: project,
+      // M5 第 3 步 · 田地和农具：手动摆一件农具（这一步不进商店）
+      placeTool: function (kind, cell) { return placeTool(kind, cell); },
+      toolPos: function (cell) { return toolPos(cell); },
+      toolCount: function () { return toolObjs.length; },
       spot: function (id) {
         var f = window.Farm ? Farm.fieldById(id) : null;
         if (!f) return null;
@@ -552,17 +845,38 @@
     fieldGroup.name = "farm-v3";
     scene.add(fieldGroup);
 
-    matBed = A.matFlat(A.PAL.soilFurrow, .96);
-    matRidge = A.matFlat(A.PAL.soilTop, .96);
+    /* 这组不进 SSAO 的深度 / 法线预渲染（跟小猫立牌一个做法，参考 island-v3.js 的 aoSkip）。
+       为什么：SSAO 按深度差算遮挡，**细长又贴地的物体**（农具的木柄、水壶嘴）
+       在深度预渲染里会抖成一缕缕竖着的毛边，看着像重影 —— 那不是真投影，是 SSAO 的噪点。
+       田块本身是平的，倒是没事；但它和农具挨着，一起排除更干净。
+       注意：排除的是「预渲染」这一步，主画面照常画。 */
+    aoSkipGrp = new T.Group();
+    aoSkipGrp.name = "farm-aoskip";
+    fieldGroup.add(aoSkipGrp);
+    if (window.IslandV3 && IslandV3.aoSkip) IslandV3.aoSkip(aoSkipGrp);
+
+    if (!fieldMat) fieldMat = new T.MeshToonMaterial({ color: 0xffffff, vertexColors: true, gradientMap: grad3() });
+    if (!toolMat) toolMat = new T.MeshToonMaterial({ color: 0xffffff, vertexColors: true, gradientMap: grad3() });
     buildWheat();
     initParticles();
+    restoreTools();
+    rebuildTools();
 
     // 开田模式的高亮方块（只有一个，跟着光标走）
     hl = new T.Mesh(new T.BoxGeometry(CELL, .04, CELL),
       new T.MeshBasicMaterial({ color: 0x9be38a, transparent: true, opacity: .38, depthWrite: false }));
     hl.visible = false;
     hl.raycast = function () { };
-    scene.add(hl);
+    aoSkipGrp.add(hl);
+
+    // 空地块的预览（浅色浅垄，和翻好的田同一份几何，只换顶点色）
+    if (!fieldMat) fieldMat = new T.MeshToonMaterial({ color: 0xffffff, vertexColors: true, gradientMap: grad3() });
+    hlPlot = new T.Mesh(fieldTemplateGeo(), fieldMat);
+    hlPlot.castShadow = false; hlPlot.receiveShadow = true;
+    edgeOf(hlPlot, 25);
+    hlPlot.visible = false;
+    hlPlot.raycast = function () { };
+    aoSkipGrp.add(hlPlot);
 
     document.addEventListener("farm:change", sync);
     document.addEventListener("farm:stage", function (e) {
@@ -603,8 +917,10 @@
     cellIndex: cellIndex,
     cellPos: cellPos,
     mine: mine,
-    // 小人进农田区时站的位置（田片区南边，离田近）
-    personSpot: function () { return { x: PLOT_CX, z: Z0 - 2.2 }; },
+    // 小人进农田区时站的位置（田片区南边，离田近）。
+    // 镜头永远跟着小人走：他站在田的**南边**，镜头就落在他身后往北看 ——
+    // 正好把整片田收进画面。站反了就只能看见土路和树。
+    personSpot: function () { return { x: PLOT_CX, z: PLOT.z1 + 1.3 }; },
     // 田片区的矩形（区域内容模块用它来不长草、铺泥地）
     plotRect: function () { return { x0: PLOT.x0, z0: PLOT.z0, x1: PLOT.x1, z1: PLOT.z1 }; },
     // 小人在农田区里能走的地方
@@ -616,6 +932,11 @@
         var p = cellPos(list[i].cell);
         if (!p) continue;
         if (Math.abs(x - p.x) < FIELD_SIZE / 2 + .25 && Math.abs(z - p.z) < FIELD_SIZE / 2 + .25) return true;
+      }
+      // 农具也占着地方：小人不该从农具中间穿过去
+      for (var t = 0; t < toolObjs.length; t++) {
+        var q = toolPos(toolObjs[t].cell); if (!q) continue;
+        if (Math.abs(x - q.x) < .35 && Math.abs(z - q.z) < .35) return true;
       }
       return false;
     },

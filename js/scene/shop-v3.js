@@ -107,7 +107,12 @@
     for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
     return null;
   }
-  function objs() { return (window.Store && Store.island() && Store.island().objs) || []; }
+  // 商店只认自己那几样东西 —— 存档里还有别的（农区的农具 type="supply"），
+  // 别把它们算进「岛上最多 20 件」的额度里
+  function objs() {
+    var list = (window.Store && Store.island() && Store.island().objs) || [];
+    return list.filter(function (o) { return o && itemOf(o.type); });
+  }
   function usedTotal() { return objs().length; }
   function usedSpot(id) {
     var list = objs();

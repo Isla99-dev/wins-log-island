@@ -119,6 +119,86 @@
     return { x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight };
   }
 
+  /* 农具：几何和 js/scene/farm-v3.js 的 toolGeos 一致（预览页里复制一份，
+     颜色也用小岛现成的 woodDark / metalMedium） */
+  // 木柄 = art-spec 的 PAL.woodDark（0x8A5A3A）；金属头 = island3d 的 PAL.metalMedium（0x7A808A）
+  var TOOL_WOOD = 0x8A5A3A, TOOL_METAL = 0x7a808a;
+  var toolMat = new T.MeshToonMaterial({ color: 0xffffff, vertexColors: true, gradientMap: grad });
+  var edgeM = new T.LineBasicMaterial({ color: 0x1b2133, transparent: true, opacity: .7 });
+  function paintGeo(geo, hex) {
+    var c = new T.Color(hex).convertSRGBToLinear();
+    var n = geo.attributes.position.count, a = new Float32Array(n * 3);
+    for (var i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; }
+    geo.setAttribute('color', new T.BufferAttribute(a, 3));
+    return geo;
+  }
+  function toolGeos(kind) {
+    var parts = [];
+    function cyl(rt, rb, h, x, y, z, rz) { var g = new T.CylinderGeometry(rt, rb, h, 10); if (rz) g.rotateZ(rz); g.translate(x, y, z); return g; }
+    function box(w, h, d, x, y, z, rz) { var g = new T.BoxGeometry(w, h, d); if (rz) g.rotateZ(rz); g.translate(x, y, z); return g; }
+    if (kind === 'wateringCan') {
+      parts.push(paintGeo(cyl(.085, .095, .17, 0, .085, 0), TOOL_METAL));
+      parts.push(paintGeo(cyl(.055, .075, .07, 0, .175, 0), TOOL_METAL));
+      parts.push(paintGeo(cyl(.016, .022, .18, .13, .11, 0, -.85), TOOL_METAL));
+      var hd = new T.TorusGeometry(.07, .011, 6, 14, Math.PI);
+      hd.rotateY(Math.PI / 2); hd.translate(-.1, .12, 0);
+      parts.push(paintGeo(hd, TOOL_METAL));
+    } else if (kind === 'hoe') {
+      parts.push(paintGeo(cyl(.015, .017, .40, 0, .20, 0), TOOL_WOOD));
+      parts.push(paintGeo(box(.13, .022, .05, .055, .028, 0, .5), TOOL_METAL));
+    } else {
+      parts.push(paintGeo(cyl(.015, .017, .34, 0, .19, 0), TOOL_WOOD));
+      parts.push(paintGeo(box(.15, .014, .19, 0, .025, 0), TOOL_METAL));
+      var grip = new T.TorusGeometry(.034, .008, 6, 12, Math.PI);
+      grip.rotateY(Math.PI / 2); grip.translate(0, .38, 0);
+      parts.push(paintGeo(grip, TOOL_WOOD));
+    }
+    return parts;
+  }
+  // 一块田（地和垄，浅色=空地 / 深色=翻好的）：和游戏里同一套尺寸
+  // （js/scene/farm-v3.js 的 soilGeos：所有尺寸都按 FIELD_SIZE 算）
+  function fieldBlock(tilled) {
+    var S = 1.15, parts = [];
+    var BED_H = S * .13, CAP_H = S * .01;
+    var RIDGE_H = S * .07, RIDGE_D = S * .13, RIDGE_SP = S * .28;
+    var CLOD_S = S * .12;
+    function place(geo, ox, oz, oy, zone) {
+      geo.translate(ox, oy, oz);
+      var n = geo.attributes.position.count, zs = new Float32Array(n);
+      for (var i = 0; i < n; i++) zs[i] = zone;
+      geo.setAttribute('zone', new T.BufferAttribute(zs, 1));
+      parts.push(geo);
+    }
+    place(new T.BoxGeometry(S, BED_H, S), 0, 0, 0, 3);
+    place(new T.BoxGeometry(S, CAP_H, S), 0, 0, BED_H / 2, 0);
+    for (var i = -1; i <= 1; i++) place(new T.BoxGeometry(S * .86, RIDGE_H, RIDGE_D), 0, i * RIDGE_SP, BED_H / 2 + CAP_H + RIDGE_H / 2, 1);
+    [[-.26,.20],[.18,.10],[-.10,-.18],[.30,-.22],[-.33,-.10],[.08,.32],
+     [-.05,-.30],[.26,.34],[-.30,.34],[.36,.06],[-.38,-.02],[.02,.04]].forEach(function (c) {
+      var g = new T.BoxGeometry(CLOD_S, CLOD_S * .5, CLOD_S * .85); g.rotateY(c[0] * 2.2);
+      place(g, c[0] * S * .46, c[1] * S * .46, BED_H / 2 + CAP_H + RIDGE_H + CLOD_S * .2, 2);
+    });
+    var merged = T.BufferGeometryUtils.mergeBufferGeometries(parts, false);
+    var zone = merged.attributes.zone, n = zone.count, a = new Float32Array(n * 3);
+    var C = { surf: tilled ? 0x6B4330 : 0xA4704C, ridge: tilled ? 0x8B5A3C : 0xA4704C,
+              clod: 0xA4704C, side: 0x8B5A3C };
+    for (var i2 = 0; i2 < n; i2++) {
+      var z = zone.getX(i2);
+      var hex = z === 0 ? C.surf : z === 1 ? C.ridge : z === 2 ? C.clod : C.side;
+      var c2 = new T.Color(hex).convertSRGBToLinear();
+      a[i2 * 3] = c2.r; a[i2 * 3 + 1] = c2.g; a[i2 * 3 + 2] = c2.b;
+    }
+    merged.setAttribute('color', new T.BufferAttribute(a, 3));
+    return merged;
+  }
+  function addTool(kind, x, z) {
+    var m = new T.Mesh(T.BufferGeometryUtils.mergeBufferGeometries(toolGeos(kind), false), toolMat);
+    m.position.set(x, .02, z);
+    m.castShadow = true; m.receiveShadow = true;
+    var e = new T.LineSegments(new T.EdgesGeometry(m.geometry, 25), edgeM); e.raycast = function () {}; m.add(e);
+    scene.add(m);
+    return m;
+  }
+
   var FARM = window.FARM_MODELS || {};
   var ids = Object.keys(FARM);
   var made = 0;
@@ -195,6 +275,45 @@
         var p = project(0, r.box.max.y + .15, 0);
         domLabel(one + '  ' + osz.map(function (v) { return v.toFixed(2); }).join(' x '), 0, r.box.max.y + .15, 0);
       }));
+    } else if (MODE === 'e') {
+      // 对比：屋里家具（真实尺寸）+ 田（空地 / 翻好的）+ 农具（真实尺寸）
+      var furnSel2 = [['FURN_KENNEY', 'bedDouble'], ['FURN_KENNEY', 'table'], ['FURN_KENNEY', 'chair'],
+                      ['FURN_KENNEY', 'loungeSofa'], ['FURN_KAYKIT', 'book_set'], ['FURN_KAYKIT', 'cabinet_medium']];
+      // 两组斜着摆：田（空地 / 翻好的）+ 农具 在左前，屋里家具 在右后
+      // 都是真实尺寸，一眼能比出「田块多大、农具多大、和屋里家具合不合」
+      var xf2 = 0;
+      [['空地', false], ['翻好的田', true]].forEach(function (pair) {
+        var m = new T.Mesh(fieldBlock(pair[1]), toolMat);
+        m.position.set(xf2, 0, -1.6); m.castShadow = true; m.receiveShadow = true;
+        var e = new T.LineSegments(new T.EdgesGeometry(m.geometry, 25), edgeM); e.raycast = function () {}; m.add(e);
+        scene.add(m); made++;
+        domLabel(pair[0], xf2, .3, -1.6);
+        xf2 += 1.15 + .7;
+      });
+      [['shovel', '铲子'], ['wateringCan', '水壶'], ['hoe', '锄头']].forEach(function (t, i) {
+        addTool(t[0], xf2 + i * .75, -1.6); made++;
+        domLabel(t[1], xf2 + i * .75, .45, -1.6);
+      });
+      var xRow1 = xf2 + 3 * .75;
+      // 家具也摆成两排（每排三件），跟田+农具那排并排 —— 整幅图就三排，
+      // 高度差一眼能比出来，不用把镜头拉得太远
+      var xp = 0, row = 0, col = 0;
+      furnSel2.forEach(function (pair) {
+        var b64 = window[pair[0]] && window[pair[0]][pair[1]];
+        if (!b64) return;
+        var fs = window.FURN_SIZES && window.FURN_SIZES[pair[1]] ? window.FURN_SIZES[pair[1]].size : [1, 1, 1];
+        var px = xRow1 + 1.4 + col * 2.6;
+        var pz = 1.5 - row * 2.2;
+        col++;
+        if (col >= 3) { col = 0; row++; }
+        promises.push(furnModel(b64).then(function (g) {
+          g.position.set(px, 0, pz); scene.add(g); made++;
+          domLabel('屋里 ' + pair[1], px, fs[1] + .15, pz);
+        }));
+      });
+      var xEnd = xRow1 + 1.4 + 3 * 2.6;
+      // 取景：整幅三排都要收进画面
+      fitCamera(xRow1 * .5 + .7, -.1, xRow1 * .5 + 1.4, 3.4, 1.7);
     } else {
       // 对比：上排农场模型（真实尺寸），下排屋里家具（真实尺寸）
       var farmSel = ['barn', 'chickenCoop', 'well', 'chicken', 'cow', 'pig', 'sheep'];
@@ -244,6 +363,9 @@
   // 按场景里实际有的东西取景（比手算靠谱）
   function fitScene() {
     var b = new T.Box3();
+    // 先把矩阵算出来：expandByObject 用的是 matrixWorld，
+    // 刚 add 进场景还没渲染过一帧的话，位置全是旧的 → 取景框会偏
+    scene.updateMatrixWorld(true);
     scene.traverse(function (o) {
       if (!o.isMesh || o === gnd) return;
       if (o.geometry && o.geometry.type === 'PlaneGeometry') return;

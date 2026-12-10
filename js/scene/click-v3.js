@@ -130,7 +130,10 @@
           best = { dist: hits[0].distance, kind: "item", type: key, obj: ShopV3.slotOf(key, hits[0].instanceId) };
         }
       }
+      // 只认商店那几样东西 —— 农区的农具（type="supply"）不是商店物件，
+      // 别让它挡住底下那块田（点田要能播种/收割）
       var objs = (window.Store && Store.island() && Store.island().objs) || [];
+      objs = objs.filter(function (o) { return o && window.WorldPlaces && WorldPlaces.item(o.type); });
       for (var i = 0; i < objs.length; i++) {
         var ob = objs[i];
         var it = window.WorldPlaces ? WorldPlaces.item(ob.type) : null;
