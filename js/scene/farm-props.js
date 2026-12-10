@@ -51,22 +51,16 @@ window.FarmProps = (function () {
   ];
   var ANIMAL_IDS = ['chicken', 'cow', 'duck', 'pig', 'sheep'];
 
-  /* ---------- 动物开关：只管「线上发布」 ----------
-     本地（file:// 或 localhost）默认**显示**动物 —— 本地是给自己看的，动物要能看全；
-     线上（github.io 等）默认**不显示** —— 许可还没最终确认，线上那一版先别带动物。
-     网址加 #animals=on / #animals=off 可以手动改（截图检查用）；
-     老的 ?farmanimals=1 也还认。 */
-  function hostIsLocal() {
-    var h = location.hostname || '';
-    return location.protocol === 'file:' || h === '' || h === 'localhost' ||
-      h === '127.0.0.1' || h === '::1' || h === '[::1]';
-  }
-  var animalsOn = false;
+  /* ---------- 动物开关 ----------
+     **默认显示**（线上线下都显示）。
+     网址加 #animals=off 可以藏起来（截图检查用）；#animals=on 又是打开。
+     许可万一最后没谈成，把默认改成关、再推一次就行 —— 动物的数据单独放一个文件
+     （js/scene/farm-animals.js），关着的时候连数据都不下载。 */
+  var animalsOn = true;
   (function () {
     var m = /[#&]animals=(on|off)/.exec(location.hash || '');
     if (m) { animalsOn = (m[1] === 'on'); return; }
-    try { if (/[?&]farmanimals=1/.test(location.search)) { animalsOn = true; return; } } catch (e) { }
-    animalsOn = hostIsLocal();
+    try { if (/[?&]farmanimals=0/.test(location.search)) { animalsOn = false; return; } } catch (e) { }
   })();
 
   /* ---------- 格子 ↔ 位置 ---------- */

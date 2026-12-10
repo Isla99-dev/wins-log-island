@@ -997,7 +997,9 @@ window.CharsV3 = (function () {
       return (window.FarmV3 && FarmV3.personSpot) ? FarmV3.personSpot() : null;
     }
     if (r === "orch") {
-      return { x: -13.0, z: -52.5 };   // 北门口往园子里一点，正好在主道边上
+      // 北门口往园子里挪 18m（原来 -52.5 正好卡在区域边上：
+      // 镜头退到人后面就会退到区域外面 → 钻进边界的树墙里，满屏树冠，什么都看不见）
+      return { x: -13.0, z: -70.0 };
     }
     return null;
   }
@@ -1753,6 +1755,8 @@ window.CharsV3 = (function () {
     leaveIndoor: leaveIndoor,
     // M3.6 农场：走到位 → 做一个动作（挖地 / 播种 / 收割）→ 回调
     workAt: workAt,
+    // 小人在某个区里站的位置（切区域按钮算镜头落点要用）
+    regionSpot: regionSpot,
     poseNow: poseNow,
     // M5 第 3 步：姿势覆写（不改 chibi.js 也能摆新姿势）+ 手上的道具
     setPoseOver: setPoseOver, setProp: setProp,

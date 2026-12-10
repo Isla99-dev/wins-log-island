@@ -280,7 +280,15 @@
     if (!A || !window.World || !window.WorldRegionsMgr) return;
     var r = World.regionById(id); if (!r) return;
     var c = WorldRegionsMgr.centerOf(r);
-    A.look([c.x, 1.6, c.z], 46, 0, 0.12);
+    /* 镜头是跟着小人走的 → 飞过去以后，镜头落在「人站的地方 + 后面一段」。
+       距离给大了，镜头会飞出区域边界，钻进边界的树墙里 —— 满屏树冠，什么都看不见。
+       所以：目标改成「人在这个区里站的位置」，距离按「还能往后退多少米」算。 */
+    var spot = (window.CharsV3 && CharsV3.regionSpot) ? CharsV3.regionSpot(id) : null;
+    if (!spot) { A.look([c.x, 1.6, c.z], 46, 0, 0.12); return; }
+    var rad = r.radius || 48;
+    var back = (c.z + rad - 10) - spot.z;      // 往南（镜头退的方向）还有多少米
+    var d = Math.max(12, Math.min(46, back));
+    A.look([spot.x, 1.6, spot.z], d, 0, 0.12);
   }
   function bindCtrl() {
     var rotl = $("i3-rotl"), rotr = $("i3-rotr"), zin = $("i3-zin"), zout = $("i3-zout");
