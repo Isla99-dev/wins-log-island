@@ -135,22 +135,53 @@ var IslandV3 = (function () {
       uniforms: {
         top: { value: A.srgb(A.PAL.skyTop) },
         mid: { value: A.srgb(A.PAL.skyHorizon) },
-        bot: { value: A.srgb(A.PAL.haze) }
+        bot: { value: A.srgb(A.PAL.haze) },
+        stars: { value: 0 },                       // 夜里的星星（0 = 没有）
+        discCol: { value: new T.Color(1, 1, 1) }, // 太阳 / 月亮的颜色
+        discDir: { value: new T.Vector3(0, 1, 0) },
+        discR: { value: .9995 }
       },
       vertexShader: 'varying vec3 vL; void main(){ vL = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
       fragmentShader: [
-        'uniform vec3 top; uniform vec3 mid; uniform vec3 bot; varying vec3 vL;',
+        'uniform vec3 top; uniform vec3 mid; uniform vec3 bot;',
+        'uniform float stars; uniform vec3 discCol; uniform vec3 discDir; uniform float discR;',
+        'varying vec3 vL;',
+        'float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }',
         'void main(){',
-        '  float h = normalize(vL).y;',
+        '  vec3 d = normalize(vL);',
+        '  float h = d.y;',
         // 地平线上一条很窄的暖粉，往上很快就是通透的蓝。
         // 以前蓝要爬到仰角 55° 才出来，低角度机位只看得到灰紫的地平线带 —— 整片天都是灰的。
         '  vec3 c = mix(bot, mid, smoothstep(-0.005, 0.022, h));',
         '  c = mix(c, top, smoothstep(0.02, 0.17, h));',
+        // 星星：夜里才出来。把方向切成格子，每格里放一颗亮度随机的点 ——
+        // 写在天空的着色器里，不占 draw call（不然 8 个机位的数字就涨了）。
+        '  if (stars > 0.003 && h > -0.02) {',
+        '    vec2 uv2 = vec2(atan(d.z, d.x) * 0.15915494, asin(clamp(d.y, -1.0, 1.0)) * 0.63661977);',
+        '    float s = 0.0;',
+        '    for (int i = 0; i < 2; i++) {',
+        '      float sc = 90.0 + float(i) * 130.0;',
+        '      vec2 g = uv2 * sc;',
+        '      vec2 gi = floor(g);',
+        '      vec2 gf = fract(g) - 0.5;',
+        '      float rnd = h21(gi + float(i) * 37.0);',
+        '      float on = step(0.976 - float(i) * 0.004, rnd);',
+        '      float r = 0.09 + 0.10 * fract(rnd * 91.7);',
+        '      s += on * (1.0 - smoothstep(0.0, r, length(gf))) * (0.35 + 0.65 * fract(rnd * 13.3));',
+        '    }',
+        '    c += vec3(0.92, 0.95, 1.0) * s * stars * smoothstep(-0.02, 0.14, h);',
+        '  }',
+        // 太阳 / 月亮：跟着太阳的方向走 —— 白天是太阳，晚上换成月亮
+        '  float md = dot(d, normalize(discDir));',
+        '  float disc = smoothstep(discR - 0.00025, discR + 0.00005, md);',
+        '  float halo = pow(max(md, 0.0), 240.0) * 0.35;',
+        '  c += discCol * (disc * 1.5 + halo);',
         '  gl_FragColor = vec4(c, 1.0);',
         '}'
       ].join('\n'),
       side: T.BackSide, depthWrite: false, fog: false
     });
+    SKY_MAT = mat;          // 时间/天气要改天空渐变、星星、日月 —— 拿到材质引用
     var sky = new T.Mesh(geo, mat);
     sky.frustumCulled = false;
     sky.renderOrder = -1;
@@ -182,6 +213,7 @@ var IslandV3 = (function () {
     });
     var mt = new T.MeshBasicMaterial({ color: 0xf6f8fc, fog: false });
     var mb = new T.MeshBasicMaterial({ color: 0xdae4f0, fog: false });
+    CLOUD_MATS[0] = mt; CLOUD_MATS[1] = mb;   // 黄昏/夜里云要跟着变色
     if (tops.length) { var m1 = A.merge(tops, mt); m1.frustumCulled = false; m1.castShadow = false; scene.add(m1); }
     if (bottoms.length) { var m2 = A.merge(bottoms, mb); m2.frustumCulled = false; m2.castShadow = false; scene.add(m2); }
   }
@@ -308,6 +340,7 @@ var IslandV3 = (function () {
     var mesh = new T.Mesh(geo, A.matGrass(21));
     mesh.receiveShadow = true;
     scene.add(mesh);
+    LAND_MESH = mesh;      // 天气要改这块草地的颜色/粗糙度（只改材质，不加 draw call）
     return mesh;
   }
 
@@ -601,13 +634,12 @@ var IslandV3 = (function () {
   function buildLights() {
     // 灯光参数允许用网址参数临时改（?sun=1.25&hemi=.45&amb=.3&...），
     // 平时不传就是规格默认值 —— 专门用来搜「投影色相偏移 12–15°」那组数。
-    var num = function (k, d) { var v = Q.get(k); return (v === null || v === '') ? d : parseFloat(v); };
-    var hex = function (k, d) { var v = Q.get(k); return (v === null || v === '') ? d : parseInt(v.replace('#', ''), 16); };
+    // （网址覆盖的数值在上面 URL_LIGHT 里读 —— 不管什么时刻都盖上去）
 
     // 太阳：#FFF1D6，从左上方斜照，高度角约 45°
     // 规格：太阳 #FFF1D6，左上方斜照，高度角约 45°，强度 = 原来的 1.8 × 1.2
     // 实际用 1.25：规格给的 2.16 配「曝光 1.0」会过曝（草地饱和度 0.56，超出 0.42–0.50）
-    var sun = new T.DirectionalLight(A.srgb(hex('suncol', 0xFFE2B0)), num('sun', 1.38));
+    var sun = new T.DirectionalLight(A.srgb(URL_LIGHT.suncol), URL_LIGHT.sun);
     // 太阳压低到 ~32°：左前上方。压低后光更金、影子更长更柔。
     // z 正一点是为了让房子正面受光
     sun.position.set(-30, 24, 25);
@@ -624,21 +656,21 @@ var IslandV3 = (function () {
     scene.add(sun); scene.add(sun.target);
     // 半球光：天空淡紫蓝 / 地面暖沙，强度 .50
     // 影子里的颜色 = 半球天空色 + 补光色，所以这两个偏紫，影子就偏淡紫而不是灰黑
-    var hemi = new T.HemisphereLight(A.srgb(hex('skycl', 0xBDB4E8)), A.srgb(hex('gndcol', 0xC9A27A)), num('hemi', .46));
+    var hemi = new T.HemisphereLight(A.srgb(URL_LIGHT.skycl), A.srgb(URL_LIGHT.gndcol), URL_LIGHT.hemi);
     scene.add(hemi);
     // 阴影补光：淡紫，让影子不是灰黑
-    var fill = new T.DirectionalLight(A.srgb(hex('fillcol', 0x9086DC)), num('fill', .20));
+    var fill = new T.DirectionalLight(A.srgb(URL_LIGHT.fillcol), URL_LIGHT.fill);
     fill.position.set(16, 10, -12);
     scene.add(fill);
     // 暖色边缘光：从主光相反的方向来，物体轮廓上镶一道金边（梦幻感的关键）
-    var rim = new T.DirectionalLight(A.srgb(hex('rimcol', 0xFFD9A8)), num('rim', .34));
+    var rim = new T.DirectionalLight(A.srgb(URL_LIGHT.rimcol), URL_LIGHT.rim);
     rim.position.set(30, 13, -26);
     scene.add(rim);
     // 地面反弹光：规格的半球「地面色 #C9A27A」在 three.js 里只照朝下的面，
     // 草地是朝上的面拿不到它 → 影子就只剩蓝天空光，色相偏 30° 以上。
     // 这里用一盏暖色环境光把地面的暖反弹补回来（可调，默认关）。
     // 暖色反弹光 .14：在 1200x800 实测投影色相偏移 +13.0°（规格 12–15° 的正中）
-    var amb = new T.AmbientLight(A.srgb(hex('ambcol', 0xC9A27A)), num('amb', .12));
+    var amb = new T.AmbientLight(A.srgb(URL_LIGHT.ambcol), URL_LIGHT.amb);
     scene.add(amb);
     LIGHTS = { sun: sun, hemi: hemi, fill: fill, amb: amb, rim: rim };
     return LIGHTS;
@@ -711,7 +743,9 @@ var IslandV3 = (function () {
       composer.addPass(ssaoPass);
     }
     // 泛光：柔和轻量。阈值 0.62 让天空亮部和窗户发光晕一点，强度只有 .11 别抢戏
-    bloomPass = new T.UnrealBloomPass(new T.Vector2(256, 256), .10, .38, .72);
+    // 阈值 0.95：只让发光的东西（灯泡、窗户）起光晕，草地和天空都不会
+    // 强度由 setScene 给：白天 0（白天没有光晕），夜里才给暖灯一点光晕
+    bloomPass = new T.UnrealBloomPass(new T.Vector2(256, 256), .10, .38, .95);
     composer.addPass(bloomPass);
     outPass = new T.ShaderPass({
       uniforms: { tDiffuse: { value: null }, exposure: { value: 1 }, sat: { value: 1.15 }, vig: { value: .15 } },
@@ -1239,6 +1273,534 @@ var IslandV3 = (function () {
     if (composer) composer.setSize(w, h);
   }
 
+/* ==================== 时间 + 天气 ====================
+   所有灯光（太阳颜色/角度/强度、半球光、补光、边缘光、地面反弹光）、
+   天空渐变、云、雾、泛光，全部从 setScene(time, weather) 这一处切，
+   别的地方不许写死。午后那一套 = 现在 buildLights 的默认值，一个数都没改。
+   时间天气只管画面：不影响作物生长（只在「一起做」计时里长），也不影响金币。
+   ==================================================== */
+  var TIME_MODES = ['live', 'dawn', 'day', 'dusk', 'night'];
+  var TIME_HOURS = { dawn: 6.5, day: 13, dusk: 17.6, night: 22 };
+  var TMODE_ICON = { live: 'clock', dawn: 'sunrise', day: 'daysun', dusk: 'sunset', night: 'moon' };
+  var WEATHERS = ['clear', 'rain', 'snow'];
+  var WX_ICON = { clear: 'wclear', rain: 'wrain', snow: 'wsnow' };
+  var TKEY = 'winslog-island3d-time';     // 界面偏好，不进备份
+  var WKEY = 'winslog-island3d-weather';  // 同上
+  var timeMode = 'live', weatherMode = 'clear';
+  var SCENE = null;                 // 当前这套灯光参数
+  var SUN_OFF = [-30, 24, 25];      // 太阳相对当前区的偏移（时间不同 → 角度不同）
+  var SKY_MAT = null, LAND_MESH = null, CLOUD_MATS = [];
+  var NIGHT_LIGHTS = null, NIGHT_ON = false;
+  var RAIN = null, SNOW = null;
+  var LAST_LIVE = -1;
+
+  /* 灯光的网址临时覆盖（?sun=1.25&hemi=.45&...）：
+     平时不传就是规格默认值 —— 专门用来搜「投影色相偏移 12–15°」那组数。
+     覆盖只作用在「午后」这一档（和以前一样：以前也只有一套灯光）。 */
+  var URL_LIGHT = (function () {
+    var num = function (k, d) { var v = Q.get(k); return (v === null || v === '') ? d : parseFloat(v); };
+    var hex = function (k, d) { var v = Q.get(k); return (v === null || v === '') ? d : parseInt(v.replace('#', ''), 16); };
+    var list = [];
+    // 网址上写了哪个，就覆盖哪个 —— 以前只有一套灯光，现在有四档，
+    // 覆盖还是作用在「不管什么时刻」上面（搜色相偏移那组数时才有用）
+    function add(k, field, isHex) {
+      var v = Q.get(k);
+      if (v === null || v === '') return;
+      list.push({ field: field, hex: isHex, val: isHex ? parseInt(v.replace('#', ''), 16) : parseFloat(v) });
+    }
+    add('sun', 'sunI', false); add('suncol', 'sun', true);
+    add('hemi', 'hemiI', false); add('skycl', 'hemiS', true); add('gndcol', 'hemiG', true);
+    add('fill', 'fillI', false); add('fillcol', 'fill', true);
+    add('rim', 'rimI', false); add('rimcol', 'rim', true);
+    add('amb', 'ambI', false); add('ambcol', 'amb', true);
+    return {
+      sun: num('sun', 1.38), suncol: hex('suncol', 0xFFE2B0),
+      hemi: num('hemi', .46), skycl: hex('skycl', 0xBDB4E8), gndcol: hex('gndcol', 0xC9A27A),
+      fill: num('fill', .20), fillcol: hex('fillcol', 0x9086DC),
+      rim: num('rim', .34), rimcol: hex('rimcol', 0xFFD9A8),
+      amb: num('amb', .12), ambcol: hex('ambcol', 0xC9A27A),
+      list: list
+    };
+  })();
+
+  /* ---------- 关键时刻表 ----------
+     每一行 = 一个时刻的整套参数（天空/云/太阳/半球光/补光/边缘光/环境光/雾/泛光/夜灯/星星）。
+     中间的时刻按小时插值 → 「跟随现实时间」就是沿着这张表连续地走。
+     13:00 那一条 = 现在 buildLights 的默认值（午后原样保留）。 */
+  var SCENE_KF = [
+    { h: 0, sky: [0x141d44, 0x1d2a5c, 0x2d3b6e], cl: [0x3a4580, 0x2b3768],
+      sun: 0x9fb0e8, sunI: .38, sunOff: [-14, 26, -12], discR: .9993,
+      hemiS: 0x4a5580, hemiG: 0x2e3450, hemiI: .52,
+      fill: 0x5a63a0, fillI: .12, rim: 0xb9c6ff, rimI: .12, amb: 0x6b6a8a, ambI: .18,
+      fog: 0x2d3b6e, fogN: 38, fogF: 230, bloom: .50, lamp: 1, star: 1 },
+    { h: 5, sky: [0x1a2350, 0x28336a, 0x3a4580], cl: [0x4a558f, 0x35406f],
+      sun: 0x9fb0e8, sunI: .40, sunOff: [-14, 26, -12], discR: .9993,
+      hemiS: 0x525d88, hemiG: 0x333a56, hemiI: .52,
+      fill: 0x5a63a0, fillI: .12, rim: 0xb9c6ff, rimI: .12, amb: 0x6b6a8a, ambI: .18,
+      fog: 0x3a4580, fogN: 38, fogF: 230, bloom: .48, lamp: 1, star: .9 },
+    { h: 6.5, sky: [0x6fb0e4, 0xf2c3a4, 0xf6d8bc], cl: [0xffd9c0, 0xf0c0c4],
+      sun: 0xffd2a0, sunI: 1.05, sunOff: [-28, 11, 24], discR: .9988,
+      hemiS: 0xc8c2e8, hemiG: 0xc9a27a, hemiI: .50,
+      fill: 0x9086dc, fillI: .20, rim: 0xffd9a8, rimI: .30, amb: 0xc9a27a, ambI: .16,
+      fog: 0xf0d4c0, fogN: 45, fogF: 260, bloom: .12, lamp: .30, star: .20 },
+    { h: 8, sky: [0x79bde8, 0xa9d4f2, 0xd3ecfb], cl: [0xffffff, 0xe8f1fb],
+      sun: 0xffe2b0, sunI: 1.32, sunOff: [-30, 20, 25], discR: .9994,
+      hemiS: 0xbdb4e8, hemiG: 0xc9a27a, hemiI: .48,
+      fill: 0x9086dc, fillI: .20, rim: 0xffd9a8, rimI: .32, amb: 0xc9a27a, ambI: .13,
+      fog: 0xd3ecfb, fogN: 45, fogF: 260, bloom: .05, lamp: 0, star: 0 },
+    { h: 13, sky: [0x4C9BE4, 0xAEDCF7, 0xF2DCCB], cl: [0xf6f8fc, 0xdae4f0],
+      sun: URL_LIGHT.suncol, sunI: URL_LIGHT.sun, sunOff: [-30, 24, 25], discR: .9995,
+      hemiS: URL_LIGHT.skycl, hemiG: URL_LIGHT.gndcol, hemiI: URL_LIGHT.hemi,
+      fill: URL_LIGHT.fillcol, fillI: URL_LIGHT.fill, rim: URL_LIGHT.rimcol, rimI: URL_LIGHT.rim,
+      amb: URL_LIGHT.ambcol, ambI: URL_LIGHT.amb,
+      fog: 0xF2DCCB, fogN: 45, fogF: 260, bloom: 0, lamp: 0, star: 0 },
+    { h: 16, sky: [0x4E9CDD, 0xAEDCF7, 0xF2DCCB], cl: [0xfff3e4, 0xe4ecf6],
+      sun: 0xffdfa4, sunI: 1.34, sunOff: [-30, 20, 25], discR: .9994,
+      hemiS: 0xbdb4e8, hemiG: 0xc9a27a, hemiI: .47,
+      fill: 0x9086dc, fillI: .20, rim: 0xffd9a8, rimI: .32, amb: 0xc9a27a, ambI: .13,
+      fog: 0xf2e0d0, fogN: 45, fogF: 260, bloom: .05, lamp: 0, star: 0 },
+    { h: 17.6, sky: [0x4C5A9E, 0xC98A86, 0xF0A878], cl: [0xf0a878, 0xc98a86],
+      sun: 0xffa66b, sunI: 1.12, sunOff: [-30, 8, 25], discR: .9986,
+      hemiS: 0x8090c8, hemiG: 0x8a6a5a, hemiI: .46,
+      fill: 0x9086dc, fillI: .18, rim: 0xffc98a, rimI: .26, amb: 0xb08a6a, ambI: .18,
+      fog: 0xd09a86, fogN: 42, fogF: 250, bloom: .30, lamp: .70, star: .35 },
+    { h: 19.2, sky: [0x1a2350, 0x28336a, 0x3a4580], cl: [0x3a4580, 0x2b3768],
+      sun: 0x9fb0e8, sunI: .40, sunOff: [-14, 26, -12], discR: .9993,
+      hemiS: 0x4a5580, hemiG: 0x2e3450, hemiI: .52,
+      fill: 0x5a63a0, fillI: .12, rim: 0xb9c6ff, rimI: .12, amb: 0x6b6a8a, ambI: .18,
+      fog: 0x3a4580, fogN: 38, fogF: 230, bloom: .50, lamp: .95, star: 1 },
+    { h: 24, sky: [0x141d44, 0x1d2a5c, 0x2d3b6e], cl: [0x3a4580, 0x2b3768],
+      sun: 0x9fb0e8, sunI: .38, sunOff: [-14, 26, -12], discR: .9993,
+      hemiS: 0x4a5580, hemiG: 0x2e3450, hemiI: .52,
+      fill: 0x5a63a0, fillI: .12, rim: 0xb9c6ff, rimI: .12, amb: 0x6b6a8a, ambI: .18,
+      fog: 0x2d3b6e, fogN: 38, fogF: 230, bloom: .50, lamp: 1, star: 1 }
+  ];
+
+  /* ---------- 颜色工具（在线性空间里混，混完还是线性色） ---------- */
+  function mixHex(a, b, t) {
+    var c = new T.Color();
+    c.set(a).convertSRGBToLinear();
+    var c2 = new T.Color().set(b).convertSRGBToLinear();
+    return c.lerp(c2, t);
+  }
+  function mixCol(col, hex, t) {
+    var c2 = new T.Color().set(hex).convertSRGBToLinear();
+    return col.clone().lerp(c2, t);
+  }
+
+  /* ---------- 按小时算出一整套参数 ---------- */
+  function computeParams(hour) {
+    var h = ((hour % 24) + 24) % 24;
+    var a = SCENE_KF[0], b = SCENE_KF[SCENE_KF.length - 1];
+    for (var i = 0; i < SCENE_KF.length - 1; i++) {
+      if (h >= SCENE_KF[i].h && h <= SCENE_KF[i + 1].h) { a = SCENE_KF[i]; b = SCENE_KF[i + 1]; break; }
+    }
+    var f = (b.h - a.h) ? (h - a.h) / (b.h - a.h) : 0;
+    var P = {
+      hour: h,
+      sky: [mixHex(a.sky[0], b.sky[0], f), mixHex(a.sky[1], b.sky[1], f), mixHex(a.sky[2], b.sky[2], f)],
+      cl: [mixHex(a.cl[0], b.cl[0], f), mixHex(a.cl[1], b.cl[1], f)],
+      sun: mixHex(a.sun, b.sun, f), sunI: lerp(a.sunI, b.sunI, f),
+      sunOff: [lerp(a.sunOff[0], b.sunOff[0], f), lerp(a.sunOff[1], b.sunOff[1], f), lerp(a.sunOff[2], b.sunOff[2], f)],
+      discR: lerp(a.discR, b.discR, f),
+      hemiS: mixHex(a.hemiS, b.hemiS, f), hemiG: mixHex(a.hemiG, b.hemiG, f), hemiI: lerp(a.hemiI, b.hemiI, f),
+      fill: mixHex(a.fill, b.fill, f), fillI: lerp(a.fillI, b.fillI, f),
+      rim: mixHex(a.rim, b.rim, f), rimI: lerp(a.rimI, b.rimI, f),
+      amb: mixHex(a.amb, b.amb, f), ambI: lerp(a.ambI, b.ambI, f),
+      fog: mixHex(a.fog, b.fog, f), fogN: lerp(a.fogN, b.fogN, f), fogF: lerp(a.fogF, b.fogF, f),
+      bloom: lerp(a.bloom, b.bloom, f), lamp: lerp(a.lamp, b.lamp, f), star: lerp(a.star, b.star, f)
+    };
+    // 网址上临时改过的灯光数值，盖在所有时刻上
+    URL_LIGHT.list.forEach(function (o) { P[o.field] = o.hex ? A.srgb(o.val) : o.val; });
+    return P;
+  }
+
+  /* ---------- 天气对参数的影响（在时间之上叠一层） ---------- */
+  function weatherMod(P, w) {
+    // 夜里（lamp 高）雪不许把天空提亮 —— 雪夜的天还是暗的
+    var dayK = 1 - .62 * P.lamp;
+    if (w === 'rain') {
+      P.sky[0] = mixCol(P.sky[0], 0x232b3d, .5);
+      P.sky[1] = mixCol(P.sky[1], 0x38425a, .5);
+      P.sky[2] = mixCol(P.sky[2], 0x4a5268, .45);
+      P.cl[0] = mixCol(P.cl[0], 0x5a6480, .55);
+      P.cl[1] = mixCol(P.cl[1], 0x47506a, .55);
+      P.sunI *= .60; P.fillI *= .9; P.ambI *= .92;
+      P.fog = mixCol(P.fog, 0x4a5268, .5);
+      P.fogN = Math.min(P.fogN, 38); P.fogF = P.fogF * .78;
+      P.bloom *= .55; P.star *= .15;
+    } else if (w === 'snow') {
+      P.sky[0] = mixCol(P.sky[0], 0x9fb2cc, .38 * dayK);
+      P.sky[1] = mixCol(P.sky[1], 0xc8d6e6, .45 * dayK);
+      P.sky[2] = mixCol(P.sky[2], 0xe2eaf4, .50 * dayK);
+      P.cl[0] = mixCol(P.cl[0], 0xdce6f2, .6 * dayK);
+      P.cl[1] = mixCol(P.cl[1], 0xc4d2e4, .6 * dayK);
+      P.sunI *= .78; P.fillI *= .95; P.ambI *= 1.04;
+      P.fog = mixCol(P.fog, 0xdfe8f2, .45 * dayK);
+      P.fogN = Math.min(P.fogN, 40); P.fogF = P.fogF * .85;
+      P.bloom *= .8; P.star *= .35;
+    }
+    // 夜里环境光不许低于 0.5（雨天也不能把岛压成一片黑）
+    if (P.lamp > .7) P.hemiI = Math.max(.5, P.hemiI);
+    return P;
+  }
+
+  /* ---------- 夜灯：最多 6 盏，范围小，只在夜里点着 ---------- */
+  var NIGHT_LAMP_POS = [
+    [-29.3, 2.45, 3.74], [-12.8, 2.45, 0.14], [3.7, 2.45, -3.46],
+    [11.9, 2.45, -5.26], [-16.4, 2.45, 0.4], [-5.6, 2.45, -6.4]
+  ];
+  function setNightLights(level) {
+    var on = level > .02;
+    if (on && !NIGHT_ON) {
+      NIGHT_LIGHTS = NIGHT_LAMP_POS.map(function (p) {
+        var l = new T.PointLight(A.srgb(0xFFC98A), 0, 10, 2);
+        l.position.set(p[0], p[1], p[2]);
+        l.castShadow = false;
+        scene.add(l);
+        return l;
+      });
+      NIGHT_ON = true;
+    } else if (!on && NIGHT_ON) {
+      NIGHT_LIGHTS.forEach(function (l) { scene.remove(l); });
+      NIGHT_LIGHTS = null; NIGHT_ON = false;
+    }
+    if (NIGHT_ON) NIGHT_LIGHTS.forEach(function (l) { l.intensity = level * 2.6; });
+  }
+
+  /* ---------- 把参数铺到场景上 ---------- */
+  function applyParams(P) {
+    if (!LIGHTS) return;
+    var L = LIGHTS;
+    L.sun.color.copy(P.sun);
+    L.sun.intensity = P.sunI;
+    SUN_OFF = P.sunOff;
+    L.hemi.color.copy(P.hemiS);
+    L.hemi.groundColor.copy(P.hemiG);
+    L.hemi.intensity = P.hemiI;
+    L.fill.color.copy(P.fill);
+    L.fill.intensity = P.fillI;
+    L.rim.color.copy(P.rim);
+    L.rim.intensity = P.rimI;
+    L.amb.color.copy(P.amb);
+    L.amb.intensity = P.ambI;
+    if (SKY_MAT) {
+      SKY_MAT.uniforms.top.value.copy(P.sky[0]);
+      SKY_MAT.uniforms.mid.value.copy(P.sky[1]);
+      SKY_MAT.uniforms.bot.value.copy(P.sky[2]);
+      SKY_MAT.uniforms.stars.value = P.star;
+      SKY_MAT.uniforms.discCol.value.copy(P.sun).multiplyScalar(1.35);
+      SKY_MAT.uniforms.discR.value = P.discR;
+      SKY_MAT.uniforms.discDir.value.set(P.sunOff[0], P.sunOff[1], P.sunOff[2]).normalize();
+    }
+    if (CLOUD_MATS[0]) CLOUD_MATS[0].color.copy(P.cl[0]);
+    if (CLOUD_MATS[1]) CLOUD_MATS[1].color.copy(P.cl[1]);
+    if (FOG) {
+      FOG.color.copy(P.fog);
+      FOG.near = P.fogN;
+      FOG.far = P.fogF;
+      if (scene.fog) { scene.fog.color.copy(P.fog); scene.fog.near = P.fogN; scene.fog.far = P.fogF; }
+    }
+    if (bloomPass) bloomPass.strength = P.bloom;
+    setNightLights(P.lamp);
+  }
+
+  /* ---------- 地面的湿润 / 积雪（只改材质，不加 draw call；
+       也不用贴地平面 —— 那会 z-fighting，见 CLAUDE.md「已知坑」） ---------- */
+  function applyGround(w) {
+    if (!LAND_MESH) return;
+    var m = LAND_MESH.material;
+    if (w === 'rain') { m.color.setRGB(.70, .76, .87); m.roughness = .42; }       // 湿：暗一点、偏冷、带点反光
+    else if (w === 'snow') { m.color.setRGB(1.20, 1.23, 1.30); m.roughness = .88; } // 雪：微微泛白
+    else { m.color.setRGB(1, 1, 1); m.roughness = .93; }
+  }
+
+  /* ---------- 雨：一个 InstancedMesh（1 次 draw call） ---------- */
+  var _rx = new T.Vector3(), _ry = new T.Vector3(), _rz = new T.Vector3(), _rp = new T.Vector3(), _rs = new T.Vector3(1, 1, 1);
+  var _rm = new T.Matrix4(), _rq = new T.Quaternion();
+  function buildRain() {
+    var n = isMobileDevice() ? 420 : 900;
+    var geo = new T.PlaneGeometry(.018, .34);
+    var mat = new T.MeshBasicMaterial({ color: 0xC8D6EA, transparent: true, opacity: .42, depthWrite: false, fog: true });
+    var mesh = new T.InstancedMesh(geo, mat, n);
+    mesh.frustumCulled = false;
+    mesh.castShadow = false; mesh.receiveShadow = false;
+    mesh.raycast = function () { };
+    mesh.visible = false;
+    scene.add(mesh);
+    var R = A.rng(4242), drops = [];
+    for (var i = 0; i < n; i++) {
+      drops.push({ x: (R() - .5) * 30, y: R() * 16, z: (R() - .5) * 30, v: 9 + R() * 5 });
+    }
+    RAIN = { mesh: mesh, drops: drops, n: n, wind: { x: -.18, z: .07 } };
+    // 先把每根雨丝的位置摆好（不然刚切到下雨的第一帧，全挤在原点上）
+    var q0 = new T.Quaternion();
+    for (var di = 0; di < n; di++) {
+      var dp = drops[di];
+      _rm.compose(_rp.set(dp.x, dp.y, dp.z), q0, _rs);
+      mesh.setMatrixAt(di, _rm);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+  }
+  function stepRain(dt) {
+    if (!RAIN) return;
+    var on = weatherMode === 'rain';
+    RAIN.mesh.visible = on;
+    if (!on) return;
+    var m = RAIN.mesh;
+    m.position.set(CAM.t[0], stageY(CAM.t[0], CAM.t[2]), CAM.t[2]);
+    // 雨丝是一根根小竖条：长轴顺着下落方向，再绕着这个方向转向相机
+    _ry.set(-RAIN.wind.x, 1, -RAIN.wind.z).normalize();
+    _rx.subVectors(cam.position, m.position);
+    _rz.copy(_rx).addScaledVector(_ry, -_rx.dot(_ry));
+    if (_rz.lengthSq() < 1e-6) _rz.set(0, 0, 1);
+    _rz.normalize();
+    _rx.crossVectors(_ry, _rz).normalize();
+    _rm.makeBasis(_rx, _ry, _rz);
+    _rq.setFromRotationMatrix(_rm);
+    var drops = RAIN.drops;
+    for (var i = 0; i < RAIN.n; i++) {
+      var d = drops[i];
+      d.y -= d.v * dt;
+      if (d.y < -1.5) d.y = 15 + Math.random() * 2;
+      _rp.set(d.x, d.y, d.z);
+      _rm.compose(_rp, _rq, _rs);
+      m.setMatrixAt(i, _rm);
+    }
+    m.instanceMatrix.needsUpdate = true;
+  }
+
+  /* ---------- 雪：一个 Points（1 次 draw call） ---------- */
+  function softDot() {
+    var c = document.createElement('canvas'); c.width = c.height = 64;
+    var g = c.getContext('2d');
+    var grd = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    grd.addColorStop(0, 'rgba(255,255,255,1)');
+    grd.addColorStop(.45, 'rgba(255,255,255,.75)');
+    grd.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grd; g.fillRect(0, 0, 64, 64);
+    var tex = new T.CanvasTexture(c);
+    tex.encoding = T.sRGBEncoding;
+    return tex;
+  }
+  function buildSnow() {
+    var n = isMobileDevice() ? 320 : 700;
+    var geo = new T.BufferGeometry();
+    var pos = new Float32Array(n * 3), flakes = [];
+    var R = A.rng(9182);
+    for (var i = 0; i < n; i++) {
+      var f = { x: (R() - .5) * 30, y: R() * 14, z: (R() - .5) * 30, v: .7 + R() * .9, ph: R() * 6.283, sp: .6 + R() * 1.1 };
+      flakes.push(f);
+      pos[i * 3] = f.x; pos[i * 3 + 1] = f.y; pos[i * 3 + 2] = f.z;
+    }
+    geo.setAttribute('position', new T.BufferAttribute(pos, 3));
+    var mat = new T.PointsMaterial({
+      size: .12, map: softDot(), transparent: true, opacity: .95, depthWrite: false,
+      color: 0xFFFFFF, sizeAttenuation: true, fog: true
+    });
+    var pts = new T.Points(geo, mat);
+    pts.frustumCulled = false;
+    pts.raycast = function () { };
+    pts.visible = false;
+    scene.add(pts);
+    SNOW = { pts: pts, flakes: flakes, attr: geo.attributes.position };
+  }
+  function stepSnow(dt) {
+    if (!SNOW) return;
+    var on = weatherMode === 'snow';
+    SNOW.pts.visible = on;
+    if (!on) return;
+    SNOW.pts.position.set(CAM.t[0], stageY(CAM.t[0], CAM.t[2]), CAM.t[2]);
+    var arr = SNOW.attr.array, fl = SNOW.flakes;
+    for (var i = 0; i < fl.length; i++) {
+      var f = fl[i];
+      f.y -= f.v * dt;
+      f.ph += dt * f.sp;
+      f.x += Math.sin(f.ph) * .35 * dt + .10 * dt;
+      f.z += Math.cos(f.ph * .8) * .35 * dt;
+      if (f.y < 0) { f.y = 13 + Math.random() * 3; f.x = (Math.random() - .5) * 30; f.z = (Math.random() - .5) * 30; }
+      arr[i * 3] = f.x; arr[i * 3 + 1] = f.y; arr[i * 3 + 2] = f.z;
+    }
+    SNOW.attr.needsUpdate = true;
+  }
+
+  /* ---------- 真正的入口：时间 + 天气都在这儿切 ---------- */
+  function realHour() { var d = new Date(); return d.getHours() + d.getMinutes() / 60; }
+  function applyScene() {
+    var h = timeMode === 'live' ? realHour() : TIME_HOURS[timeMode];
+    var P = weatherMod(computeParams(h), weatherMode);
+    SCENE = P;
+    applyParams(P);
+    applyGround(weatherMode);
+    // 下雨/下雪的时候把花粉收起来（花粉是 1 次 draw call，
+    // 收了正好抵掉雨雪的 draw call —— 8 个机位的 draw call 不涨）
+    if (POLLEN) POLLEN.pts.visible = (weatherMode === 'clear');
+    if (RAIN) RAIN.mesh.visible = (weatherMode === 'rain');
+    if (SNOW) SNOW.pts.visible = (weatherMode === 'snow');
+  }
+  function setScene(time, weather, save) {
+    if (time) {
+      if (TIME_MODES.indexOf(time) < 0) time = 'day';
+      timeMode = time;
+    }
+    if (weather) {
+      if (WEATHERS.indexOf(weather) < 0) weather = 'clear';
+      weatherMode = weather;
+    }
+    applyScene();
+    renderSceneUI();
+    if (save !== false) {
+      try { localStorage.setItem(TKEY, timeMode); localStorage.setItem(WKEY, weatherMode); } catch (e) { }
+    }
+  }
+
+  /* ==================== 界面：太阳/月亮按钮 + 天气三选一 ==================== */
+  var timePop = null, wxPop = null;
+  function initSceneUI() {
+    var timeBtn = document.getElementById('i3-timebtn');
+    var pop = document.getElementById('i3-time-pop');
+    if (timeBtn && pop) {
+      timePop = pop;
+      pop.innerHTML = TIME_MODES.map(function (m) {
+        return '<button type="button" class="i3-btn" data-tm="' + m + '">' + Icons.svg(TMODE_ICON[m], 18) + ' ' + I18n.t('i3.tmode.' + m) + '</button>';
+      }).join('');
+      timeBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        openPop(timePop, timeBtn, 190, false);
+      });
+      pop.addEventListener('click', function (e) {
+        var b = e.target.closest('[data-tm]');
+        if (!b) return;
+        setScene(b.dataset.tm, weatherMode);
+        closePop(timePop);
+        timeBtn.focus();
+      });
+    }
+    // 天气：「镜头和天气」面板里那个按钮，点开是晴/雨/雪三选一
+    var wxBtn = document.getElementById('i3-rain');
+    if (wxBtn) {
+      wxPop = document.createElement('div');
+      wxPop.className = 'i3-timepop plank glass';
+      wxPop.id = 'i3-wx-pop';
+      wxPop.setAttribute('role', 'group');
+      wxPop.setAttribute('data-i18n-aria', 'i3.weatherPick');
+      wxPop.hidden = true;
+      wxPop.innerHTML = WEATHERS.map(function (w) {
+        return '<button type="button" class="i3-btn" data-wx="' + w + '">' + Icons.svg(WX_ICON[w], 18) + ' ' + I18n.t('i3.wx.' + w) + '</button>';
+      }).join('');
+      document.body.appendChild(wxPop);
+      wxBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        openPop(wxPop, wxBtn, 190, true);
+      });
+      wxPop.addEventListener('click', function (e) {
+        var b = e.target.closest('[data-wx]');
+        if (!b) return;
+        setScene(timeMode, b.dataset.wx);
+        closePop(wxPop);
+        wxBtn.focus();
+      });
+    }
+    document.addEventListener('pointerdown', function (e) {
+      if (timePop && !timePop.hidden && !timePop.contains(e.target) && !(timeBtn && timeBtn.contains(e.target))) closePop(timePop);
+      if (wxPop && !wxPop.hidden && !wxPop.contains(e.target) && !(wxBtn && wxBtn.contains(e.target))) closePop(wxPop);
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key !== 'Escape') return;
+      if (timePop && !timePop.hidden) { closePop(timePop); if (timeBtn) timeBtn.focus(); }
+      if (wxPop && !wxPop.hidden) { closePop(wxPop); if (wxBtn) wxBtn.focus(); }
+    });
+    window.addEventListener('resize', function () {
+      if (timePop && !timePop.hidden) placePop(timePop, timeBtn, 190, false);
+      if (wxPop && !wxPop.hidden) placePop(wxPop, wxBtn, 190, true);
+    });
+    renderSceneUI();
+  }
+  function openPop(pop, btn, w, above) {
+    if (!pop || !btn) return;
+    var wasOpen = !pop.hidden;
+    if (timePop && timePop !== pop) closePop(timePop);
+    if (wxPop && wxPop !== pop) closePop(wxPop);
+    if (wasOpen) { closePop(pop); return; }   // 已经开着 → 再点一下收起来
+    pop.hidden = false;
+    placePop(pop, btn, w, above);
+    var on = pop.querySelector('.is-on') || pop.querySelector('button');
+    if (on) on.focus();
+  }
+  function closePop(pop) {
+    if (!pop) return;
+    pop.hidden = true;
+  }
+  function placePop(pop, btn, w, above) {
+    if (!pop || !btn) return;
+    var r = btn.getBoundingClientRect();
+    var pw = pop.offsetWidth || w;
+    var ph = pop.offsetHeight || 120;
+    var top = above ? (r.top - ph - 6) : (r.bottom + 6);
+    pop.style.top = Math.round(clamp(top, 6, Math.max(6, innerHeight - ph - 6))) + 'px';
+    pop.style.left = Math.round(clamp(above ? r.left : (r.right - pw), 6, Math.max(6, innerWidth - pw - 6))) + 'px';
+  }
+  function renderSceneUI() {
+    var timeBtn = document.getElementById('i3-timebtn');
+    var ico = document.getElementById('i3-timeico');
+    if (timeBtn) {
+      var label = I18n.t('i3.tmode.' + timeMode);
+      timeBtn.title = I18n.t('i3.timePick') + '：' + label;
+      timeBtn.setAttribute('aria-label', I18n.t('i3.timePick') + '：' + label);
+    }
+    if (ico) {
+      var h = timeMode === 'live' ? realHour() : TIME_HOURS[timeMode];
+      var name = (h >= 5.5 && h < 18.8) ? 'daysun' : 'moon';
+      ico.innerHTML = Icons.svg(name, 18);
+    }
+    var now = document.getElementById('i3-now');
+    if (now) {
+      var hh = timeMode === 'live' ? realHour() : TIME_HOURS[timeMode];
+      var H = Math.floor(hh), M = Math.floor((hh - H) * 60);
+      now.textContent = String(H).padStart(2, '0') + ':' + String(M).padStart(2, '0');
+    }
+    var wxBtn = document.getElementById('i3-rain');
+    if (wxBtn) {
+      wxBtn.innerHTML = Icons.svg(WX_ICON[weatherMode], 18) + ' ' + I18n.t('i3.wx.' + weatherMode);
+      wxBtn.title = I18n.t('i3.weatherPick') + '：' + I18n.t('i3.wx.' + weatherMode);
+      wxBtn.setAttribute('aria-label', wxBtn.title);
+      wxBtn.setAttribute('aria-pressed', weatherMode !== 'clear');
+    }
+    if (timePop) {
+      timePop.querySelectorAll('[data-tm]').forEach(function (b) {
+        var on = b.dataset.tm === timeMode;
+        b.classList.toggle('is-on', on);
+        b.setAttribute('aria-pressed', on);
+      });
+    }
+    if (wxPop) {
+      wxPop.querySelectorAll('[data-wx]').forEach(function (b) {
+        var on = b.dataset.wx === weatherMode;
+        b.classList.toggle('is-on', on);
+        b.setAttribute('aria-pressed', on);
+      });
+    }
+  }
+
+  /* ---------- 启动：读设置（localStorage / 网址参数）→ 上场景 ---------- */
+  function initScene() {
+    var saved = null, savedW = null;
+    try { saved = localStorage.getItem(TKEY); savedW = localStorage.getItem(WKEY); } catch (e) { }
+    var hh = new Date().getHours();
+    timeMode = TIME_MODES.indexOf(saved) >= 0 ? saved : ((hh >= 23 || hh < 5) ? 'dusk' : 'live');
+    weatherMode = WEATHERS.indexOf(savedW) >= 0 ? savedW : 'clear';
+    // 网址参数优先（截图用）：#time=dusk / #weather=snow
+    var hash = location.hash || '';
+    var mt = /[#&]time=(live|dawn|day|dusk|night)/.exec(hash);
+    var mw = /[#&]weather=(clear|rain|snow)/.exec(hash);
+    if (mt) timeMode = mt[1];
+    if (mw) weatherMode = mw[1];
+    buildRain();
+    buildSnow();
+    applyScene();
+    initSceneUI();
+  }
+
   function start(canvas) {
     renderer = new T.WebGLRenderer({ canvas: canvas, antialias: true, powerPreference: 'high-performance' });
     renderer.shadowMap.enabled = true;
@@ -1285,6 +1847,7 @@ var IslandV3 = (function () {
     updateCam();
     resize();
     openShot();          // 开场就是站在主街上的人眼视角（手机、电脑都一样）
+    initScene();         // 时间 + 天气：读 localStorage / 网址参数，然后上场景
     window.addEventListener('resize', resize);
 
     window.__bench = { scene: scene, cam: cam, renderer: renderer, composer: composer };
@@ -1331,7 +1894,7 @@ var IslandV3 = (function () {
           if (LIGHTS) {
             LIGHTS.sun.target.position.set(cp.x, 0, cp.z);
             LIGHTS.sun.target.updateMatrixWorld();
-            LIGHTS.sun.position.set(cp.x - 30, 24, cp.z + 25);
+            LIGHTS.sun.position.set(cp.x + SUN_OFF[0], SUN_OFF[1], cp.z + SUN_OFF[2]);
           }
         }
       }
@@ -1361,6 +1924,13 @@ var IslandV3 = (function () {
         // 最后一个参数 = 镂空管子的起点（看的那个点）：平移走开之后管子跟着目标点走，不是跟着小人
         WorldSeeThrough.update(CAM.t, cam.position, dt, prot, null, CAM.t);
       }
+      // 跟随现实时间：钟点变了就重算一遍灯光（只有差 1 分钟以上才重算）
+      if (timeMode === 'live') {
+        var rh = realHour();
+        if (Math.abs(rh - LAST_LIVE) > .02) { LAST_LIVE = rh; applyScene(); }
+      }
+      stepRain(dt);
+      stepSnow(dt);
       updatePollen(clock.getElapsedTime());
       composer.render();
       frameNo++;
@@ -1739,6 +2309,16 @@ var IslandV3 = (function () {
     // 回到小人：镜头平滑回到小人身上（方向和距离都不变）
     focusPerson: focusPerson,
     aoSkip: function (o) { if (o && aoSkipList.indexOf(o) < 0) aoSkipList.push(o); },
+    // 时间 + 天气：唯一的入口（灯光/天空/雾/泛光都在这儿切）
+    setScene: setScene,
+    sceneState: function () {
+      return {
+        time: timeMode, weather: weatherMode,
+        hour: SCENE ? SCENE.hour : 0,
+        sunI: SCENE ? SCENE.sunI : 0, hemiI: SCENE ? SCENE.hemiI : 0,
+        bloom: SCENE ? SCENE.bloom : 0, lamp: SCENE ? SCENE.lamp : 0
+      };
+    },
     cam: function () {
       return { pos: [cam.position.x, cam.position.y, cam.position.z], tgt: CAM.t.slice(), dist: CAM.d, theta: CAM.th, phi: CAM.ph };
     },
