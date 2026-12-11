@@ -55,6 +55,19 @@ var Farm = (function () {
   function myFields() {
     return fields().filter(function (f) { return inScope(f.cell); });
   }
+  /* 真田的只读接口（家园面板「田地」层的预览用）：
+     空地 / 刚种下 / 长高 / 成熟 —— 位置只给格子编号。 */
+  function plots() {
+    return myFields().map(function (f) {
+      var st = "empty";
+      if (f.crop) {
+        if (f.crop.ready) st = "ready";
+        else if (f.crop.stage >= 2) st = "grow";
+        else st = "sprout";
+      }
+      return { id: f.id, cell: f.cell, rot: f.rot || 0, crop: f.crop ? f.crop.type : null, stage: st };
+    });
+  }
 
   function emit(what) { document.dispatchEvent(new CustomEvent("farm:change", { detail: what || {} })); }
 
@@ -253,6 +266,22 @@ var Farm = (function () {
     for (var i = 0; i < d.needs.length; i++) if (have.indexOf(d.needs[i]) < 0) return d.needs[i];
     return null;
   }
+  /* 商店的商品清单（界面拿这个画卡片）：
+     建筑 / 围栏 / 动物来自 farm-config.js 的 SHOP，种子来自 CROP（价格取配置里的真价格）。
+     界面上不写死任何数字 —— 也不读假数据（homeland-fake.js 那套是别的层的）。 */
+  function shopItems() {
+    var out = [], C = CFG.SHOP || {}, items = C.ITEMS || {};
+    Object.keys(items).forEach(function (id) {
+      var d = items[id];
+      out.push({ id: id, kind: "model", cat: d.cat, price: d.price, limit: d.limit, fw: d.fw, fd: d.fd, needs: d.needs || null });
+    });
+    var crops = CFG.CROP || {};
+    Object.keys(crops).forEach(function (cid) {
+      var c = crops[cid];
+      out.push({ id: cid, kind: "seed", cat: "seed", price: c.price, limit: 999, fw: 0, fd: 0, needs: null });
+    });
+    return out;
+  }
   // 能不能买：钱够不够 / 上限到了没 / 前置条件满足没
   function canBuy(model) {
     var d = shopDef(model);
@@ -306,14 +335,14 @@ var Farm = (function () {
     init: init, tick: tick,
     fields: fields, fieldById: fieldById, fieldAt: fieldAt,
     // 小岛登记自己的格子编号范围（两个世界共用一份存档，见上面那段说明）
-    setCellScope: setCellScope, myFields: myFields,
+    setCellScope: setCellScope, myFields: myFields, plots: plots,
     setCellGuard: setCellGuard, setPlaceGuard: setPlaceGuard,
     fieldPrice: fieldPrice, seedPrice: seedPrice,
     dig: dig, finishDig: finishDig, canDig: canDig,
     // C 轮：商店
     items: items, itemById: itemById, ownedCount: ownedCount,
     shopDef: shopDef, shopDefs: shopDefs, shopCfg: shopCfg,
-    canBuy: canBuy, missingNeed: missingNeed,
+    canBuy: canBuy, missingNeed: missingNeed, shopItems: shopItems,
     placeItem: placeItem, collectItem: collectItem,
     plant: plant, finishSow: finishSow, canPlant: canPlant,
     harvest: harvest, canHarvest: canHarvest, yieldOf: yieldOf,

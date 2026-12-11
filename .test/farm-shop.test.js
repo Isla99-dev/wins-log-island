@@ -41,7 +41,7 @@ function makeEnv(seed) {
     addEventListener: () => {},
     removeEventListener: () => {}
   };
-  ['js/game/farm-config.js', 'js/data/store.js', 'js/game/farm.js'].forEach(f => {
+  ['js/game/farm-config.js', 'js/data/store.js', 'js/game/farm.js', 'js/data/homeland-fake.js'].forEach(f => {
     vm.runInContext(fs.readFileSync(path.join(ROOT, f), 'utf8'), ctx, { filename: f });
   });
   return { ctx, events, store };
@@ -222,6 +222,33 @@ console.log('\n【10】金币来源仍然只有做完清单任务');
   eq(F.coins(), 60 - 40, '金币 = 开局 60 + 任务 0×10 - 花掉 40');
 }
 
+console.log('\n【11】卡片数据来自配置，不是假数据');
+{
+  const { ctx } = makeEnv();
+  const F = ctx.Farm;
+  const list = F.shopItems();
+  eq(list.length, 16, '15 件模型 + 1 包种子');
+  const byId = {};
+  list.forEach(function (it) { byId[it.id] = it; });
+  eq(byId.fence.price, ctx.FarmConfig.SHOP.ITEMS.fence.price, '栅栏的价格来自配置');
+  eq(byId.wheat.price, ctx.FarmConfig.CROP.wheat.price, '种子的价格取 CROP 里的真价格（不是写死的 30）');
+  ok(!!byId.wheat && byId.wheat.kind === 'seed', '种子也在清单里');
+  ok(!!byId.cow && byId.cow.fd === 2, '牛占 2 格深');
+  // 假数据（homeland-fake.js）那套价格不许混进来
+  const fake = ctx.window.HomelandData && ctx.window.HomelandData.items && ctx.window.HomelandData.items.farm;
+  ok(!fake || fake[3].p !== byId.wheat.price, '界面卡片不再用假数据的价格');
+}
+console.log('\n【12】收起不返钱');
+{
+  const { ctx } = makeEnv();
+  const F = ctx.Farm;
+  const before = F.coins();
+  const it = F.placeItem('well', CELL, 0);
+  const afterBuy = F.coins();
+  F.collectItem(it.id);
+  eq(F.coins(), afterBuy, '收起来不返钱（REFUND=0）');
+  eq(F.coins(), before - 40, '整个买+收只花了钱，不会多也不会少');
+}
 console.log('\n────────────────────────');
 console.log(fail === 0 ? '✅ 全部通过：' + pass + ' 项' : '❌ ' + fail + ' 项失败 / 共 ' + (pass + fail) + ' 项');
 process.exit(fail === 0 ? 0 : 1);

@@ -439,8 +439,9 @@
       if (sp) {
         FarmV3.stopPick();
         document.dispatchEvent(new CustomEvent("farm:spot", { detail: { cell: sp.cell, rot: sp.rot } }));
-      } else if (window.FarmShopUI && FarmShopUI.cancel) {
-        FarmShopUI.cancel();      // 点空白 → 取消摆放，什么都不扣
+      } else {
+        // 点空白 → 取消摆放：什么都不扣（家园面板会自己回到田地层）
+        document.dispatchEvent(new CustomEvent("farm:place-cancel", { detail: {} }));
       }
       hideCard();
       return;

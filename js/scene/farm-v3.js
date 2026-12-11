@@ -848,6 +848,16 @@
       cellPos: cellPos,
       cellIndex: cellIndex,
       tillable: tillableCells,
+      // 田片区所有格子 + 每格现在的状态（家园面板「田地」层的预览用）
+      plots: function () {
+        var out = [];
+        for (var k = 0; k < COLS * ROWS; k++) {
+          var i = BASE + k, p = cellPos(i), f = fieldAt(i), st = "empty";
+          if (f && f.crop) st = f.crop.ready ? "ready" : (f.crop.stage >= 2 ? "grow" : "sprout");
+          out.push({ cell: i, x: p.x, z: p.z, state: st });
+        }
+        return out;
+      },
       project: project,
       // M5 第 3 步 · 田地和农具：手动摆一件农具（这一步不进商店）
       placeTool: function (kind, cell) { return placeTool(kind, cell); },
