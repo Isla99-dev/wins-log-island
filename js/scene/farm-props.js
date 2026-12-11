@@ -202,7 +202,21 @@ window.FarmProps = (function () {
     return g;
   }
 
-  /* ---------- 尺寸（转换脚本生成的尺寸表：缩放后 宽x高x深） ---------- */
+  /* ---------- 模型好了没有（界面那边等一下：预览快照 / 详情页的大图都要用） ---------- */
+  function whenReady(cb) {
+    if (state.loaded) { cb && cb(); return; }
+    var n = 0;
+    (function tick() {
+      if (state.loaded) { cb && cb(); return; }
+      if (++n > 300) { cb && cb(); return; }
+      setTimeout(tick, 100);
+    })();
+  }
+
+  // 这个模型在不在（详情页的大图先问一句）
+  function hasModel(id) { return !!RAW[id]; }
+
+  /* ---------- 尺寸（转换脚本生成的尺寸表：缩略图 / 占格都要用） ---------- */
   function sizeOf(id) {
     var S = window.FARM_SIZES || {};
     var s = S[id] && S[id].size;
@@ -462,6 +476,9 @@ window.FarmProps = (function () {
     itemNear: itemNear,
     nearest: nearest,
     sizeOf: sizeOf,
+    make: make,                 // 详情页的大图 / 缩略图渲染用（同一份卡通材质 + 轮廓线）
+    hasModel: hasModel,
+    whenReady: whenReady,
     occupiedPropCells: occupiedPropCells,
     allPlaced: allPlaced,
     occupiedCells: occupiedCells,

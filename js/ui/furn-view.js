@@ -26,6 +26,26 @@ window.FurnView = (function () {
             rt: null, postScene: null, postCam: null, postMat: null,
             w: 0, h: 0, ss: 0, inst: {}, cur: null };
 
+  /* ---------- 模型来源：家具 / 农场 ----------
+     同一套灯、同一套取景、同一套调色 —— 只是「模型从哪来」不一样：
+       furn = 家具（js/scene/furn-v3.js）· farm = 农场模型（js/scene/farm-props.js）
+     详情页的大图和离线渲的缩略图都走这里，所以两边的模型长得一模一样。 */
+  var SRC = {
+    furn: {
+      has: function (id) { return !!(window.FurnV3 && FurnV3.has(id)); },
+      make: function (id) { return window.FurnV3 ? FurnV3.make(id, { cast: false }) : null; },
+      ready: function () { return !!(window.FurnV3 && FurnV3.ready()); },
+      load: function () { try { window.FurnV3.load(function () { }); } catch (e) { } }
+    },
+    farm: {
+      has: function (id) { return !!(window.FarmProps && FarmProps.hasModel && FarmProps.hasModel(id)); },
+      make: function (id) { return window.FarmProps ? FarmProps.make(id, { shadow: false }) : null; },
+      ready: function () { return !!(window.FarmProps && FarmProps.ready()); },
+      load: function () { try { window.FarmProps.load(function () { }); } catch (e) { } }
+    }
+  };
+  var CUR = "furn";
+
   /* ---------- 屋里那套灯 ---------- */
   function buildLights(sc) {
     sc.add(new T.HemisphereLight(0xfff3de, 0x8a7a62, .58));
@@ -206,12 +226,14 @@ window.FurnView = (function () {
 
   /* ---------- 模型实例（缓存：别每次点开都重算一遍轮廓线） ---------- */
   function inst(id) {
-    if (V.inst[id]) return V.inst[id];
-    if (!window.FurnV3 || !FurnV3.has(id)) return null;
-    var g = FurnV3.make(id, { cast: false });
+    var key = CUR + "/" + id;
+    if (V.inst[key]) return V.inst[key];
+    var src = SRC[CUR];
+    if (!src || !src.has(id)) return null;
+    var g = src.make(id);
     if (!g) return null;
     g.visible = false;
-    V.inst[id] = g;
+    V.inst[key] = g;
     V.holder.add(g);
     return g;
   }
@@ -236,12 +258,13 @@ window.FurnView = (function () {
 
   /* 模型还没取回来就等一下（页面一打开就在取，进屋前早就好了） */
   function whenLoaded(cb) {
-    if (!window.FurnV3) return cb(false);
-    if (FurnV3.ready()) return cb(true);
+    var src = SRC[CUR];
+    if (!src) return cb(false);
+    if (src.ready()) return cb(true);
+    src.load();
     var n = 0;
-    try { FurnV3.load(function () {}); } catch (e) { }
     (function tick() {
-      if (FurnV3.ready()) return cb(true);
+      if (src.ready()) return cb(true);
       if (++n > 300) return cb(false);
       setTimeout(tick, 100);
     })();
@@ -253,7 +276,17 @@ window.FurnView = (function () {
     setSize: setSize,
     show: function (id, view) { return render(id, view || 'iso'); },
     whenLoaded: whenLoaded,
-    has: function (id) { return !!(window.FurnV3 && FurnV3.has(id)); },
-    ready: function () { return !!(window.FurnV3 && FurnV3.ready()); }
+    has: function (id) { var s = SRC[CUR]; return !!(s && s.has(id)); },
+    ready: function () { var s = SRC[CUR]; return !!(s && s.ready()); },
+    // 换模型来源（家具 / 农场）：切的时候把上一个藏起来
+    source: function (n) {
+      if (n && SRC[n] && n !== CUR) {
+        if (V.cur) V.cur.visible = false;
+        V.cur = null;
+        CUR = n;
+      }
+      return CUR;
+    },
+    sourceName: function () { return CUR; }
   };
 })();

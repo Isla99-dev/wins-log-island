@@ -59,7 +59,6 @@
     <button type="button" class="i3-btn" data-more="tasks" role="menuitem" data-ico="list"><span data-i18n="more.tasks">今日清单</span></button>
     <button type="button" class="i3-btn" data-more="shop" role="menuitem" data-ico="cart"><span data-i18n="more.shop">商店</span></button>
     <button type="button" class="i3-btn" data-more="farm" role="menuitem" data-ico="sprout"><span data-i18n="more.farm">开垦新田</span></button>
-    <button type="button" class="i3-btn" data-more="farmshop" role="menuitem" data-ico="shopbuild"><span data-i18n="more.farmshop">农场商店</span></button>
     <button type="button" class="i3-btn" data-more="month" role="menuitem" data-ico="calendar"><span data-i18n="more.month">本月</span></button>
     <button type="button" class="i3-btn" data-more="history" role="menuitem" data-ico="book"><span data-i18n="more.history">历史</span></button>
     <button type="button" class="i3-btn" data-more="map" role="menuitem" data-ico="map"><span data-i18n="more.map">世界地图</span></button>
@@ -579,7 +578,6 @@
 <script src="js/ui/onboarding.js"></script>
 <script src="js/ui/companion.js"></script>
 <script src="js/game/farm-ui.js"></script>
-<script src="js/game/farm-shop-ui.js"></script>   <!-- M5 第 3 步 · C 轮：农场商店（买 → 摆 → 收起） -->
 <script src="js/ui/home.js"></script>
 <script src="js/data/homeland-fake.js"></script>
 <script src="js/ui/i18n-homeland.js"></script>
@@ -627,6 +625,7 @@
     add('js/scene/farm-v3.js');      // M3.6：农田牧场区的农田（开田 / 播种 / 收割）
     add('js/scene/farm-sizes.js');     // M5 第 3 步 A：农场模型尺寸表（占格/挡路要用）
     add('js/scene/farm-props.js');    // M5 第 3 步 A：农田牧场区的真模型（谷仓 / 筒仓 / 围栏 / 动物）
+    add('js/scene/farm-shot.js');     // M5 第 3 步 D：田地层预览的 3D 快照（主场景 + 独立相机 → 离屏 RT）
     add('js/ui/i18n-shop-v3.js');
     add('js/world/places.js');
     add('js/scene/shop-v3.js');
