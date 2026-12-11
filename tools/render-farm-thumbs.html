@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>农场缩略图渲染</title>
+<style>html,body{margin:0;background:transparent}canvas{display:block}</style></head><body>
+<!-- 农场缩略图的渲染页（开发期用，tools/make-farm-thumbs.py 会打开它） -->
+<script src="/lib/three.min.js"></script>
+<script src="/lib/GLTFLoader.js"></script>
+<!-- 模型数据自己先加载（绝对路径）：FarmProps.load() 里的相对路径是按页面目录算的，这里页面在 tools/ 下 -->
+<script src="/js/scene/farm-models.js"></script>
+<script src="/js/scene/farm-animals.js"></script>
+<script src="/js/scene/farm-props.js"></script>
+<script src="/js/ui/furn-view.js"></script>
+<script src="/js/game/farm-config.js"></script>
+<script>
+(function () {
+  /* 240×180（4:3）+ 4 倍超采样。
+     取景 / 灯光 / 调色 / 卡通材质 + #1b2133 轮廓线全走 js/ui/furn-view.js + js/scene/farm-props.js ——
+     和详情页实时渲染用的是同一份代码，所以缩略图和详情大图一个颜色。
+     要渲哪些：商品清单在 js/game/farm-config.js（SHOP.ITEMS 的 15 件）+ 一株小麦（种子）。 */
+  var IDS = [];
+  (function collect() {
+    var C = (window.FarmConfig && FarmConfig.SHOP) || {};
+    var items = C.ITEMS || {};
+    Object.keys(items).forEach(function (id) { IDS.push(id); });
+    IDS.push("wheat1", "wheat2", "wheat3", "wheat4", "wheatCrop");   // 小麦的几个阶段：挑一张当麦穗
+  })();
+  window.__ready = false;
+  window.__err = "";
+  try {
+    FarmProps.load(function () {
+      FurnView.source("farm");               // 模型来源：农场模型
+      FurnView.setSize(240, 180, 4);
+      window.__count = IDS.length;
+      window.__ready = true;
+    });
+  } catch (e) { window.__err = String(e); }
+  window.__renderAll = function () {
+    var out = {};
+    IDS.forEach(function (id) {
+      if (!FurnView.has(id)) return;
+      if (!FurnView.show(id, "iso")) return;
+      out[id] = FurnView.canvas().toDataURL("image/png");
+    });
+    return out;
+  };
+})();
+</script>
+</body></html>
