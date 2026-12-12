@@ -52,10 +52,28 @@ var AIMode = (function () {
   // 用户摘要：小助手记得的事（js/ai/memory.js 维护，200 字以内；清空后就是空的）
   function summary() { return String(Store.userMeta().summary || "").slice(0, 200); }
 
-  function buildRequest(text, lang) {
+  // 今天聊过的最近几句（不含这一句）：让助手接得上「继续拆」「下一个」。
+  // 助手那几句如果放进了清单 / 拆出了步骤，把这些也写上（回复里只有一句短话，光看它助手想不起来拆了什么）
+  function historyOf(messages) {
+    return (messages || []).slice(0, -1).filter(function (m) { return m && m.text && !m.greeting; }).slice(-10).map(function (m) {
+      var t = String(m.text).slice(0, 200);
+      if (m.role === "assistant") {
+        if (m.tasks && m.tasks.length > 1) t += "（已放进今日清单：" + m.tasks.join(" / ") + "）";
+        if (m.steps && m.steps.length) t += "（拆出的步骤：" + m.steps.join(" / ") + "）";
+        t = t.slice(0, 360);
+      }
+      return { role: m.role === "assistant" ? "assistant" : "user", text: t };
+    });
+  }
+
+  function buildRequest(text, lang, messages) {
     var d = new Date(), pad = function (n) { return (n < 10 ? "0" : "") + n; };
-    return { text: text, wins: recentWins(), summary: summary(), energy: Store.userMeta().energy || null,
-             time: pad(d.getHours()) + ":" + pad(d.getMinutes()), lang: lang };
+    var req = { text: text, wins: recentWins(), summary: summary(), energy: Store.userMeta().energy || null,
+                time: pad(d.getHours()) + ":" + pad(d.getMinutes()), lang: lang };
+    req.history = historyOf(messages);                                                     // 刚才的对话
+    req.today = (typeof Tasks !== "undefined" && Tasks.todayForAI) ? Tasks.todayForAI() : []; // 今日清单（含已拆出的小步骤）
+    if (typeof AIIntent !== "undefined" && AIIntent.pendingSplit && AIIntent.pendingSplit()) req.split = true; // 这一句是「拆小一点」
+    return req;
   }
 
   // 发到 worker 的其他接口（比如 /summary）。没配 ENDPOINT 时返回 null，由调用方自己用假数据
@@ -83,7 +101,7 @@ var AIMode = (function () {
   // 返回聊天面板用的 Reply（和 ai.js 的格式一致，再加 nextStep / safety / fallback）
   function chat(messages, context) {
     var last = messages.length ? messages[messages.length - 1].text : "";
-    var req = buildRequest(last, context && context.lang || "zh");
+    var req = buildRequest(last, context && context.lang || "zh", messages);
     return transport(req)
       .then(function (raw) {
         // 被限流：global = 全站今天的额度用完了；ip = 这个人发得太快 / 今天太多
@@ -116,7 +134,7 @@ var AIMode = (function () {
     var out = { reply: r.reply, plan: null, safety: false, fallback: !!r.fallback, intent: r.intent || "mine" };
     // intent=todo：用户明确说要做某件事。这件事由网页直接放进今日清单（js/ai/intent.js），
     // 所以这里只带一句鼓励，不带清单、不带步骤、不带下一小步。
-    if (out.intent === "todo") return out;
+    if (out.intent === "todo") { if (r.tasks && r.tasks.length) out.tasks = r.tasks; return out; }
     if (r.wins.length) out.plan = { mode: "done", items: r.wins.map(function (w) { return { text: w.text, note: w.note }; }) };
     // 拆了任务：显示步骤卡片（「换更小的」作用在第一步上）；没拆：显示「下一小步」卡片
     if (r.steps.length) out.steps = { items: r.steps, smaller: r.smaller_step };

@@ -5,6 +5,7 @@
  *
  *   {
  *     "intent":       "todo" | "mine",                                  // todo = 用户明确说要做某件事
+ *     "tasks":        [ "今天要做的事" ],                               // 只在 intent=todo 时有：用户一口气说了几件就列几条（最多 8 条）
  *     "wins":         [ { "text": "已经做到的小事", "note": "一句不肉麻的话" } ],   // 可以是空数组
  *     "next_step":    "下一件 2 分钟就能开始的小事"  | null,
  *     "smaller_step": "更小的一步（点「换更小的」时用）" | null,
@@ -24,12 +25,28 @@
 var AISchema = (function () {
   var MAX_REPLY = 600, MAX_TEXT = 80, MAX_NOTE = 80, MAX_WINS = 8, MAX_STEPS = 6;
   var SIZES = ["🌱", "🌿", "🌳"]; // 很小 / 小 / 稍大
+  var MAX_TASKS = 8, MAX_TASK = 40;
   var MAX_TODO_REPLY = 24; // intent=todo 时 reply 只该是一句短鼓励（提示词写的是 20 字，这里留点余量）
 
   function str(v, max) {
     if (typeof v !== "string") return "";
     v = v.replace(/\s+/g, " ").trim();
     return v.length > max ? v.slice(0, max) : v;
+  }
+
+  // tasks：AI 列出的「今天要做的事」，一件一条。去重、去空、限长
+  function cleanTasks(v) {
+    var out = [], seen = {};
+    if (!Array.isArray(v)) return out;
+    v.forEach(function (t) {
+      if (out.length >= MAX_TASKS) return;
+      var s = str(typeof t === "string" ? t : t && t.text, MAX_TASK);
+      var k = s.toLowerCase().replace(/[\s，,。.！!了'"]/g, "");
+      if (s.length < 2 || seen[k]) return;
+      seen[k] = 1;
+      out.push(s);
+    });
+    return out;
   }
 
   // intent：todo = 用户明确说要做某件事；mine = 其他。判断不了按 mine。
@@ -71,7 +88,7 @@ var AISchema = (function () {
     if (safety) return { wins: [], next_step: null, smaller_step: null, steps: [], reply: "", safety: true, intent: "mine" };
     // intent=todo：这件事由网页直接放进今日清单，所以这里不带清单、不带步骤、不给下一小步
     if (intent === "todo") {
-      return { wins: [], steps: [], next_step: null, smaller_step: null, reply: shortReply(reply), safety: false, intent: "todo" };
+      return { wins: [], steps: [], next_step: null, smaller_step: null, reply: shortReply(reply), safety: false, intent: "todo", tasks: cleanTasks(obj.tasks) };
     }
     return {
       wins: wins,

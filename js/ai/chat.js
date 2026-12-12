@@ -328,7 +328,11 @@ var Chat = (function () {
     if (Onboarding.isActive()) { firstWin(text); return; }
     busy = true;
     retireQuickReplies();
-    history.push({ role: "user", text: text, t: Date.now() });
+    // 用户打字说「继续拆 / 下一个」：聊天里仍显示用户自己打的字，发给 AI 的是明确的「帮我把「XX」拆小一点」
+    var ask = (typeof AIIntent !== "undefined" && AIIntent.rewrite) ? AIIntent.rewrite(text) : null;
+    var userMsg = { role: "user", text: text, t: Date.now() };
+    if (ask) userMsg.ask = ask;
+    history.push(userMsg);
     save();
     renderMessage(history[history.length - 1]);
 
@@ -339,7 +343,10 @@ var Chat = (function () {
     log.appendChild(typing);
     scrollDown();
 
-    var messages = history.map(function (m) { return { role: m.role, text: m.text, flow: m.flow || null }; });
+    var messages = history.map(function (m) {
+      return { role: m.role, text: m.ask || m.text, flow: m.flow || null, greeting: !!(m.greeting || m.onboard),
+               tasks: m.tasks || null, steps: m.steps && m.steps.items ? m.steps.items.map(function (x) { return x.text; }) : null };
+    });
     var context = Tasks.todayTexts();
     context.lang = I18n.lang();
     AI.chat(messages, context)
@@ -361,6 +368,7 @@ var Chat = (function () {
         if (res.quickReplies && res.quickReplies.length) msg.quickReplies = res.quickReplies;
         if (res.flow) msg.flow = res.flow;
         if (res.intent) msg.intent = res.intent; // AI 说的意图：todo / mine
+        if (res.tasks && res.tasks.length) msg.tasks = res.tasks; // AI 列出的「今天要做的事」（一口气说了好几件时）
         // 意图分流（js/ai/intent.js）：intent=todo 直接把事情放进今日清单并给两个小按钮；
         // intent=mine 照常挖 Wins，助手问「要不要放进清单」时给一个按钮。
         if (typeof AIIntent !== "undefined") AIIntent.onReply(msg, text, I18n.lang());

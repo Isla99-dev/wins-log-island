@@ -1,6 +1,7 @@
 // Wins Log 小岛的 AI 后端：POST /chat
 //
-// 收到：{ text, wins: [{text, date}], summary, energy: "low"|"mid"|"high"|null, time: "21:30"|null, lang }
+// 收到：{ text, wins: [{text, date}], summary, energy: "low"|"mid"|"high"|null, time: "21:30"|null, lang,
+//        history: [{role, text}]（刚才的对话）, today: [{text, done, subs}]（今日清单）, split: true（这句是「拆小一点」）}
 // 返回：{ wins, next_step, smaller_step, steps, reply, safety }（格式见 schema.js）
 // 出错、超时、被限流、模型乱回：都返回一个友好的兜底回复，网页不会崩。
 import { SYSTEM_PROMPT, FORMAT_NOTE, SUMMARY_PROMPT } from "./prompt.js";
@@ -37,6 +38,14 @@ export function buildUserMessage(req) {
   if (req.energy) parts.push(`今天的电量：${ENERGY[req.energy]}`); // 没有电量就整行不写（提示词：电量未知时不提）
   if (req.summary) parts.push(`用户摘要（只是背景，不是今天发生的事）：${req.summary}`);
   parts.push(`最近 7 天记录：\n${req.wins.length ? req.wins.map((w) => `- ${w.date} ${w.text}`).join("\n") : "（没有记录）"}`);
+  if (req.today && req.today.length) {
+    parts.push("今日清单（✓ 已做完；缩进的是已拆出的小步骤）：\n" + req.today.map((t) =>
+      `- ${t.done ? "✓ " : ""}${t.text}` + t.subs.map((c) => `\n    - ${c.done ? "✓ " : ""}${c.text}`).join("")).join("\n"));
+  }
+  if (req.history && req.history.length) {
+    parts.push("刚才的对话（最近几句，只是上下文，不是这次说的话）：\n" + req.history.map((m) => (m.role === "user" ? "用户：" : "小助手：") + m.text).join("\n"));
+  }
+  if (req.split) parts.push("这是拆分请求：是");
   parts.push(`用户这次说的话：\n${req.text}`);
   parts.push(`回复使用的语言：${req.lang === "en" ? "English" : "中文"}`);
   return parts.join("\n\n");
@@ -71,6 +80,7 @@ export async function handleChat(request, env, ctx) {
     });
     let parsed = null;
     try { parsed = JSON.parse(raw); } catch (e) { /* 模型没返回合法 JSON */ }
+    if (req.split && parsed && parsed.intent === "todo") parsed.intent = "mine"; // 拆分请求不是新任务，别被当成 todo 把步骤丢掉
     const reply = dropOldWins(validateReply(parsed), req.wins, req.text);
     return json(reply || fallbackReply(req.lang), 200, cors);
   } catch (e) {

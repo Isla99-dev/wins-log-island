@@ -2,12 +2,28 @@
 // 返回整理好的对象；格式不对返回 null。
 const MAX_REPLY = 600, MAX_TEXT = 80, MAX_NOTE = 80, MAX_WINS = 8, MAX_STEPS = 6;
 const SIZES = ["🌱", "🌿", "🌳"];
+const MAX_TASKS = 8, MAX_TASK = 40;
 const MAX_TODO_REPLY = 24; // intent=todo 时 reply 只该是一句短鼓励（提示词写的是 20 字，这里留点余量）
 
 function str(v, max) {
   if (typeof v !== "string") return "";
   v = v.replace(/\s+/g, " ").trim();
   return v.length > max ? v.slice(0, max) : v;
+}
+
+// tasks：「今天要做的事」，一件一条。去重、去空、限长
+function cleanTasks(v) {
+  const out = [], seen = new Set();
+  if (!Array.isArray(v)) return out;
+  for (const t of v) {
+    if (out.length >= MAX_TASKS) break;
+    const s = str(typeof t === "string" ? t : t && t.text, MAX_TASK);
+    const k = s.toLowerCase().replace(/[\s，,。.！!了'"]/g, "");
+    if (s.length < 2 || seen.has(k)) continue;
+    seen.add(k);
+    out.push(s);
+  }
+  return out;
 }
 
 // intent：用户明确说要做某件事 → "todo"；其他（迷茫、倾诉、说自己做了什么）→ "mine"。
@@ -47,7 +63,7 @@ export function validateReply(obj) {
   if (safety) return { wins: [], next_step: null, smaller_step: null, steps: [], reply: "", safety: true, intent: "mine" };
   // intent=todo：这件事由前端直接放进今日清单，所以这里不带清单、不带步骤、不给下一小步
   if (intent === "todo") {
-    return { wins: [], steps: [], next_step: null, smaller_step: null, reply: shortReply(reply), safety: false, intent: "todo" };
+    return { wins: [], steps: [], next_step: null, smaller_step: null, reply: shortReply(reply), safety: false, intent: "todo", tasks: cleanTasks(obj.tasks) };
   }
   return {
     wins,
@@ -126,5 +142,18 @@ export function cleanRequest(body) {
   const energy = ["low", "mid", "high"].includes(body.energy) ? body.energy : null;
   // 用户当地时间，例如 "21:30"（提示词第 15 条「晚上回顾」要用）
   const time = /^([01]\d|2[0-3]):[0-5]\d$/.test(body.time || "") ? body.time : null;
-  return { text, wins, summary: str(body.summary, 500), energy, time, lang: body.lang === "en" ? "en" : "zh" };
+  // 刚才的对话（最近几句，不含这一句）：让助手接得上「继续拆」「下一个」
+  const history = Array.isArray(body.history)
+    ? body.history.slice(-10).map((m) => ({ role: m && m.role === "assistant" ? "assistant" : "user", text: str(m && m.text, 360) })).filter((m) => m.text)
+    : [];
+  // 今日清单：每件事 + 有没有做完 + 已拆出的小步骤
+  const today = Array.isArray(body.today)
+    ? body.today.slice(0, 12).map((t) => ({
+        text: str(t && t.text, 60),
+        done: !!(t && t.done),
+        subs: Array.isArray(t && t.subs) ? t.subs.slice(0, 6).map((c) => ({ text: str(c && c.text, 60), done: !!(c && c.done) })).filter((c) => c.text) : [],
+      })).filter((t) => t.text)
+    : [];
+  const split = body.split === true; // 这一句是「拆小一点」
+  return { text, wins, summary: str(body.summary, 500), energy, time, lang: body.lang === "en" ? "en" : "zh", history, today, split };
 }

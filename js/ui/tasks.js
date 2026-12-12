@@ -225,6 +225,33 @@ var Tasks = (function () {
     return id;
   }
 
+  // 一次加好几件（比如用户一口气说了五件事），和 addMany 一样，但返回每件的 id（顺序和 texts 一致）
+  function addList(texts) {
+    var ids = (texts || []).map(function (t) { return Store.addTask(t).id; });
+    renderTodos();
+    ids.forEach(function (id) {
+      var li = todoEl.querySelector('li[data-id="' + id + '"]');
+      if (li) li.classList.add("is-new");
+    });
+    ids.forEach(function (id) { announce("add", id); });
+    if (ids.length) Sound.play("add");
+    return ids;
+  }
+
+  // 给小助手看的「今日清单」：每件事 + 有没有做完 + 已经拆出的小步骤。
+  // 让助手知道清单里有什么、哪件拆过了（用户说「继续拆」「下一个」时它才接得上）
+  function todayForAI() {
+    var all = Store.getDay().tasks, subsOf = {};
+    all.forEach(function (t) { if (t.parentId) (subsOf[t.parentId] = subsOf[t.parentId] || []).push(t); });
+    return all.filter(function (t) { return !t.parentId; }).slice(0, 12).map(function (t) {
+      return {
+        text: String(t.text || "").slice(0, 60),
+        done: !!t.doneAt,
+        subs: (subsOf[t.id] || []).slice(0, 6).map(function (c) { return { text: String(c.text || "").slice(0, 60), done: !!c.doneAt }; })
+      };
+    });
+  }
+
   // 给一件大任务加几个小步骤：父任务留在上面，小步骤缩进排在下面（子项）
   function addSubItems(parentId, texts) {
     if (!parentId || !texts || !texts.length) return addMany(texts);
@@ -348,6 +375,8 @@ var Tasks = (function () {
     init: init,
     addMany: addMany,
     addOne: addOne,
+    addList: addList,
+    todayForAI: todayForAI,
     addSubItems: addSubItems,
     findByText: findByText,
     recordDone: recordDone,
