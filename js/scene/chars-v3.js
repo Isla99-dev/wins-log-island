@@ -337,6 +337,11 @@ window.CharsV3 = (function () {
     var dropped = [];
     av.rig.children.forEach(function (c) { if (c.isGroup && c.visible === false) dropped.push(c); });
     dropped.forEach(function (c) { av.rig.remove(c); });
+    // 雨伞要留着：下雨时挂回去（chibi.js 的 update 里 rain:true 时自己把它设成可见、并把右手举起来）。
+    // 伞柄那根圆柱（高 .74）是它的特征；万一找不到，伞是 chibi.js 里建的第一个道具组 = dropped[0]。
+    av.umbrellaNode = dropped.filter(function (c) {
+      return c.children.some(function (m) { return m.geometry && m.geometry.parameters && Math.abs((m.geometry.parameters.height || 0) - .74) < .001; });
+    })[0] || dropped[0] || null;
     // 脖子挪进身体组（脖子不单独动，合进身体省一次 draw call）
     if (av.body && av.rig.children.indexOf(av.neck) >= 0) av.body.add(av.neck);
     // 脸是半透明的贴图球面：投影会投出一个方块，单独关掉
@@ -1407,7 +1412,15 @@ window.CharsV3 = (function () {
     // 转头看镜头：到期自己转回去
     if (P.lookYUntil && now > P.lookYUntil) { P.lookY = 0; P.lookYUntil = 0; }
     P.lookYS = (P.lookYS || 0) + ((P.lookY || 0) - (P.lookYS || 0)) * Math.min(1, dt * 3);
-    P.av.update({ state: pstate, expr: P.expr, now: now, dt: pstate === "walk" ? dtw : dt });
+    // 下雨撑伞（和旧岛一样：站着 / 走路时举着伞；在屋里、坐着、做事时不撑）。
+    // 伞平时摘在外面（省 draw call），下雨才挂回小人身上，雨停了再摘掉。
+    var raining = !S.indoor && window.IslandV3 && IslandV3.weather && IslandV3.weather() === "rain";
+    var um = P.av.umbrellaNode;
+    if (um) {
+      if (raining && !um.parent) P.av.rig.add(um);
+      else if (!raining && um.parent) { um.visible = false; um.parent.remove(um); }
+    }
+    P.av.update({ state: pstate, expr: P.expr, rain: !!raining, now: now, dt: pstate === "walk" ? dtw : dt });
     // 头发已经并进头的网格（省 draw call）：摆动改成整个头轻轻晃一下
     var drive = walking ? (.05 + Math.cos(P.walkPhase * 2) * .025) : 0;
     var dFace = P.face - (P.prevFace === undefined ? P.face : P.prevFace);

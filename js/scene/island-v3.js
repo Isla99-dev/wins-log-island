@@ -2313,6 +2313,7 @@ var IslandV3 = (function () {
     aoSkip: function (o) { if (o && aoSkipList.indexOf(o) < 0) aoSkipList.push(o); },
     // 时间 + 天气：唯一的入口（灯光/天空/雾/泛光都在这儿切）
     setScene: setScene,
+    weather: function () { return weatherMode; },   // 当前天气：'clear' | 'rain' | 'snow'（小人下雨撑伞要看它）
     sceneState: function () {
       return {
         time: timeMode, weather: weatherMode,
