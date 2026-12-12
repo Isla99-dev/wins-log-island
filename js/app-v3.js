@@ -43,6 +43,8 @@
   // ---- 设置：音效、备份 ----
   Settings.init();
   Companion.init(); // 陪伴模式（书桌 · 专注陪伴）
+  IslandTip.init(); // 每天第一次打开：先弹「欢迎回到小岛」操作说明（可点「不再提醒」）；要赶在 Energy 前面，它会等说明关掉
+  var tipHelp = $("i3-tiphelp"); if (tipHelp) tipHelp.addEventListener("click", function () { IslandTip.replay(); });
   Energy.init(); // 每天第一次打开：问今天有多少电
   Memory.init(); // 小助手的记忆：每天第一次对话结束后更新用户摘要
   if (window.ChibiPreview) ChibiPreview.init();

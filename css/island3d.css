@@ -103,7 +103,11 @@ body.on-island .footnote { display: none; }
 }
 .i3-bubble.is-on { opacity: 1; }
 .i3-tip { position: absolute; inset: 0; z-index: 9; display: grid; place-items: center; pointer-events: none; }
-.i3-tip .panel { pointer-events: auto; max-width: 360px; text-align: center; }
+.i3-tip .panel { pointer-events: auto; max-width: 380px; text-align: center; }
+.i3-tip-list { margin: 10px 0 12px; padding: 0; list-style: none; text-align: left; font-size: 13.5px; line-height: 1.6; }
+.i3-tip-list li { padding: 4px 0 4px 14px; position: relative; }
+.i3-tip-list li::before { content: ""; position: absolute; left: 0; top: .95em; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .45; }
+.i3-tip-btns { display: flex; gap: 10px; justify-content: center; align-items: center; flex-wrap: wrap; margin: 0; }
 .i3-tip p { margin: 8px 0; }
 .i3-tip b { font-family: var(--font-cute); font-weight: 400; font-size: 20px; }
 

@@ -194,6 +194,7 @@
     <button class="i3-btn" id="i3-zout" type="button" data-i18n-aria="i3.zoomOut" data-i18n-title="i3.zoomOut">－</button>
     <button class="i3-btn" id="i3-rain" type="button"></button>
     <button class="i3-btn" id="i3-quality" type="button"></button>
+    <button class="i3-btn" id="i3-tiphelp" type="button" data-i18n="i3.tipHelp">操作说明</button>
     <button class="i3-btn" id="i3-hide" type="button" data-i18n="i3.hideUi">只看小岛</button>
   </div>
   <button class="i3-btn i3-show" id="i3-show" type="button" data-i18n="i3.showUi">显示界面</button>
@@ -353,8 +354,15 @@
     <p><button class="energy-skip" id="energy-skip" type="button" data-i18n="energy.skip">跳过</button></p>
   </div></div>
   <div class="i3-tip" id="i3-tip" hidden><div class="panel glass">
-    <p><b data-i18n="i3.tipTitle"></b></p><p data-i18n="i3.tipBody"></p>
-    <p><button class="pixel-btn" id="i3-tipok" type="button" data-i18n="i3.tipOk"></button></p>
+    <p><b data-i18n="i3.tipTitle"></b></p>
+    <ul class="i3-tip-list">
+      <li data-i18n="i3.tipL1"></li>
+      <li data-i18n="i3.tipL2"></li>
+      <li data-i18n="i3.tipL3"></li>
+      <li data-i18n="i3.tipL4"></li>
+    </ul>
+    <p class="i3-tip-btns"><button class="pixel-btn" id="i3-tipok" type="button" data-i18n="i3.tipOk"></button>
+      <button class="i3-btn" id="i3-tipnever" type="button" data-i18n="i3.tipNever"></button></p>
   </div></div>
 </main>
 
@@ -574,6 +582,7 @@
 <script src="js/ai/chat.js"></script>
 <script src="js/ui/worldmap.js"></script>
 <script src="js/ui/settings.js"></script>
+<script src="js/ui/island-tip.js"></script>
 <script src="js/ui/energy.js"></script>
 <script src="js/ui/onboarding.js"></script>
 <script src="js/ui/companion.js"></script>
