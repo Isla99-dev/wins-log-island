@@ -204,7 +204,9 @@ var Homeland = (function () {
     if (L === "office") h += '<div class="hp-lhead hp-lhead--sub">' + switchHtml(Store.officeShowTasks(), "tasks", L, T("hl.officeTasks")) + "</div>";
     if (L === "cabin") h += furnView();
     else if (L === "farm") h += (S.farmView === "detail" ? farmDetailWrap(S.farmItem) : farmLayerHtml());
-    else {
+    else if (L === "avatar" && window.IslanderV3) {
+      h += '<h4 class="hp-h4">' + esc(T("hl.dress." + L)) + '</h4><div data-islander></div>';
+    } else {
       h += '<div class="hp-prevwrap">' + layerArt(L) + '<span class="hp-tag">' + esc(T("hl.preview")) + "</span></div>";
       h += '<h4 class="hp-h4">' + esc(T("hl.dress." + L)) + '</h4><div class="hp-cards">' + itemCards(L) + "</div>";
     }
@@ -622,6 +624,7 @@ var Homeland = (function () {
       h += S.tab === "mine" ? mineBody() : visitBody();
     }
     root.innerHTML = h;
+    if (window.IslanderV3) IslanderV3.mount(root.querySelector('[data-islander]'));
     root.dataset.tab = S.tab + (S.tab === "visit" && S.visit ? "-v" : "");
     var sc = root.querySelector(".hp-main, .hp-list"); if (sc && S._keepScroll == null) sc.scrollTop = 0;
     if (S._fb) {                              // 从详情回列表：系列标签本来就还在，把滚动位置还回去

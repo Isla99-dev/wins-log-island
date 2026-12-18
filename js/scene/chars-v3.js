@@ -327,43 +327,17 @@ window.CharsV3 = (function () {
 
   /* ==================== 小人 ==================== */
   function buildPerson(scene) {
-    var av = window.Chibi.create({ glasses: true });
+    var av = window.Chibi.create({ glasses: false });
     var a0 = av.arms[0], a1 = av.arms[1];
     var before = countMeshes(av.root);
     patchAll(av.root);
-    // chibi.js 里带着雨伞 / 浇水壶 / 游戏机 / 钓竿（陪伴、种田用的道具，M4/M5 才用得上）。
-    // 它们平时是 visible=false：画面里看不见，但 three.js 的阴影 pass 照样会把它们画进阴影贴图
-    // —— 白白吃掉十几个 draw call。这里直接把它们从角色上摘掉（chibi.js 一个字没改）。
-    var dropped = [];
-    av.rig.children.forEach(function (c) { if (c.isGroup && c.visible === false) dropped.push(c); });
-    dropped.forEach(function (c) { av.rig.remove(c); });
-    // 雨伞要留着：下雨时挂回去（chibi.js 的 update 里 rain:true 时自己把它设成可见、并把右手举起来）。
-    // 伞柄那根圆柱（高 .74）是它的特征；万一找不到，伞是 chibi.js 里建的第一个道具组 = dropped[0]。
-    av.umbrellaNode = dropped.filter(function (c) {
-      return c.children.some(function (m) { return m.geometry && m.geometry.parameters && Math.abs((m.geometry.parameters.height || 0) - .74) < .001; });
-    })[0] || dropped[0] || null;
-    // 脖子挪进身体组（脖子不单独动，合进身体省一次 draw call）
-    if (av.body && av.rig.children.indexOf(av.neck) >= 0) av.body.add(av.neck);
-    // 脸是半透明的贴图球面：投影会投出一个方块，单独关掉
-    av.head.traverse(function (o) {
-      if (o.isMesh && o.material && o.material.transparent) o.castShadow = false;
+    av.umbrellaNode = av.rig.children.find(function (c) {
+      return c.isGroup && c.children.some(function (m) {
+        return m.geometry && m.geometry.parameters && Math.abs((m.geometry.parameters.height || 0) - .74) < .001;
+      });
     });
-    // 动画组：每一个 group 是一个会独立转动的部件，组内零件可以合成一个网格
-    // —— 描边很细，前臂和鞋上的描边在岛的视距下看不出来，去掉省 draw call
-    var units = [
-      { g: av.body, skip: [a0.arm, a1.arm, av.legs[0], av.legs[1]] },  // 脖子 + T 恤 + 领口 + 下摆 + 短裤
-      { g: a0.arm, skip: [a0.fore] },                      // 上臂
-      { g: a0.fore, skip: [], noOutline: true },            // 前臂 + 手（描边最细的一档，看不见，省 draw call）
-      { g: a1.arm, skip: [a1.fore] },
-      { g: a1.fore, skip: [], noOutline: true },
-      { g: av.legs[0], skip: [], noOutline: true },          // 裤管 + 小腿 + 鞋
-      { g: av.legs[1], skip: [], noOutline: true },
-      { g: av.head, skip: [], dropStrandOutline: true }   // 头 + 头发 + 眼镜（脸半透明，单独留着）
-    ];
-    units.forEach(function (u) { mergeUnit(u.g, u.skip, u); });
-    // 「手」的锚点（M5 第 3 步）：mergeUnit 把手的网格合进小臂了 —— chibi.js 里
-    // hand 是**网格**不是组，合并后它被摘下来挂在一边（成了孤儿，transform 也不更新了）。
-    // 所以在小臂下挂一个空组当锚点（不产生 draw call），位置就正好是手球该在的地方。
+    // 只换新岛外观，保留旧骨架、道具和手心坐标。
+    IslanderV3.bind(av);
     av.handAnchors = [a0, a1].map(function (a) {
       var h = new T.Group();
       h.position.set(0, -.092, 0);
@@ -921,7 +895,8 @@ window.CharsV3 = (function () {
     if (!path) return false;
     P.path = path;
     P.mode = "work";
-    P.workPose = kind === "dig" ? "dig" : kind === "sow" ? "sow" : kind === "cut" ? "cut" : "stand";
+    P.workPose = kind === "water" ? "work" :
+      (["dig", "sow", "cut", "weed", "work"].indexOf(kind) >= 0 ? kind : "stand");
     P.workMs = kind === "cut" ? 2200 : 2400;
     P.workCb = cb || null;
     P.workFace = { x: x, z: z };
@@ -1168,7 +1143,7 @@ window.CharsV3 = (function () {
     // chibi 的 sleep 姿势会**摘掉眼镜**（睡觉嘛）—— 躺着看书要戴着，改回来
     if (ov.glasses && av.glasses) av.glasses.visible = true;
     // chibi 的 sleep 姿势会**强制闭眼** —— 看书要睁着眼
-    if (ov.face) setFace(ov.face);
+    if (ov.face && !av.skinV3) setFace(ov.face);
   }
 
   /* ==================== 脸的表情（M5 第 3 步 · 床上看书）====================
@@ -1420,7 +1395,8 @@ window.CharsV3 = (function () {
       if (raining && !um.parent) P.av.rig.add(um);
       else if (!raining && um.parent) { um.visible = false; um.parent.remove(um); }
     }
-    P.av.update({ state: pstate, expr: P.expr, rain: !!raining, now: now, dt: pstate === "walk" ? dtw : dt });
+    pstate = IslanderV3.preview() || pstate;
+    P.av.update({ state: pstate === "weed" ? "sow" : pstate, expr: P.expr, rain: !!raining, now: now, dt: pstate === "walk" ? dtw : dt });
     // 头发已经并进头的网格（省 draw call）：摆动改成整个头轻轻晃一下
     var drive = walking ? (.05 + Math.cos(P.walkPhase * 2) * .025) : 0;
     var dFace = P.face - (P.prevFace === undefined ? P.face : P.prevFace);
@@ -1439,6 +1415,7 @@ window.CharsV3 = (function () {
     if (hp) hp.rotation.y = P.lookYS || 0;
     // M5 第 3 步：姿势覆写 + 道具（chibi 每帧 rest() 重置了胳膊腿，我们在 update 之后改回来）
     applyPoseOver(P);
+    IslanderV3.animate(P, pstate, now, raining);
     syncProp(P);
 
     /* --- 猫 --- */
